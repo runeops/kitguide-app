@@ -8,8 +8,10 @@ collection and differs from the canonical one holds (installation_changed) on ev
 merged.
 
 Invariants: S1 no sibling write lands beside a tombstone or a post-switch `from` file (every writer, every state);
-S2 a refused write changes nothing (byte-identical libraries/); S3 writer busy means nothing moves now, mover busy
-means the writer refuses; S4 the stray backstop and its two manual exits; S5 the writer list is derived from code;
+S2 a refused write writes nothing of its own (libraries/ is byte-identical to what the locked read() before it
+leaves; the KG-01e M1 stamp belongs to that read, under writer.lock, and siblings.lock does not gate it); S3 writer
+busy means nothing moves now (nothing planned, copied, switched, tombstoned or retired; the stamp step may still run),
+mover busy means the writer refuses; S4 the stray backstop and its two manual exits; S5 the writer list is derived from code;
 S6 nothing outside libraries/ is written by the binding (the lock lives in the existing installation lock home).
 
 A second Library object stands in for a second process. Off Windows, msvcrt is replaced by FakeMsvcrt, which keeps
@@ -277,9 +279,12 @@ class WriterStateTests(SiblingLayout, unittest.TestCase):
         self.drive(".features.json", writer, self.expect_raid_frames, strict=False, rebinds=False)
 
     def test_a_busy_sibling_lock_refuses_connect_before_it_writes_anything(self):
-        """S2 (review 1): a first connection to an already canonical collection, with a dashboard plan to carry
-        over, while another window holds the sibling lock: refused before its first write. The collection, its
-        siblings, the dashboard's evidence and binding, and the home are all byte-identical; a retry connects."""
+        """S2 (review 1): a first connection to an already canonical, already stamped collection, with a dashboard
+        plan to carry over, while another window holds the sibling lock: refused before its first write, so it
+        writes nothing of its own. The collection is stamped, so the locked read() before the refusal writes nothing
+        either: the collection, its siblings, the dashboard's evidence and binding, and the home are all
+        byte-identical; a retry connects. An unstamped collection (the read's stamp is the one change) is
+        test_a_busy_sibling_lock_refuses_connect_leaving_only_what_a_locked_read_writes."""
         self.collection(self.new, installation=str(canonical_path(self.root)))
         self.siblings(self.new)
         root = self.dashboard()
@@ -304,6 +309,49 @@ class WriterStateTests(SiblingLayout, unittest.TestCase):
         self.assertTrue((root / "reports/shared-store.json").is_file())
         self.assertTrue((root / "reports/shared-store-migration/before.json").is_file())
         self.assertEqual(json.loads(self.new.read_bytes())["packages"][KEY]["project_key"], "fixture")
+        self.assertEqual(set(json.loads(self.new.with_suffix(".features.json").read_bytes())["features"]),
+                         {"Maps", "raids"})
+
+    def test_a_busy_sibling_lock_refuses_connect_leaving_only_what_a_locked_read_writes(self):
+        """S2 (review pub-3): the same refused first connection, but the canonical collection has no stamp yet.
+        connect's locked read() stamps it (KG-01e M1, under writer.lock; siblings.lock does not gate the stamp)
+        before connect takes the sibling lock. That stamp is the only change: the collection is the original plus
+        its canonical root, and the rest of libraries/, the dashboard and the home are byte-identical. A bare locked
+        read afterwards writes nothing; a retry with the lock free connects."""
+        original = json.loads(self.collection(self.new).read_bytes())
+        self.assertNotIn("installation", original)
+        self.siblings(self.new)
+        root = self.dashboard()
+        (root / "reports/shared-store.json").unlink()
+        write_json(root / "reports/addon-lock.json", {"packages": [
+            {"key": "fixture", "package_status": "installed", "folders": ["Fixture"]}]})
+        write_json(root / "reports/update-watch.json", {"items": []})
+        write_json(root / "config/feature-preferences.json", {"schema_version": 2, "features": {
+            "raids": {"name": "Raid frames", "owner": "", "supports": []}}})
+        game = self.game()
+        canon = str(canonical_path(self.root))
+        libraries = tree_without_lock_bytes(self.libraries)
+        dashboard, home = tree(root), tree(self.home, skip=("libraries",))
+        with patch.object(project_store, "Game", side_effect=lambda *_args: game), \
+                patch.object(harness_state, "ROOT", root):
+            with library_module.sibling_guard(game):  # Another window is saving a sibling.
+                with self.assertRaises(library_module.SiblingBusy) as caught:
+                    project_store.connect(root, self.home)
+                after = tree_without_lock_bytes(self.libraries)
+            self.assertEqual(str(caught.exception), library_module.SIBLING_BUSY)
+            changed = {name for name in libraries.keys() | after.keys() if libraries.get(name) != after.get(name)}
+            self.assertEqual(changed, {self.new.name})  # The read's stamp is the only write.
+            self.assertEqual(json.loads(self.new.read_bytes()), {**original, "installation": canon})
+            self.assertEqual(tree(root), dashboard)  # No migration evidence, no binding.
+            self.assertEqual(tree(self.home, skip=("libraries",)), home)
+            self.locked_read(Library(self.home, game))  # A bare locked read: already stamped, writes nothing.
+            self.assertEqual(tree_without_lock_bytes(self.libraries), after)
+            project_store.connect(root, self.home)  # Retried with the lock free: connects.
+        self.assertTrue((root / "reports/shared-store.json").is_file())
+        self.assertTrue((root / "reports/shared-store-migration/before.json").is_file())
+        connected = json.loads(self.new.read_bytes())
+        self.assertEqual(connected["installation"], canon)
+        self.assertEqual(connected["packages"][KEY]["project_key"], "fixture")
         self.assertEqual(set(json.loads(self.new.with_suffix(".features.json").read_bytes())["features"]),
                          {"Maps", "raids"})
 
@@ -599,6 +647,38 @@ class LockBusyTests(SiblingLayout, unittest.TestCase):
         self.locked_read(Library(self.home, self.game(self.alias)))  # Retried: moves now.
         self.assertEqual(json.loads(self.old.read_bytes())["moved_to"], self.new.name)
         self.assertEqual(self.new.with_suffix(".sources.json").read_bytes(), siblings[".sources.json"])
+
+    def test_writer_busy_stamps_an_unstamped_alias_and_moves_nothing(self):
+        """S3 (review pub-3): as above, but the legacy collection has no stamp yet. The mover's locked read runs the
+        KG-01e M1 stamp step (under writer.lock; siblings.lock does not gate it), then moves nothing: no marker, no
+        copy at the canonical key, no tombstone, nothing retired. The stamp on the collection is the only change;
+        with the writer gone, the next locked read moves it."""
+        siblings = self.legacy_alias()
+        original = json.loads(self.old.read_bytes())
+        self.assertNotIn("installation", original)
+        library = self.stale()
+        before = tree_without_lock_bytes(self.libraries)
+        with library_module.sibling_guard(library.game):  # Another window is saving a sibling.
+            state = self.locked_read(library)
+            after = tree_without_lock_bytes(self.libraries)
+        changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+        self.assertEqual(changed, {self.old.name})  # The stamp step's write, and nothing of the move.
+        stamped = self.old.read_bytes()
+        self.assertEqual(json.loads(stamped), {**original, "installation": str(canonical_path(self.root))})
+        self.assertEqual(state["packages"], PACKAGES)
+        self.assertEqual(library.file, self.old)
+        self.assertIn(library_module.SIBLING_BUSY, library.migration_notice)  # Stamped, then the move was refused.
+        self.assertNotIn("moved_to", json.loads(stamped))
+        self.assertFalse(self.new.with_suffix(".migration.json").exists())
+        self.assertFalse(self.new.exists())
+        self.assertEqual(self.retired(), [])
+        for suffix, data in siblings.items():
+            self.assertFalse(self.new.with_suffix(suffix).exists(), suffix)
+            self.assertEqual(self.old.with_suffix(suffix).read_bytes(), data, suffix)
+        library.read()  # A lockless read does not hold, and writes nothing.
+        self.assertEqual(tree_without_lock_bytes(self.libraries), after)
+        self.locked_read(Library(self.home, self.game(self.alias)))  # Retried: moves now.
+        self.assert_migrated(stamped, siblings)
 
     def test_mover_busy_means_the_writer_refuses_with_a_clear_message(self):
         siblings = self.legacy_alias()
