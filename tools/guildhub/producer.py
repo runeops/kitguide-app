@@ -5,10 +5,13 @@ a connection itself: every request goes through guildhub.gate.Gate, whose allowl
 the default tick refuses with hub_not_configured and sends and writes nothing.
 
 One tick, when every gate is open:
-1. At most one attempt per 15-minute slot: none within SLOT_MS of the last attempt's start on the local clock,
-   either side of it, and none while next_allowed_ms (a 429's Retry-After) is ahead by at most SLOT_MS. A clock
-   set back further than that starts a new slot instead of blocking every tick for the whole skew (a last
-   attempt of 0 is never). The attempt's start is recorded before anything is sent; if that
+1. At most one attempt per 15-minute slot: none within SLOT_MS after the last attempt's start on the local clock
+   (a last attempt of 0 is never), and none before next_allowed_ms (a 429's Retry-After). A clock set back behind
+   the last attempt, or more than SLOT_MS before next_allowed_ms, sends nothing that tick: it rebases the slot to
+   the clock as it is now (last attempt = now, next_allowed_ms no later than now + SLOT_MS) and returns the
+   current status, so a setback of any size neither bypasses the slot or Retry-After nor blocks ticks for longer
+   than SLOT_MS. A rebase that cannot be written is state_unreadable. The attempt's start is recorded before
+   anything is sent; if that
    record cannot be written, nothing is sent this tick (state_unreadable). The same holds for every state read
    or write in the tick, also after a hub answer (a 401 auth_stale whose clock offset cannot be saved is not
    re-signed): the tick returns state_unreadable and sends nothing further. It never raises for it.
@@ -269,8 +272,13 @@ def _tick(g, library):
     state = g.store.load()
     device_id, identity = g.device_id(), g.identity()
     now = g.clock()
-    if (0 < state["next_allowed_ms"] - now <= SLOT_MS
-            or (state["last_attempt_ms"] and abs(now - state["last_attempt_ms"]) < SLOT_MS)):
+    next_allowed, last_attempt = state["next_allowed_ms"], state["last_attempt_ms"]
+    if last_attempt > now or next_allowed - now > SLOT_MS:
+        # The clock was set back: rebase the slot to it and send nothing this tick, so the next attempt is at least
+        # SLOT_MS away (never twice in one slot, never before a real Retry-After) and never further than SLOT_MS.
+        _save(g, last_attempt_ms=now, next_allowed_ms=min(next_allowed, now + SLOT_MS) if next_allowed else 0)
+        return _current(state, device_id, identity)
+    if now < next_allowed or (last_attempt and now < last_attempt + SLOT_MS):
         return _current(state, device_id, identity)
     if library is None:
         return _record(g, _status("error", "library_unavailable"))
