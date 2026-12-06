@@ -597,19 +597,28 @@ class LockBusyTests(SiblingLayout, unittest.TestCase):
         mover = Library(self.home, self.game(self.alias))
         refused = []
 
+        import traceback
+        seen = []
+
         def checkpoint(point):
+            seen.append(point)
             if point == "migration_copied" and not refused:
-                before = tree(self.libraries)
-                with self.assertRaises(library_module.SiblingBusy) as caught:
-                    with writer.sibling(".updates.json") as path:
-                        write_json(path, {"never": True})
-                self.assertEqual(str(caught.exception), library_module.SIBLING_BUSY)
-                self.assertIsNone(caught.exception.issue_kind)  # Busy is not a hold.
-                self.assertEqual(tree(self.libraries), before)
+                try:
+                    before = tree(self.libraries)
+                    with self.assertRaises(library_module.SiblingBusy) as caught:
+                        with writer.sibling(".updates.json") as path:
+                            write_json(path, {"never": True})
+                    self.assertEqual(str(caught.exception), library_module.SIBLING_BUSY)
+                    self.assertIsNone(caught.exception.issue_kind)  # Busy is not a hold.
+                    self.assertEqual(tree(self.libraries), before)
+                except BaseException:
+                    print("DIAG checkpoint failure:\n" + traceback.format_exc(), flush=True)
+                    raise
                 refused.append(True)
 
         mover.checkpoint = checkpoint
         self.locked_read(mover)
+        print("DIAG checkpoints seen:", seen, "notice:", getattr(mover, "migration_notice", None), flush=True)
         self.assertTrue(refused)
         self.assertEqual(self.new.with_suffix(".updates.json").read_bytes(), siblings[".updates.json"])
         with writer.sibling(".updates.json") as path:  # After the move: rebound, saved at the canonical key.
