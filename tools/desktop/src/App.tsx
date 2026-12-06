@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { request, chooseGame, importZip, openPublisher, resumeUpdate, saveCollection, readCollection, onProgress, onCloseDeferred, updatable, publisherProject, updateCounts, mayAutoRefresh, heroCopy } from './api';
 import { batchLabel, checkboxLabel, clearSelection, currentRelease, dropStale, hiddenChoices, hiddenNames, hiddenSearchText, isSelected, isStale, needsAttention, reconcileSelection, releaseChanged, releaseText, removeLabel, removePayload, removeSelectedText, reviewFor, selectAllAvailable, selectShown, selectionCounts, selectionState, shownRows, sourceLabel, toggleRow, updatePayload, updateRowLabel, updateSelectedText } from './selection';
 import type { ReviewEntry, Selection } from './selection';
-import { cancelButton, completedIds, continuationLines, deferButton, isWaiting, jobHeadline, manualSteps, outcomeSummary, progressBarProps, retryButton, statusChip, verificationLabel, waitingNote } from './jobResults';
+import { cancelButton, completedIds, continuationLines, deferButton, importRowLabel, isWaiting, jobHeadline, manualDownloadOnly, manualImport, manualSteps, outcomeSummary, progressBarProps, retryButton, statusChip, verificationLabel, waitingNote } from './jobResults';
 import { issueName, issueText, itemCauses, prerequisiteLines } from './issues';
 import { detailLabel, detailNav, loadView, rowCursor, rowStatus, safeStore, saveView, shows, tableClass, trackRows } from './libraryView';
 import type { LibraryView, RowFocus } from './libraryView';
@@ -330,6 +330,15 @@ export default function App() {
   }
   function changeView(next: LibraryView) { setLibraryView(saveView(viewStore, next)); }
   function add(row?: Addon) { if (row) fromRow(row); setError(''); setMessage(''); setUrl(row?.source || ''); setChosenAddon(row || null); setResolved(null); setPlan(null); setBeta(false); setModal('add'); }
+  // KG-UX-manual-zip: the direct "Import downloaded ZIP" of an update result or an addon row. The same review-first
+  // import as the add dialog's "Already downloaded it? Import ZIP" (api.importZip, no other route), in the add dialog
+  // chosen for this addon: nothing installs until the reviewed plan is installed there. `fromList` records the row as
+  // the focus origin; from a result card, the card's own button takes focus back when the dialog closes.
+  function importDownloaded(row: Addon, source: string, fromList = false) {
+    if (fromList) fromRow(row);
+    setError(''); setMessage(''); setChosenAddon(row); setUrl(source); setResolved(null); setPlan(null); setBeta(false); setModal('add');
+    void run(() => importZip(source, row.id), value => { if (value) setPlan(value); });
+  }
   const openSuggestedInstall = useCallback((url: string) => {
     setError(''); setMessage(''); setChosenAddon(null); setResolved(null); setPlan(null); setBeta(false); setUrl(url); setModal('add');
   }, []);
@@ -448,6 +457,8 @@ export default function App() {
   }
   function importCollection() { setSharedVersions(false); setRecipe(''); setImportPreview(null); setPrepared(null); setImportSelection(new Set()); setModal('import'); }
 
+  // The update result the cards show: the current job when it is an update, else the last one (manualDownloadOnly).
+  const latestUpdate = job?.action === 'update' ? job : lastUpdate;
   const visibleJobs = [job, lastUpdate?.id !== job?.id && job?.action !== 'update' ? lastUpdate : null]
     .filter((value): value is Job => !!value && (isActive(value) || value.action === 'update'
       || ['failed', 'interrupted', 'attention'].includes(value.state)));
@@ -519,6 +530,11 @@ export default function App() {
               <div className="actions">
                 {step.page && <button onClick={() => openLink(step.page!)}>Open release page ↗</button>}
                 {step.resume === 'ready' && <button className="primary" disabled={busy || !liveGame || data?.pending} onClick={() => void submitJob(() => resumeUpdate(value.id, step.id))}>Import downloaded ZIP & resume</button>}
+                {manualImport(step, value) === 'review' && (() => {
+                  const target = packages.find(candidate => candidate.id === step.id);
+                  const source = value.items?.find(item => item.id === step.id)?.source;
+                  return <button disabled={busy || !liveGame || data?.pending || !target || !source} title={target && source ? undefined : 'Kitguide cannot match this result to an addon in your collection, so its ZIP cannot be imported from here.'} aria-label={importRowLabel(step.name)} onClick={() => { if (target && source) importDownloaded(target, source); }}>Import downloaded ZIP</button>;
+                })()}
                 {step.resume === 'needs_review' && <button disabled={busy || !liveGame} onClick={() => void startJob('check')}>Check updates again</button>}
               </div>
             </div>)}</div>}
@@ -638,7 +654,7 @@ export default function App() {
           <div className="addon-name"><input type="checkbox" aria-label={checkboxLabel(row, selected)} disabled={page === 'updates' && !updatable(row)} checked={isSelected(selected, row)} onChange={() => setSelected(old => toggleRow(old, row))} /><span className="addon-icon" aria-hidden="true">{row.name.charAt(0)}</span><div><strong>{row.name}</strong>{shows(libraryView, 'source') && <small title={row.source}>{sourceLabel(row.source)}</small>}{shows(libraryView, 'packages') && <AddonModules modules={row.modules || []} family={row.family} folders={row.folders}/>}</div></div>
           <div className="version" title={releaseText(row)}>{isStale(selected, row) && <small className="stale-note">Chosen release changed · not selected</small>}{row.candidate ? <><span><VersionText version={row.version} density={libraryView.density} /></span><b>→ <VersionText version={row.candidate.version} density={libraryView.density} /></b></> : <b><VersionText version={row.version || 'Installed'} density={libraryView.density} /></b>}<StatusText status={rowStatus(row, data.checked_at)} /></div>
           {shows(libraryView, 'notes') && <div className="changes"><p>{(row.candidate ? row.candidate.notes : row.notes).slice(0, 170) || 'No readable publisher changelog has been captured.'}</p></div>}
-          <div className="row-action">{row.presence_mismatches?.map(item => <small key={item.folder} className="notice">Owned folder {item.folder}: {item.state === 'missing' ? 'missing' : item.state === 'linked' ? 'now a link' : 'not a directory'}. This is a folder presence observation, not a file-integrity check.</small>)}{updatable(row) ? <button disabled={busy || !liveGame || data.pending} aria-label={updateRowLabel(row)} onClick={() => void update([row])}>Update</button> : <button disabled={busy || !liveGame} onClick={() => add(row)}>{row.status === 'Current' ? 'Choose release' : 'Choose release / ZIP'}</button>}<button className="text-button" ref={listFocus.register(row.id)} aria-label={detailLabel(row)} onClick={() => showDetail(row)}>Details & changes</button><button className="text-button" disabled={busy || !liveGame} onClick={() => {fromRow(row);setChosenAddon(row);setUrl(row.source);setBeta(false);setResolved(null);setPlan(null);setError('');setMessage('');setModal('source');}}>Edit publisher URL</button>{row.issue ? <><small>{issueName(row.issue)}. {row.issue.message || row.reason}</small>
+          <div className="row-action">{row.presence_mismatches?.map(item => <small key={item.folder} className="notice">Owned folder {item.folder}: {item.state === 'missing' ? 'missing' : item.state === 'linked' ? 'now a link' : 'not a directory'}. This is a folder presence observation, not a file-integrity check.</small>)}{updatable(row) ? <button disabled={busy || !liveGame || data.pending} aria-label={updateRowLabel(row)} onClick={() => void update([row])}>Update</button> : <button disabled={busy || !liveGame} onClick={() => add(row)}>{row.status === 'Current' ? 'Choose release' : 'Choose release / ZIP'}</button>}{manualDownloadOnly(row, latestUpdate) && <button disabled={busy || !liveGame || data.pending} aria-label={importRowLabel(row.name)} onClick={() => importDownloaded(row, row.source, true)}>Import downloaded ZIP</button>}<button className="text-button" ref={listFocus.register(row.id)} aria-label={detailLabel(row)} onClick={() => showDetail(row)}>Details & changes</button><button className="text-button" disabled={busy || !liveGame} onClick={() => {fromRow(row);setChosenAddon(row);setUrl(row.source);setBeta(false);setResolved(null);setPlan(null);setError('');setMessage('');setModal('source');}}>Edit publisher URL</button>{row.issue ? <><small>{issueName(row.issue)}. {row.issue.message || row.reason}</small>
             {issueAction(row.issue, row.candidate?.changelog_url || row.source)}</> : row.reason && <small>{row.reason}</small>}</div>
         </article>)}</div> : <section className="empty compact"><h2>{search ? 'No matching addons' : 'Nothing waiting to update'}</h2><p>{search ? 'Try another name or clear your search.' : 'Your managed collection is ready for another adventure.'}</p>{hiddenSelected.length > 0 && <p>{hiddenSearchText(selection, listPage)}</p>}</section>}</>}
         {page === 'collection' && data.external.length > 0 && <details className="panel external"><summary>{data.external.length} existing addon folders found outside this collection</summary><p>These are left intact. Adopt selected addons without reinstalling their files or changing saved settings.</p><button disabled={busy} onClick={() => { setDiscovery(null); setModal('discovery'); void run(() => request<SourceDiscovery>('discover_existing'), setDiscovery); }}>Match existing addons to publishers</button></details>}

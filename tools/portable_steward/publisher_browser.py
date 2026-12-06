@@ -67,6 +67,18 @@ class BrowserVerificationRequired(StewardError):
         super().__init__(message, issue_kind="publisher_interaction")
 
 
+class DownloadNameRefused(StewardError):
+    """KG-UX-manual-zip: the background download refuses the publisher's file name. Still a manual-download step
+    (the publisher page has the file; the Import downloaded ZIP routes take it), but not a missing-checksum case,
+    so `checksum_tail` False keeps the "no publisher SHA-256" guidance (desktop_updates) off it."""
+
+    manual_download = True
+    checksum_tail = False
+
+    def __init__(self, message=None):
+        super().__init__(message or DOWNLOAD_NAME_REFUSED, issue_kind="publisher_interaction")
+
+
 class SessionLost(StewardError):
     """The job's publisher browser itself stopped (protocol, process or helper failure), not one file."""
 
@@ -178,6 +190,16 @@ def resource(name):
     return base / "firefox-runner" / name
 
 
+# The file name a publisher download is saved under (in our own staging folder, then the job's folder).
+# KG-UX-manual-zip: one optional leading `!` (CurseForge's `!BugGrabber-v12.1.3.zip`; a safe Windows file
+# name); otherwise the earlier rule unchanged: no second `!`, path separator, leading dot or space, control
+# or other character.
+# Always used with `fullmatch` (never `match` with `$`, which would accept a trailing newline).
+DOWNLOAD_NAME = re.compile(r"!?[a-z0-9][a-z0-9_+.() -]{0,150}\.zip", re.I)
+DOWNLOAD_NAME_REFUSED = ("Kitguide cannot download this file automatically because of its file name. "
+                         "Download it from the release page and import it.")
+
+
 def validate(queue, downloads=False):
     require(isinstance(queue, list) and 0 < len(queue) <= (4 if downloads else 60), "Invalid publisher batch.")
     require(len({r.get("key") for r in queue}) == len(queue), "Duplicate publisher jobs.")
@@ -189,7 +211,11 @@ def validate(queue, downloads=False):
         if row.get("file_id") is not None:
             require(type(row["file_id"]) is int and row["file_id"] > 0, "Invalid publisher file.")
         if downloads:
-            require(row.get("project_id") and row.get("file_id") and re.fullmatch(r"[a-z0-9][a-z0-9_+.() -]{0,150}\.zip", row.get("name", ""), re.I), "Invalid ZIP selection.")
+            require(row.get("project_id") and row.get("file_id"), "Invalid ZIP selection.")
+            # KG-UX-manual-zip: a manual-download step of its own (DownloadNameRefused), passed through unchanged
+            # by PublisherDownloadRequired.unless_typed, so it keeps its import routes without the checksum tail.
+            if not (isinstance(row.get("name"), str) and DOWNLOAD_NAME.fullmatch(row["name"])):
+                raise DownloadNameRefused()
             require(row.get("file_page") == f"{ORIGIN}/wow/addons/{row['slug']}/files/{row['file_id']}", "Unexpected download page.")
 
 

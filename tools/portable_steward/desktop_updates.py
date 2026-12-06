@@ -891,14 +891,26 @@ def _update(desktop, workflow, keys, fingerprint, play=False, brief=False, *, la
             if measured is not None:
                 item["archive_bytes"] = measured
         except (StewardError, OSError, ValueError, BadZipFile) as error:
-            manual = bool(path or getattr(error, "manual_download", False))
+            # A background download the publisher page can fix (`PublisherDownloadRequired`, or a file name the
+            # background download refuses: DownloadNameRefused); any other typed cause is blocked. A hand-picked
+            # ZIP that failed stays the waiting manual step.
+            publisher_step = not path and getattr(error, "manual_download", False) is True
+            manual = bool(path or publisher_step)
             detail = str(error)
-            if manual and not item["manual_import_available"]:
-                detail += " This release has no publisher SHA-256. You can retry it or separately review a downloaded ZIP."
-            elif manual and item["manual_verification"] == USER_SELECTED_ZIP:
-                detail += (f" This release has no publisher SHA-256. You can import the downloaded ZIP named exactly "
-                           f"{item['release_file']} to resume it: it gets every content check, but it is not verified "
-                           "against a publisher checksum.")
+            # KG-UX-manual-zip: the missing-checksum guidance is only for that publisher step, and not for one that
+            # is no checksum case (`checksum_tail` False: a refused file name, whose message is its own). A chosen
+            # ZIP's refusal already names its own next step (the exact name, the checksum, or a separate review).
+            checksum_tail = publisher_step and getattr(error, "checksum_tail", True) is not False
+            # The quoted labels are the app's real buttons (tools/desktop/src/manualImport.test.ts checks each one).
+            if checksum_tail and not item["manual_import_available"]:
+                detail += (' This release has no publisher SHA-256. Download the ZIP from the release page,'
+                           ' then choose "Import downloaded ZIP" on this addon or on this result'
+                           ' to review it separately, or retry later.')
+            elif checksum_tail and item["manual_verification"] == USER_SELECTED_ZIP:
+                detail += (f' This release has no publisher SHA-256. Download the ZIP named exactly {item["release_file"]}'
+                           ' from the release page, then choose "Import downloaded ZIP & resume" on this result to resume it:'
+                           ' it gets every content check, but it is not verified against a publisher checksum.'
+                           ' To review a downloaded ZIP separately instead, choose "Import downloaded ZIP" on this addon.')
             issue = issue_for(error)
             issue["message"] = detail
             item.update(state="manual_required" if manual else "blocked", message=detail, issue=issue)
