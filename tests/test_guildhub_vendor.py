@@ -1,9 +1,10 @@
-"""The vendored guildhub-share v1 pack stays a byte-for-byte copy of the hub's formats/guildhub/v1/.
+"""The vendored guildhub-share v1 pack stays the hub's formats/guildhub/v1/ plus the pinned refuse-family copies.
 
 The hub (runeops/kitguide-hub) owns guildhub-* (KITGUIDE section 6). This App only copies the folder and pins
 two values: the hub commit it came from, and the sha256 of its DIGESTS.txt. DIGESTS.txt lists the sha256 of
 every other file in the folder; pinning DIGESTS.txt itself stops a matched rewrite of a payload file plus its
-digest line. See tools/guildhub/vendor/v1.SOURCE.md.
+digest line. fixtures/refuse-family/ holds byte copies of the vendored contract examples (re-copied from
+kitguide-data with DIGESTS.txt rebuilt). See tools/guildhub/vendor/v1.SOURCE.md.
 """
 import hashlib
 import os
@@ -20,8 +21,11 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 VENDOR = ROOT / "tools" / "guildhub" / "vendor" / "v1"
 SOURCE = VENDOR.parent / "v1.SOURCE.md"
+REFUSE = VENDOR / "fixtures" / "refuse-family"
+EXAMPLES = ROOT / "contract" / "waypoint-v1" / "examples"
+KITGUIDE_DATA_SHA = "53f7627bc778b8c7a99d244c77e284c11a33077f"  # same pin as contract/waypoint-v1.SOURCE.md
 HUB_SHA = "cf07a4ded5b0ba8163c6168a02f07ef0d415468c"
-DIGESTS_SHA256 = "4e53d46f0893fb9c44faa8151655deb44e269e5ccee43ca520b72013a189411d"
+DIGESTS_SHA256 = "da2b4c0970ce6f1ce6d9a8843c5f76ebd379c358c24351e1d358fc6f7e07733a"
 DIGESTS = "DIGESTS.txt"
 # sha256sum format: 64 lowercase hex, two spaces, a relative POSIX path. LF only.
 DIGEST_LINE = re.compile(r"^([0-9a-f]{64})  ([^\s/][^\r\n]*)$")
@@ -131,6 +135,22 @@ class VendoredCopyTests(unittest.TestCase):
         listed = dict(reversed(line.split("  ", 1)) for line in (VENDOR / DIGESTS).read_text(encoding="utf-8").splitlines())
         self.assertEqual(reader.CATALOG_SHA256, listed["catalog.json"])
 
+    def test_refuse_family_fixtures_are_byte_copies_of_the_vendored_examples(self):
+        names = sorted(p.name for p in REFUSE.glob("*.json"))
+        self.assertEqual(names, sorted(p.name for p in EXAMPLES.glob("*.json")))
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual((REFUSE / name).read_bytes(), (EXAMPLES / name).read_bytes())
+
+    def test_refuse_family_source_names_the_pin_and_the_copied_bytes(self):
+        text = (REFUSE / "SOURCE.txt").read_text(encoding="utf-8")
+        self.assertIn(f"kitguide-data@{KITGUIDE_DATA_SHA}", text)
+        listed = dict(reversed(line.split("  ", 1)) for line in text.splitlines() if DIGEST_LINE.match(line))
+        for name in sorted(p.name for p in REFUSE.glob("*.json")):
+            with self.subTest(name=name):
+                self.assertEqual(listed[f"examples/{name}"], sha256((REFUSE / name).read_bytes()))
+        self.assertIn(KITGUIDE_DATA_SHA, SOURCE.read_text(encoding="utf-8"))
+
 
 class DriftCheckTests(unittest.TestCase):
     """The check itself fails on a bad copy. Each case mutates a temp copy, never the repository."""
@@ -153,6 +173,16 @@ class DriftCheckTests(unittest.TestCase):
         data[10] ^= 0x01
         path.write_bytes(bytes(data))
         self.assertFlags("fixtures/valid/share.json: changed")
+
+    def test_a_refuse_family_fixture_that_diverges_from_digests_fails(self):
+        for name in sorted(p.name for p in REFUSE.glob("*.json")):
+            with self.subTest(name=name):
+                path = self.tree / "fixtures" / "refuse-family" / name
+                original = path.read_bytes()
+                path.write_bytes(original[:-1] + bytes([original[-1] ^ 0x01]))
+                self.assertFlags(f"fixtures/refuse-family/{name}: changed")
+                path.write_bytes(original)
+                self.assertEqual(tree_findings(self.tree), [])
 
     def test_a_changed_catalog_fails(self):
         with open(self.tree / "catalog.json", "ab") as stream:

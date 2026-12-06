@@ -24,9 +24,9 @@ No PC paths, no secrets, no guildmate data, and no Addonwell private `notes` in 
 | `waypoint-suggestions` | `waypoint-suggestions.schema.json` | Waypoint → Addonwell | Install candidates. Shown on Addonwell's Suggested addons list. Nothing is installed on import. |
 | `feature-owner-map` | `feature-owner-map.schema.json` | Addonwell → Waypoint (and companion) | Export of Addonwell's feature plan. Private notes are never exported. `alternatives` and `feeds_waypoint` are Waypoint annotations; Addonwell may display them and must not require them. |
 | `feature-plan-proposals` | `feature-plan-proposals.schema.json` | Waypoint → Addonwell | Draft-lane changes. Land in Addonwell's existing review / accept-selected / undo flow with `source: "waypoint"`. |
-| `addon-checks` | `addon-checks.schema.json` | Waypoint → all three | Deterministic checks (setting, presence, freshness, readiness, drift). Not generated in this first slice. |
+| `addon-checks` | `addon-checks.schema.json` | Waypoint → all three | Deterministic checks (setting, presence, freshness, readiness, drift). `presence` checks are written by `scripts/addon_checks.py` (KGD-C8, `docs/addon-checks.md`); the other kinds are not generated yet. |
 
-Examples live in `examples/`. The machine-readable seed of Nathan's plan (extracted from `addons.md`) is `seed/feature-catalog.json`.
+Examples live in `examples/`. The machine-readable seed of the player's plan (extracted from `addons.md`) is `seed/feature-catalog.json`.
 
 ## Addon identity
 
@@ -55,10 +55,10 @@ Text caps reused from Addonwell's `text()` helper: feature `name` 100, `scope` 5
 
 ## File exchange
 
-1. Nathan clicks **Export plan** in Addonwell and drops the `feature-owner-map` file where Waypoint can read it (chat attachment, or a path Waypoint already has permission to read).
+1. The player clicks **Export plan** in Addonwell and drops the `feature-owner-map` file where Waypoint can read it (chat attachment, or a path Waypoint already has permission to read).
 2. `python3 scripts/addonwell_export.py` writes proposals and suggestions under `exchange/outbox/<date>/` on the bot's box. That folder is gitignored.
-3. Nathan imports the proposal file in Addonwell (**Import Waypoint proposals**). Protected and hidden features are skipped. A mismatched `expect_before` is shown as a conflict and not applied. Addons that are not installed go to Suggested addons; the only action there opens the normal Install flow.
-4. Installs, updates, and removals stay Nathan's click. Waypoint never writes on the PC and never installs anything.
+3. The player imports the proposal file in Addonwell (**Import Waypoint proposals**). Protected and hidden features are skipped. A mismatched `expect_before` is shown as a conflict and not applied. Addons that are not installed go to Suggested addons; the only action there opens the normal Install flow.
+4. Installs, updates, and removals stay the player's click. Waypoint never writes on the PC and never installs anything.
 
 Optional later (already approved as a permission, not built as a watcher): Waypoint may read Addonwell's local folder read-only at `$env:LOCALAPPDATA\io.addonwell.desktop` (`C:\Users\<user>\AppData\Local\io.addonwell.desktop`) (the `libraries\*.features.json` and `changes\*.json` files). That is never the WoW folder, and credential or token files in that tree must not be opened. Until a plan export (or that read) exists, `based_on_plan_revision` and every `expect_before` are `null`, meaning "new feature". Real conflict checks start after the first export.
 
@@ -77,7 +77,7 @@ These are places the design doc in `research/addonwell-connection-design.md` sec
 7. **`www.` is allowed on the four allowlisted hosts.** Other subdomains are not. Consumers should normalize `www.` away when matching URLs to package ids.
 8. **`plan_revision` is Addonwell's existing opaque revision hash.** Waypoint stores and returns it; it does not recompute it.
 9. **`generated_at` is ISO-8601 UTC**, preferably with a trailing `Z`. A `+00:00` or `-00:00` offset is also accepted, with optional fractional seconds (Addonwell's exporter uses `datetime.isoformat()`).
-10. **DBM is three publisher URLs**, even though Nathan talks about them as one planned add: [Deadly Boss Mods (core)](https://www.curseforge.com/wow/addons/deadly-boss-mods), [DBM Dungeons](https://www.curseforge.com/wow/addons/deadly-boss-mods-dbm-dungeons), and [DBM Forever and Vanilla](https://www.curseforge.com/wow/addons/dbm-vanilla) (the raid pack, folder `DBM-Raids-Vanilla`).
+10. **DBM is three publisher URLs**, even though the player talks about them as one planned add: [Deadly Boss Mods (core)](https://www.curseforge.com/wow/addons/deadly-boss-mods), [DBM Dungeons](https://www.curseforge.com/wow/addons/deadly-boss-mods-dbm-dungeons), and [DBM Forever and Vanilla](https://www.curseforge.com/wow/addons/dbm-vanilla) (the raid pack, folder `DBM-Raids-Vanilla`).
 11. **Private notes:** a `notes` field on any `feature-owner-map` row is a validation error, not an ignored field.
 12. **Supporting addons:** at most five, each with a distinct job (`role` ≤ 300 characters).
 
@@ -94,8 +94,13 @@ python3 scripts/addonwell_export.py --generated-at 2026-11-23T15:40:00Z
 
 | Format | Schema | Version | Purpose |
 |---|---|---|---|
-| `waypoint-daily-snapshot` | `../v2/daily-snapshot.schema.json` | 2 | One day's data for the daily report (`python3 -m waypoint.daily_snapshot`). `v1/daily-snapshot.schema.json` is the superseded v1 shape, kept for reference. |
+| `waypoint-daily-snapshot` | `../v4/daily-snapshot.schema.json` | 4 | One day's data for the daily report (`python3 -m waypoint.daily_snapshot`; T-007 added Wayscribe journals). `../v3/`, `../v2/` and `v1/daily-snapshot.schema.json` are superseded shapes, kept for reference. |
+| `waypoint-tracked-items` | `tracked-items.schema.json` | 1 | Items counted per character (T-003; default `config/tracked_items.json`, `--tracked-items` overrides). |
+| `waypoint-tracked-characters` | `tracked-characters.schema.json` | 1 | Characters the daily snapshot reports (T-003; WAYPOINT.md roster; default `config/tracked_characters.json`, `--tracked-characters` overrides). |
 | `waypoint-ah-prices` | `ah-prices.schema.json` | 1 | Cached us-111 auction prices (`python3 -m waypoint.ah_prices`). |
+| `waypoint-inventory` | `inventory.schema.json` | 1 | Full bags/bank/mail/auctions counts and equipped gear for the roster characters (`python3 -m waypoint.inventory`; PC zip `--inventory`). |
+| `waypoint-addon-integrations` | `addon-integrations.schema.json` | 1 | Read-only addon integration report: FLB spec/off-specs/wish-list ids, Auctionator PvE Alliance prices, Questie, Wayscribe Legacy, Craftman's Helper writs, Polestar guides (`python3 -m waypoint.addon_integrations`; PC zip `--addons`). |
+| `waypoint-raid-readiness` | `raid-readiness.schema.json` | 1 | T-008, box only: pace to 60 by the Dec 9 raid unlock, Onyxia attunement (`unknown` while Forever quest ids are unverified), Drakefire Amulet (16309) in bags/bank, and DBM presence with a dated, named source; raid-module coverage is always `unknown` (`python3 -m waypoint.raid_readiness`). |
 
 **Version rule:** once a schema is merged to main, any change to it (a new
 required field, a narrowed type, a renamed key, even a new optional field)

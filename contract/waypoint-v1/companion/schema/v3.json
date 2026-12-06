@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/companion/schema/v3.json",
+  "title": "Waypoint companion read model",
+  "description": "Versioned, deterministic export of Waypoint tracking data for a future companion app. schema_version 3 (v2 plus weekly_items.lockouts, T-009). No clock timestamps; only dates that already exist on the data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "characters",
+    "latest_snapshots",
+    "trends",
+    "weekly_items",
+    "professions",
+    "guildmate_synergy"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 3
+    },
+    "characters": {
+      "type": "array",
+      "description": "Tracked characters, sorted by owner, name, surname, id. Guildmate records include identity, class, and owner.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "latest_snapshots": {
+      "type": "array",
+      "description": "Most recent non-summary snapshot per character. The player's rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include level, class, professions, item level, last login, and Onyxia attunement. They never include gear, achievements, Legacy, gold, statistics, or the full quest list.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "trends": {
+      "type": "array",
+      "description": "Per-character history of level, ilvl, and gold (guildmates: level and item level only), sorted by taken_at, snapshot_id.",
+      "items": {
+        "type": "object",
+        "required": [
+          "character_id",
+          "points"
+        ],
+        "properties": {
+          "character_id": {
+            "type": "integer"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "weekly_items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entries",
+        "watched",
+        "lockouts"
+      ],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "description": "weekly_status rows, sorted by character_id, reset_week, item, id."
+        },
+        "watched": {
+          "type": "array",
+          "description": "watched_items rows, sorted by item_id."
+        },
+        "lockouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Raid lockout source summary from each of the player's characters' newest raid_lockouts row (waypoint.lockouts); a character missing from the newest observation is unavailable/stale, and a row that is not a well-formed waypoint.lockouts record is unavailable/bad_detail or bad_status. no_writer: no observation was ever written. unavailable: the source could not say for at least one character (on Forever today, encounters/raids answers without `expansions`). no_lockout: every character's source answered and showed no kill since the reset. locked: at least one character has a kill since the reset. Never read unavailable or no_writer as zero lockouts.",
+          "required": [
+            "status",
+            "writer",
+            "source",
+            "observed_at_ct",
+            "reset_week",
+            "characters"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "no_writer",
+                "unavailable",
+                "no_lockout",
+                "locked"
+              ]
+            },
+            "writer": {
+              "enum": [
+                "waypoint.lockouts",
+                null
+              ]
+            },
+            "source": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "observed_at_ct": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reset_week": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "characters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "character_id",
+                  "slug",
+                  "status",
+                  "reason",
+                  "reset_week",
+                  "observed_at_ct",
+                  "lockouts"
+                ],
+                "properties": {
+                  "character_id": {
+                    "type": "integer"
+                  },
+                  "slug": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "enum": [
+                      "unavailable",
+                      "no_lockout",
+                      "locked"
+                    ]
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reset_week": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "observed_at_ct": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "lockouts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "instance",
+                        "mode",
+                        "encounters"
+                      ],
+                      "properties": {
+                        "instance": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "type": "string"
+                        },
+                        "encounters": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "name",
+                              "last_kill_ct"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "last_kill_ct": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "professions": {
+      "type": "array",
+      "description": "Flattened profession rows from each character's latest professions_json, sorted by owner, slug, kind, name.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "guildmate_synergy": {
+      "type": "array",
+      "description": "Guildmate class, level, item level, last login, Onyxia attunement, professions, and professions shared with the player. Sorted by slug.",
+      "items": {
+        "type": "object"
+      }
+    }
+  }
+}
