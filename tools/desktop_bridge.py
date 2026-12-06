@@ -157,6 +157,8 @@ class Desktop:
         return desktop_updates.results_view(self, value)
 
     def _last_update_path(self):
+        """For reading only (KG-01f): the sibling beside the collection as it is now. _begin saves it bound."""
+        self.library.relocate()
         return self.library.file.with_suffix(".last-update.json")
 
     def last_update(self):
@@ -204,7 +206,9 @@ class Desktop:
         from feature_exchange import open_inbox_file
         if self.library is None or not shown:
             return ""
-        return open_inbox_file(FeaturePlan(self.library.file.with_suffix(".features.json")), seen, shown)
+        self.library.relocate()
+        return open_inbox_file(FeaturePlan(self.library.file.with_suffix(".features.json"), library=self.library),
+                               seen, shown)
 
     def inbox_dismiss(self, hashes):
         """Set the open draft aside by marking its file seen. Nothing else is marked.
@@ -265,9 +269,10 @@ class Desktop:
     def feature_plan(self):
         """KG-01e: the feature plan beside the collection as it is once read. feature_addons() reads the library,
         and that read may follow a tombstone or finish a move to the canonical key (refreshing library.file), so the
-        plan's path is taken only after it: a path taken before could name a sibling the move has retired."""
+        plan's path is taken only after it: a path taken before could name a sibling the move has retired. KG-01f:
+        every save re-binds that path under the sibling lock (FeaturePlan.saving)."""
         addons = self.feature_addons()
-        return FeaturePlan(self.library.file.with_suffix(".features.json"), addons=addons)
+        return FeaturePlan(self.library.file.with_suffix(".features.json"), addons=addons, library=self.library)
 
     def feature_addons(self):
         self.require_connected()
@@ -285,6 +290,9 @@ class Desktop:
         return Workflow(self.library, self.progress, BrowserPublisher(self.home, self.progress))
 
     def cache_file(self):
+        """For reading only (KG-01f): the update cache beside the collection as it is now. Saves bind it with
+        library.sibling(".updates.json")."""
+        self.library.relocate()
         return self.library.file.with_suffix(".updates.json")
 
     def cache(self):
@@ -442,7 +450,8 @@ class Desktop:
                     cache["checked_at"] = completed_at
                     cache["checked_at_confirmed"] = True
             cache["last_attempt_at"] = completed_at
-            write_json(self.cache_file(), cache)
+            with self.library.sibling(".updates.json") as path:  # KG-01f: bound under the sibling lock.
+                write_json(path, cache)
         self.progress("checked", message="Publisher check finished", completed=len(packages), total=len(packages))
         return self.snapshot()
 
@@ -660,7 +669,8 @@ class Desktop:
         with self._job_lock:
             if (self.channel == "desktop" and self.library and self.job and self.job.get("action") == "update"
                     and desktop_updates.is_job_target(self.library, self.job.get("target"))):
-                write_json(self._last_update_path(), self.job)
+                with self.library.sibling(".last-update.json") as path:  # KG-01f: bound under the sibling lock.
+                    write_json(path, self.job)
             job = {"id": uuid4().hex, "action": action, "state": "running", "phase": "starting",
                    "started": now(), "message": "Starting…", "completed": 0, "total": 0}
             write_json(self.job_path, job)

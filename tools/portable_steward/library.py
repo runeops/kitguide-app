@@ -614,6 +614,35 @@ def update_job_guard(game):
     return _exclusive_all(game, filename="update-job.lock")
 
 
+# KG-01f: the per-collection sibling lock. One installation has one collection, so the lock is per installation:
+# a file in its canonical lock home (installation_lock_home, beside writer.lock), shared by every spelling and never
+# inside libraries/. Every sibling writer binds its path under it (Library.sibling), and the mover holds it for the
+# whole move (Library._sibling_locks), so a writer that holds it sees nothing move, and a mover that finds it busy
+# moves nothing now. Lock order (every lock is nonblocking, so contention refuses rather than waits):
+# update-job.lock -> writer.lock (installation_guard) -> siblings.lock -> the source's `.features.lock` -> the
+# source's `.change-history.lock`. A writer holding siblings.lock never takes writer.lock and never calls read().
+SIBLING_LOCK = "siblings.lock"
+SIBLING_BUSY = ("Another Kitguide window is saving or moving this game folder's collection files right now. Nothing "
+                "was saved. Try again in a moment.")
+SIBLING_MOVED = ("This game folder's Kitguide collection was moved while this was being saved. Nothing was saved. "
+                 "Try again.")
+
+
+class SiblingBusy(StewardError):
+    """KG-01f: the sibling lock is held by another writer or by a move (not a hold)."""
+
+
+@contextmanager
+def sibling_guard(game):
+    """KG-01f: hold the sibling lock of `game`'s collection, or raise SiblingBusy at once."""
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(exclusive(installation_lock_home(game), filename=SIBLING_LOCK))
+        except (StewardError, OSError) as error:
+            raise SiblingBusy(SIBLING_BUSY) from error
+        yield
+
+
 def library_key(spelling):
     return sha256(str(spelling).casefold().encode()).hexdigest()
 
@@ -628,6 +657,9 @@ def library_key(spelling):
 # collection itself (`.json`) is copied last. Lock files carry no state and are not migrated or moved:
 # `<key>.features.lock` (feature_plan.locked) and the `<key>.change-history.lock` folder (ChangeHistory.record via
 # exclusive()); both stay where they are, beside the tombstone.
+# KG-01f: every write of a sibling binds its path with Library.sibling(suffix) (under the sibling lock, re-located;
+# tests/test_kg01f_sibling_lock.py derives the writers from the code and fails on a write outside it). Readers may
+# keep `library.file.with_suffix(suffix)`; Library.relocate() refreshes `file` first where a read feeds a later save.
 LIBRARY_SIBLINGS = (".protected.json", ".sources.json", ".features.json", ".updates.json", ".last-update.json",
                     ".change-history.json")
 EPHEMERAL_SIBLINGS = (".features.lock", ".change-history.lock")
@@ -881,6 +913,7 @@ class Library:
                     issue_kind="installation_changed")
         names = sorted(entry.name for entry in os.scandir(safe_path(folder))) if folder.is_dir() else []
         stamped, claims = [], {}  # claims: a claimed file -> the tombstone that names it (Rule T)
+        moved = []  # KG-01f: (tombstone, the file it claims) for every claim, for the stray-sibling backstop
         for name in names:
             path = folder / name
             if not COLLECTION_NAME.fullmatch(name):
@@ -889,8 +922,10 @@ class Library:
             if kind == "tombstone":
                 if path == selected:
                     claims[folder / data["moved_to"]] = name  # The as-selected tombstone's own claim names it.
+                    moved.append((path, folder / data["moved_to"]))
                 elif data["moved_to"] == target.name:
                     claims.setdefault(target, name)
+                    moved.append((path, target))
             elif kind == "collection" and path not in views and self._stamped_ours(data):
                 stamped.append(path)
                 views[path] = kind, data
@@ -917,6 +952,8 @@ class Library:
                     f"{claimed.name} is meant to be this game folder's collection, move {old} out of that folder "
                     "(keep a copy), then reopen Kitguide.",
                     issue_kind="installation_changed")
+        for old, claimed in moved:
+            self._require_no_stray(old, claimed)
         kind, data = views[selected]
         if kind == "tombstone":
             located.file = folder / data["moved_to"]  # Claimed: proven above.
@@ -939,6 +976,32 @@ class Library:
         if truth_kind == "collection":
             located.sources = [path for path in dict.fromkeys((located.file, *peers)) if path != target]
         return located
+
+    def _require_no_stray(self, old, claimed):
+        """KG-01f backstop (read only; every read, a lockless one too): once a move's marker is retired, the old
+        name is a tombstone and its siblings are in retired/. A sibling found beside `old` (a tombstone that names
+        this collection, `claimed`) was saved there after the move, by a writer that did not bind under the sibling
+        lock (an older Kitguide, or a file put back by hand). It holds unless it has the same content as the
+        sibling beside `claimed` (_sibling_spent with no marker row: the history's key stem may differ). It is never
+        merged, moved or deleted; the two exits are manual."""
+        folder = old.parent
+        for suffix in LIBRARY_SIBLINGS:
+            stray, canonical_file = old.with_suffix(suffix), claimed.with_suffix(suffix)
+            try:
+                data = _read_bytes(stray)
+                if data is None:
+                    continue
+                canonical = _read_bytes(canonical_file)
+                spent = self._sibling_spent(suffix, data, None, canonical, old, claimed)
+            except (OSError, StewardError):
+                spent, canonical = False, None
+            require(spent,
+                    f"A Kitguide file was saved beside this game folder's moved collection: {stray.name} in {folder} "
+                    f"is beside {old.name}, which records that the collection was moved to {claimed.name}, and it "
+                    f"differs from {canonical_file.name}{'' if canonical is not None else ' (missing or unreadable)'}. "
+                    f"Kitguide does not merge or move it. Game files are held. Move {stray.name} out of that folder "
+                    f"(keep a copy), or, if it holds the changes you want, copy it over {canonical_file.name}, then "
+                    "reopen Kitguide.", issue_kind="installation_changed")
 
     # --- KG-01e: moving the collection (only under the writer lock, from read()) --------------------------------
 
@@ -996,12 +1059,14 @@ class Library:
 
     @contextmanager
     def _sibling_locks(self, source):
-        """The source's own sibling writers' locks (feature plan, change history), held for the whole move.
-        Busy means another writer is saving one of them: nothing moves now (StewardError, not a hold)."""
+        """The sibling lock (KG-01f: every sibling writer binds under it), then the source's own sibling writers'
+        locks (feature plan, change history), held for the whole move. Busy means another writer is saving one of
+        them: nothing moves now (StewardError, not a hold; the next locked read retries)."""
         from feature_plan import locked
 
         with ExitStack() as stack:
             try:
+                stack.enter_context(sibling_guard(self.game))
                 stack.enter_context(locked(source.with_suffix(".features.json")))
                 stack.enter_context(exclusive(safe_path(source.with_suffix(".change-history.json").with_suffix(".lock"))))
             except (ValueError, StewardError, OSError) as error:
@@ -1479,6 +1544,43 @@ class Library:
                     "Kitguide the way that collection was opened and finish its recovery, or move that file away, "
                     "then reopen Kitguide.")
         return None
+
+    # --- KG-01f: sibling files bind under the sibling lock -----------------------------------------------------
+
+    @contextmanager
+    def sibling(self, suffix):
+        """The one way to write a collection sibling (`suffix` in LIBRARY_SIBLINGS): yields the path to write.
+
+        Takes the sibling lock (sibling_guard; busy raises SiblingBusy, nothing written), then re-runs _locate():
+        `file` is rebound once to the collection as it is now (where a tombstone points, or an unfinished move's
+        truth: the target after `switched`, which the finish gate accepts a change to), and nothing moves while the
+        lock is held, so the path stays right until the save is done. A hold (Rule T, M4, R2, the finish gate, a
+        stray sibling, an unreadable marker) raises with its issue_kind and nothing is written. Call read() before,
+        never inside: a move needs this lock."""
+        require(suffix in LIBRARY_SIBLINGS, f"{suffix} is not a Kitguide collection file.")
+        with sibling_guard(self.game):
+            located = self._locate()
+            self.file = located.file
+            held = self._held_by_another_collection()
+            require(held is None, held, issue_kind="installation_changed")
+            require(located.conflict is None, located.conflict, issue_kind="installation_changed")
+            yield safe_path(located.file.with_suffix(suffix))
+
+    def require_bound(self, path, suffix):
+        """KG-01f: a save's re-check under its own file lock (FeaturePlan): `path` must still be the `suffix` sibling
+        of the collection as it is now. sibling() already rebound once; a second move (a build without the sibling
+        lock) is not followed: it refuses and nothing is written."""
+        require(safe_path(self._locate().file.with_suffix(suffix)) == safe_path(path), SIBLING_MOVED)
+
+    def relocate(self):
+        """KG-01f, for readers only: refresh `file` to the collection as it is now (a lockless _locate, as __init__
+        does), so a read that feeds a later bound save reads the same file. A hold keeps the current file (read()
+        reports it). Never a path to write: writers use sibling()."""
+        try:
+            self.file = self._locate().file
+        except (StewardError, OSError, ValueError, TypeError, AttributeError):
+            pass
+        return self.file
 
     def protected_folders(self):
         path = safe_path(self.file.with_suffix(".protected.json"))

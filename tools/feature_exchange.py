@@ -84,7 +84,7 @@ def export_map(plan, collection=None):
 
 def import_exchange(plan, document, revision):
     parsed = load_document(document)
-    with locked(plan.path):
+    with plan.saving():  # KG-01f: bound under the collection's sibling lock, then the plan's own lock.
         value = plan.load()
         plan.check_revision(value, revision)
         if parsed["format"] == "waypoint-suggestions":
@@ -1073,7 +1073,7 @@ def discard_stale_draft(plan, directory, seen, revision, draft_id):
 
     Nothing is marked seen here: an overwritten file with a new hash is simply the next unseen file.
     """
-    with locked(plan.path):
+    with plan.saving():  # KG-01f: bound under the collection's sibling lock, then the plan's own lock.
         value = plan.load()
         plan.check_revision(value, revision)
         draft = value.get("draft")
@@ -1190,7 +1190,7 @@ def settle_accepted(before, after, seen):
 
 
 def apply_inbox(plan, proposals, suggestions, anchor, revision, source=None):
-    with locked(plan.path):
+    with plan.saving():  # KG-01f: bound under the collection's sibling lock, then the plan's own lock.
         value = plan.load()
         plan.check_revision(value, revision)
         if proposals:

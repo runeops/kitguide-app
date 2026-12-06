@@ -12,7 +12,8 @@ def store(root, for_projection=False):
         # KG-01e: read first; the read may refresh library.file to the canonical key, and the plan lives beside it.
         addons = [{"id": key, "name": row["name"], "version": row["version"]}
                   for key, row in library.read()["packages"].items()]
-        return FeaturePlan(library.file.with_suffix(".features.json"), addons=addons)
+        # KG-01f: every save re-binds the plan's path under the sibling lock (FeaturePlan.saving).
+        return FeaturePlan(library.file.with_suffix(".features.json"), addons=addons, library=library)
     base_path = root / "config/feature-owners.json"
     base = read_json(base_path)["features"] if base_path.is_file() else []
     lock_path = root / "reports/addon-lock.json"
