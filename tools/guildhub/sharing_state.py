@@ -21,8 +21,18 @@ It holds no secret: never a key, a signature, a request or response body, or a d
 
 Reads and writes are link-safe: the path and every ancestor are checked with addon_files.safe_path (a link or
 Windows reparse point is refused), and the file is opened without following a final link. A missing file is the
-default state; a linked, oversized or malformed one raises StateUnreadable, and callers fail closed (nothing is
-sent). Writes are atomic (addon_files.write_json). All access for one home is serialized by one re-entrant lock.
+default state; a linked, oversized, malformed or partial one raises StateUnreadable, and callers fail closed (nothing
+is sent). A present file must hold every key of the first version (REQUIRED_KEYS: the stamp, the clock offset, the
+signed-out latch and the rest); only keys added later (accepted_for, accepted_at_ms, expires_ms) may be missing and
+take their defaults, so a file cut down to {"schema": 1} never resets last_sent_ms. Writes are atomic
+(addon_files.write_json).
+
+All access for one home is serialized across threads and processes by StateStore.lock: a re-entrant thread lock
+plus an OS file lock on `guild-sharing.lock` beside the state file (msvcrt.locking on Windows, fcntl.flock
+elsewhere), taken when the outermost hold starts and released when it ends, so nested use inside a held lock never
+waits on itself. The lock file is opened link-safely and never holds data. Acquiring waits up to LOCK_WAIT_SECONDS
+(longer than the Gate's transport timeout) and then raises StateBusy; a linked or unopenable lock file raises
+StateUnreadable.
 """
 from __future__ import annotations
 
@@ -32,13 +42,20 @@ from pathlib import Path
 import re
 import stat
 import threading
+import time
 
 from addon_files import StewardError, is_link, safe_path, write_json
 
 STATE_FILE = "guild-sharing-state.json"
+LOCK_FILE = "guild-sharing.lock"
+LOCK_WAIT_SECONDS = 15.0  # longer than one signed request may take (gate.TIMEOUT_SECONDS)
+_LOCK_POLL_SECONDS = 0.05
 MAX_BYTES = 65_536
 DEFAULTS = {"schema": 1, "last_sent_ms": 0, "clock_offset_ms": 0, "signed_out_device": None, "accepted_digest": None,
             "accepted_for": None, "accepted_at_ms": None, "expires_ms": None, "next_allowed_ms": 0, "last_attempt_ms": 0, "status": None}
+# Every key of the first version of the file. A present file missing any of these is malformed (never defaulted).
+REQUIRED_KEYS = frozenset({"schema", "last_sent_ms", "clock_offset_ms", "signed_out_device", "accepted_digest",
+                           "next_allowed_ms", "last_attempt_ms", "status"})
 _INT_FIELDS = ("last_sent_ms", "clock_offset_ms", "next_allowed_ms", "last_attempt_ms")
 _OPTIONAL_INT_FIELDS = ("accepted_at_ms", "expires_ms")
 _DEVICE = re.compile(r"[0-9a-f]{32}\Z")
@@ -58,11 +75,121 @@ class StateUnreadable(Exception):
     code = "state_unreadable"
 
 
+class StateBusy(Exception):
+    """Another thread or process held the home's lock for the whole wait. Nothing was read, written or sent."""
+
+    code = "state_busy"
+
+
+def _os_lock(stream):
+    stream.seek(0)
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _os_unlock(stream):
+    stream.seek(0)
+    if os.name == "nt":
+        import msvcrt
+        msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(stream, fcntl.LOCK_UN)
+
+
+class HomeLock:
+    """The lock for one App data folder: re-entrant in one thread, exclusive across threads and processes."""
+
+    def __init__(self, home):
+        self.path = Path(home) / LOCK_FILE
+        self._thread = threading.RLock()
+        self._depth = 0  # holds by the owning thread; the file lock is held while it is above 0
+        self._stream = None
+
+    def acquire(self, wait=LOCK_WAIT_SECONDS):
+        """Hold the lock, waiting up to `wait` seconds. Raises StateBusy or StateUnreadable, holding nothing."""
+        deadline = time.monotonic() + wait
+        if not self._thread.acquire(timeout=max(wait, 0)):
+            raise StateBusy("state_busy")
+        try:
+            if self._depth == 0:
+                self._stream = self._lock_file(deadline)
+            self._depth += 1
+        except BaseException:
+            self._thread.release()
+            raise
+
+    def release(self):
+        self._depth -= 1
+        try:
+            if self._depth == 0:
+                stream, self._stream = self._stream, None
+                try:
+                    _os_unlock(stream)
+                except OSError:
+                    pass  # closing the handle releases the lock as well
+                finally:
+                    stream.close()
+        finally:
+            self._thread.release()
+
+    def _lock_file(self, deadline):
+        try:
+            path = safe_path(self.path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path = safe_path(path)
+            flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            stream = os.fdopen(os.open(path, flags, 0o600), "r+b", buffering=0)
+        except (StewardError, OSError) as error:
+            raise StateUnreadable("state_unreadable") from error
+        try:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise StateUnreadable("state_unreadable")
+            while True:
+                try:
+                    _os_lock(stream)
+                    return stream
+                except OSError:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise StateBusy("state_busy") from None
+                    time.sleep(min(_LOCK_POLL_SECONDS, left))
+        except BaseException:
+            stream.close()
+            raise
+
+
+class _Hold:
+    """`with store.lock:` holds the home's lock, waiting up to the store's lock_wait."""
+
+    def __init__(self, home_lock, wait):
+        self._lock = home_lock
+        self.wait = wait
+
+    def acquire(self):
+        self._lock.acquire(self.wait)
+
+    def release(self):
+        self._lock.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
 def lock_for(home):
-    """One re-entrant lock per App data folder: signed requests and state writes are serialized per device."""
+    """One HomeLock per App data folder: signed requests and state writes are serialized per device."""
     key = os.path.normcase(os.path.abspath(str(home)))
     with _REGISTRY:
-        return _LOCKS.setdefault(key, threading.RLock())
+        return _LOCKS.setdefault(key, HomeLock(key))
 
 
 def state_path(home) -> Path:
@@ -107,7 +234,8 @@ def _int(value):
 
 
 def _valid(state):
-    if type(state) is not dict or set(state) - set(DEFAULTS) or state.get("schema") != 1 or type(state.get("schema")) is not int:
+    if (type(state) is not dict or set(state) - set(DEFAULTS) or REQUIRED_KEYS - set(state)
+            or state.get("schema") != 1 or type(state.get("schema")) is not int):
         return False
     state = {**DEFAULTS, **state}
     return (all(_int(state[name]) for name in _INT_FIELDS)
@@ -131,12 +259,16 @@ def _valid_status(status):
 
 
 class StateStore:
-    """Load and update the producer state for one App data folder."""
+    """Load and update the producer state for one App data folder.
 
-    def __init__(self, home):
+    `lock_wait` (seconds) is how long `with store.lock:` (and so load and update) waits for another holder before
+    StateBusy; tests shorten it.
+    """
+
+    def __init__(self, home, *, lock_wait=None):
         self.home = Path(home)
         self.path = state_path(home)
-        self.lock = lock_for(home)
+        self.lock = _Hold(lock_for(home), LOCK_WAIT_SECONDS if lock_wait is None else lock_wait)
 
     def load(self) -> dict:
         with self.lock:

@@ -104,10 +104,12 @@ def signature_valid(request, seed=SEED, guild=GUILD):
     return ed25519.verify(ed25519.public_key(seed), message.encode("utf-8"), sig)
 
 
-def make_gate(home, hub, *, clock=None, cred="default", allowlist=ALLOW, origin=None):
+def make_gate(home, hub, *, clock=None, cred="default", allowlist=ALLOW, origin=None, lock_wait=None):
+    """A Gate on the fake hub. lock_wait (seconds) shortens the wait for the home's lock; None is the default."""
     cred = credential() if cred == "default" else cred
+    extra = {} if lock_wait is None else {"lock_wait": lock_wait}
     return gate.Gate(home, allowlist=allowlist, origin=origin, transport=hub, credentials=lambda: cred,
-                     clock=clock or Clock())
+                     clock=clock or Clock(), **extra)
 
 
 def grant(home, **versions):

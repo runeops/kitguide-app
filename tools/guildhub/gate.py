@@ -10,12 +10,15 @@ when any of these is off (in this order): the origin is in the allowlist (HUB_OR
 production sends nothing: hub_not_configured); the origin is a bare https origin (not_https); the final URL has no
 "?" or "#" at all, a bare trailing "?" included (query_in_url); a device credential exists (not_paired); the
 device is not latched signed out (signed_out; a latch for another device id is cleared); and the member's local
-consent grant is exactly addons.inventory at catalog v1 and section v1 (no_consent). An unreadable state file is
-state_unreadable.
+consent grant is exactly addons.inventory at catalog v1 and section v1 (no_consent). An unreadable state file (or
+an unreadable lock file) is state_unreadable; a home lock another process or thread held for the whole wait
+(sharing_state.LOCK_WAIT_SECONDS, longer than TIMEOUT_SECONDS) is state_busy.
 
 Timestamps (device-auth "(b)", "(a)", "(c)"): each signed request uses max(now_ms + clock_offset_ms,
-last_sent_ms + 1), persisted as last_sent_ms before the request leaves. One lock per App data folder serializes
-signed requests in timestamp order. A request is never re-sent by the Gate: a retry is a new call, so a new
+last_sent_ms + 1), persisted as last_sent_ms before the request leaves. One lock per App data folder, held across
+threads and processes (sharing_state.StateStore.lock: a thread lock plus an OS file lock), serializes signed
+requests in timestamp order: it is held from the checks and the read-assign-persist step through the transport's
+answer. A request is never re-sent by the Gate: a retry is a new call, so a new
 timestamp. Every stamp the Gate assigns stays used, whatever the answer (auth_stale, auth_missing, any other answer,
 or none: a lost response may have been accepted). The retry policy, and any give-back of a stamp the hub refused as
 auth_stale, arrive with the producer in slice a2.
@@ -24,11 +27,12 @@ The transport is injectable for tests. The default, urllib_transport, ignores pr
 never follows a redirect, and has a timeout. A network failure or lost response is HubResponse(status=0,
 error="network_error"). An upload's 200 lists each section's result, typed "stored" or "kept_newer"
 (HubResponse.results); a section list that is empty or holds any other result is unreadable_response. Only a known
-error code from the response is kept (KNOWN_ERRORS); no other response text reaches a HubResponse, a status, an
+error code from the response is kept (KNOWN_ERRORS; an error that is not a string is unrecognized_error); no other response text reaches a HubResponse, a status, an
 exception or a log. This module logs nothing.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 import http.client
@@ -41,7 +45,7 @@ import urllib.parse
 import urllib.request
 
 from guildhub import consent, signing
-from guildhub.sharing_state import StateStore, StateUnreadable
+from guildhub.sharing_state import StateBusy, StateStore, StateUnreadable
 
 # The hub origins the Gate may send to. Empty in this slice: Kitguide Lead pins the production origin later.
 HUB_ORIGINS: frozenset = frozenset()
@@ -156,7 +160,8 @@ def parse_response(raw: TransportResponse) -> HubResponse:
         return HubResponse(ok=False, error="unreadable_response", **common)
     if not body["ok"]:
         code = body.get("error")
-        return HubResponse(ok=False, error=code if code in KNOWN_ERRORS else "unrecognized_error", **common)
+        known = type(code) is str and code in KNOWN_ERRORS  # a list or object is never looked up
+        return HubResponse(ok=False, error=code if known else "unrecognized_error", **common)
     if raw.status != 200:
         return HubResponse(ok=False, error="unreadable_response", **common)
     fields = {}
@@ -180,16 +185,20 @@ def _now_ms():
 
 
 class Gate:
-    """Hub egress for one App data folder. Construct per use; state lives on disk, the lock per folder."""
+    """Hub egress for one App data folder. Construct per use; state lives on disk, the lock per folder.
 
-    def __init__(self, home, *, allowlist=None, origin=None, transport=None, credentials=None, clock=None):
+    `lock_wait` (seconds) shortens the wait for the folder's lock in tests; None is sharing_state.LOCK_WAIT_SECONDS.
+    """
+
+    def __init__(self, home, *, allowlist=None, origin=None, transport=None, credentials=None, clock=None,
+                 lock_wait=None):
         self.home = home
         self._allowlist = HUB_ORIGINS if allowlist is None else frozenset(allowlist)
         self._origin = origin if origin is not None else (next(iter(self._allowlist)) if len(self._allowlist) == 1 else None)
         self._transport = transport if transport is not None else urllib_transport
         self._credentials = credentials if credentials is not None else signing.no_credential
         self.clock = clock if clock is not None else _now_ms
-        self.store = StateStore(home)
+        self.store = StateStore(home, lock_wait=lock_wait)
 
     def __repr__(self):
         return f"Gate(origin={self._origin!r})"
@@ -220,6 +229,8 @@ class Gate:
                 self.store.update(lambda state: state.update(signed_out_device=None))
         except StateUnreadable:
             raise GateRefused("state_unreadable") from None
+        except StateBusy:
+            raise GateRefused("state_busy") from None
         if not consent.has_consent(self.home):
             raise GateRefused("no_consent")
         return url, credential
@@ -258,8 +269,22 @@ class Gate:
     def heartbeat(self) -> HubResponse:
         return self._send("POST", HEARTBEAT_PATH, b"", ())
 
+    @contextmanager
+    def _held(self):
+        """The folder's lock (threads and processes), or GateRefused before anything is read, signed or sent."""
+        try:
+            self.store.lock.acquire()
+        except StateBusy:
+            raise GateRefused("state_busy") from None
+        except StateUnreadable:
+            raise GateRefused("state_unreadable") from None
+        try:
+            yield
+        finally:
+            self.store.lock.release()
+
     def _send(self, method, path, body, extra_headers):
-        with self.store.lock:  # one signed request at a time per device, in timestamp order
+        with self._held():  # one signed request at a time per device, in timestamp order, through the answer
             url, credential = self._open(path, write=True)
             now = self.clock()
 
