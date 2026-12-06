@@ -31,7 +31,7 @@ MAX_MESSAGE = 400_000
 # Only actions that write nothing. Inbox review, dismiss and create write the plan, the seen
 # list or a folder, so they are tracked like feature_import.
 READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
-                "waypoint_inbox"}
+                "waypoint_inbox", "guild_sharing_status"}
 
 
 def now():
@@ -246,6 +246,26 @@ class Desktop:
         body = outcome["snapshot"] or plan.snapshot()
         return body | {"inbox": self.inbox_view(), "inbox_errors": outcome["errors"], "message": outcome["message"],
                        "stale_draft": outcome["stale_draft"]}
+
+    def guild_sharing_status(self):
+        """KG-producer-on-a: the guild sharing status. Reads Kitguide's own files only; never signs or sends."""
+        from guildhub import producer
+        try:
+            return producer.status(self.home)
+        except Exception as error:  # noqa: BLE001 - a typed status, never a traceback or the exception's text
+            return producer.failure_status(error)
+
+    def guild_sharing_tick(self):
+        """KG-producer-on-a: one producer step. All egress goes through guildhub.gate.Gate, whose allowlist is empty
+        in this slice, so this is inert: it refuses with hub_not_configured and sends and writes nothing. When the
+        Gate opens, it reads the library (never the game's files beyond TOC headers) and writes only Kitguide's own
+        sharing state in this data folder."""
+        from guildhub import producer
+        try:
+            library = self.library if self.library is not None and self.connection_state() == "connected" else None
+            return producer.tick(self.home, library)
+        except Exception as error:  # noqa: BLE001 - a typed status, never a traceback or the exception's text
+            return producer.failure_status(error)
 
     def collection_bytes(self, workflow):
         """The bytes Export collection writes for the full collection, or None if it cannot export one."""
@@ -852,9 +872,11 @@ class Desktop:
             return self.job_status()
         if action == "snapshot":
             return self.snapshot()
+        if action == "guild_sharing_status":
+            return self.guild_sharing_status()
         if self.installation_state == "unavailable" and action not in {
                 "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "browser_preference",
-                "cancel_update"}:  # Cancelling a waiting batch writes only Kitguide's own job record.
+                "cancel_update", "guild_sharing_tick"}:  # Cancelling a waiting batch writes only Kitguide's own job record.
             self.require_connected()
         if action == "change_history":
             from portable_steward.change_history import ChangeHistory
@@ -887,6 +909,10 @@ class Desktop:
         # Also after a restart, before the wait resumes: one staged batch per installation at a time.
         require(not waiting, "Prepared updates are waiting for WoW to close. Cancel them or let them finish first.")
         require(self._worker is None or not self._worker.is_alive(), "An action is still running. Wait for its result.")
+        if action == "guild_sharing_tick":
+            # Waits for running actions like any writing action, but is never recorded as the desktop job: a
+            # periodic tick must not replace the job the UI shows or hold back the startup publisher check.
+            return self.guild_sharing_tick()
         if action == "start_job":
             return self._start_job(payload.get("action"), payload.get("payload", {}))
         if action in ("retry_update", "resume_update"):
