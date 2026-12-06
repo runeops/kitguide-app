@@ -647,6 +647,8 @@ def sibling_guard(game):
     with ExitStack() as stack:
         try:
             stack.enter_context(exclusive(installation_lock_home(game), filename=SIBLING_LOCK))
+        except LinkedPath:
+            raise  # KG-01g: a linked lock home is refused as a link, never reported as busy.
         except (StewardError, OSError) as error:
             raise SiblingBusy(SIBLING_BUSY) from error
         yield
@@ -1078,6 +1080,8 @@ class Library:
                 stack.enter_context(sibling_guard(self.game))
                 stack.enter_context(locked(source.with_suffix(".features.json")))
                 stack.enter_context(exclusive(safe_path(source.with_suffix(".change-history.json").with_suffix(".lock"))))
+            except LinkedPath:
+                raise  # KG-01g: a link is not another window saving; it reaches the caller unchanged.
             except (ValueError, StewardError, OSError) as error:
                 raise StewardError(f"another window is saving this collection ({error})") from error
             yield
