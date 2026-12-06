@@ -55,8 +55,10 @@ def connect(root, home):
         from feature_preferences import store
         prior = store(root).snapshot() if not binding(root) else None
         # KG-01f: the plan beside the collection is read and saved bound under the sibling lock. The lock is taken
-        # (busy or held refuses) before connect writes anything, so a refusal leaves the collection, its siblings,
-        # the migration evidence and the binding as they were. Lock order: writer.lock -> siblings.lock; no read()
+        # (busy or held refuses) before connect writes anything of its own, so a refusal here writes nothing of
+        # connect's: the collection, its siblings, the migration evidence and the binding stay as the locked read
+        # above left them. That read is not gated by siblings.lock: on an unstamped collection it has already written
+        # the KG-01e M1 stamp (its own write, under writer.lock). Lock order: writer.lock -> siblings.lock; no read()
         # inside it.
         with (library.sibling(".features.json") if prior else nullcontext()) as features:
             if evidence is not None:
