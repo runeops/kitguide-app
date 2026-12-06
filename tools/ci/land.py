@@ -1,7 +1,7 @@
 """Kitguide's single merge queue: fast-forward build/windows-first to one reviewed, tested, CI-green PR.
 
 Only Kitguide Lead runs this. It lands pull requests first-in, first-out, by fast-forward only. There is no
-option to force a push, and the GitHub merge API is never used. Merges to main and releases stay Nathan's.
+option to force a push, and the GitHub merge API is never used. Merges to main and releases stay with the owner.
 
     python tools/ci/land.py --pr N [--repo owner/name] [--slices-root DIR | --slice-dir DIR]
                             [--trunk build/windows-first] [--require NAME ...] [--dry-run]
@@ -112,14 +112,14 @@ def branch_name(text):
 
 
 def trunk_name(text):
-    """A plain branch name that is not main/master or release-like: merges to main and releases stay Nathan's."""
+    """A plain branch name that is not main/master or release-like: merges to main and releases stay with the owner."""
     text = branch_name(text)
     lower = text.lower()
     if (lower in ("main", "master") or re.match(r"v[0-9]", lower) or lower.startswith("release/")
             or lower.startswith(("heads/", "tags/", "remotes/"))):
         raise argparse.ArgumentTypeError(f"refusing trunk {text!r}: land.py never pushes to main, master, a "
                                          "release tag or a release branch; merges to main and releases stay "
-                                         "Nathan's")
+                                         "with the owner")
     return text
 
 

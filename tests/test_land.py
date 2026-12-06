@@ -1369,7 +1369,7 @@ class CliTests(unittest.TestCase):
                 code, output = self.call(["--pr", "7", "--repo", REPO, "--trunk", trunk])
                 self.assertEqual(code, 2, output)
                 self.assertIn("usage error", output)
-                self.assertIn("merges to main and releases stay Nathan's", output)
+                self.assertIn("merges to main and releases stay with the owner", output)
 
     def test_ordinary_trunk_names_still_parse(self):
         for trunk in (TRUNK, "build/windows-first-x", "mainline", "build/main-next", "version-2", "v-next"):

@@ -7,7 +7,7 @@
   review, its tests and its CI are all green on its exact head SHA. A PR that is not ready never blocks the queue.
 - Fast-forward only. There is no force option, nothing is rebased or merged by the tool, and the GitHub merge
   API is never used. If the trunk moved, the PR is rebased by its lane and reviewed and tested again.
-- Merges to `main` and releases stay Nathan's. `land.py` cannot push anywhere but the trunk, and refuses a
+- Merges to `main` and releases stay with the owner. `land.py` cannot push anywhere but the trunk, and refuses a
   `--trunk` of `main`, `master`, a release tag (`v1...`) or `release/...` (exit 2).
 - Every `origin` fetch and push URL (including any `pushurl` or `insteadOf`) must name the `--repo` it checks, by ssh or https; otherwise it stops before fetching (exit 2).
 
