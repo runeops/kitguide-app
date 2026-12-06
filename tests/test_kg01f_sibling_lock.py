@@ -52,6 +52,15 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 STATES = ("moved", "switched", "tombstoned", "done", "hold")
 
 
+def tree_without_lock_bytes(folder):
+    """tree(), but a `*.lock` file is listed without its bytes. On Windows a byte-range lock held by the mover (a
+    sibling's .lock file in libraries/) makes read_bytes() raise PermissionError from the same process; a lock
+    file carries no state, so its name is compared and its bytes are not."""
+    return {name: (None if name.endswith(".lock") else data) for name, data in
+            ((path.relative_to(folder).as_posix(), path.read_bytes() if path.is_file() and path.suffix != ".lock" else None)
+             for path in sorted(folder.rglob("*")))} if folder.exists() else {}
+
+
 class FakeMsvcrt(types.ModuleType):
     """msvcrt.locking with Windows' semantics inside one process: a byte-range lock belongs to its handle, so a
     second handle on the same file (another window, another Library) is refused with EACCES. Linux only."""
@@ -599,13 +608,13 @@ class LockBusyTests(SiblingLayout, unittest.TestCase):
 
         def checkpoint(point):
             if point == "migration_copied" and not refused:
-                before = tree(self.libraries)
+                before = tree_without_lock_bytes(self.libraries)  # The mover holds the sibling .lock files here.
                 with self.assertRaises(library_module.SiblingBusy) as caught:
                     with writer.sibling(".updates.json") as path:
                         write_json(path, {"never": True})
                 self.assertEqual(str(caught.exception), library_module.SIBLING_BUSY)
                 self.assertIsNone(caught.exception.issue_kind)  # Busy is not a hold.
-                self.assertEqual(tree(self.libraries), before)
+                self.assertEqual(tree_without_lock_bytes(self.libraries), before)
                 refused.append(True)
 
         mover.checkpoint = checkpoint
