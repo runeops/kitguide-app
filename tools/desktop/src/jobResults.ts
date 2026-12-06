@@ -1,5 +1,5 @@
 import { jobContinuation, jobOutcome, progressPercent, retryPayload, retryPlan, retryableItems } from './api';
-import type { Continuation, Job, JobItem, JobOutcome, ManualVerification, UpdateSelection } from './api';
+import type { Addon, Continuation, Job, JobItem, JobOutcome, ManualVerification, UpdateSelection } from './api';
 
 // Presentation for a finished update result. Each package commits on its own, so copy
 // here reports per-addon results and never implies the whole selection succeeded together.
@@ -131,6 +131,11 @@ const manualBlocked: Partial<Record<string, string>> = {
   different_installation: 'Choose the installation from this update before importing this ZIP.',
 };
 
+// Whether the engine's current retry view lists this release, so an import of it can apply now.
+const listed = (plan: ReturnType<typeof retryPlan>, id: string) => plan.keys.includes(id);
+// Why an import cannot apply now. Names no button: the card shows none for such a step.
+const heldNote = (plan: ReturnType<typeof retryPlan>) => manualBlocked[plan.blockedBy || ''] || 'Refresh these results before importing this ZIP.';
+
 export function manualSteps(job: Job | null | undefined): ManualStep[] {
   if (!finishedUpdate(job) || !['failed', 'interrupted', 'manual_required'].includes(job.state)) return [];
   const done = completedIds(job);
@@ -147,8 +152,12 @@ export function manualSteps(job: Job | null | undefined): ManualStep[] {
         + 'neither this ZIP nor a newer one is accepted here. Check for updates and review the current release.';
     } else if (!verification) {
       resume = 'unverifiable';
+      // Names the button only when the card shows it: the same condition as manualImport's 'review'.
       note = 'The publisher gives no SHA-256 for this file, so Kitguide cannot confirm that a downloaded copy is this exact release. '
-        + 'Retry the download later, or review a downloaded ZIP separately from Add addon.';
+        + (listed(plan, item.id)
+          ? 'Download the ZIP from the release page and choose “Import downloaded ZIP” below to review it separately before '
+            + 'anything is installed, or retry the download later.'
+          : heldNote(plan));
     } else if (plan.keys.includes(item.id) && verification === 'publisher_sha256') {
       resume = 'ready';
       note = `Download ${file || 'the release ZIP'} from the release page, then import it here. Kitguide accepts it only if its SHA-256 matches; `
@@ -161,7 +170,7 @@ export function manualSteps(job: Job | null | undefined): ManualStep[] {
         + `as an automatic download, records it as your selected ZIP with a SHA-256 computed on this PC, installs only ${label}, and does not start WoW.`;
     } else {
       resume = 'unavailable';
-      note = manualBlocked[plan.blockedBy || ''] || 'Refresh these results before importing this ZIP.';
+      note = heldNote(plan);
     }
     // The publisher's own reason is the original prerequisite; anything else is why the last import was refused.
     const lastAttempt = item.issue && item.issue.kind !== 'publisher_interaction' ? item.message || item.issue.message || null : null;
@@ -170,6 +179,40 @@ export function manualSteps(job: Job | null | undefined): ManualStep[] {
       verification };
   });
 }
+
+// KG-UX-manual-zip: the one import a waiting step of `job` offers. 'resume' is "Import downloaded ZIP & resume" (the
+// engine accepts the hand-downloaded file for this exact release). 'review' is "Import downloaded ZIP", the separate
+// review-first import (api.importZip) for a release whose downloaded copy Kitguide cannot verify, offered only while
+// the engine's current retry view still lists that exact release: 'unverifiable' is decided before the retry view,
+// so without this an unverifiable step would still offer it after a check or change the engine could not compare
+// (recovery pending, another installation, unreadable). A changed release ('needs_review') or one that cannot be
+// imported now ('unavailable') offers neither.
+export type ManualImport = 'resume' | 'review' | null;
+export function manualImport(step: Pick<ManualStep, 'id' | 'resume'>, job: Job | null | undefined): ManualImport {
+  if (step.resume === 'ready') return 'resume';
+  return step.resume === 'unverifiable' && listed(retryPlan(job), step.id) ? 'review' : null;
+}
+
+// KG-UX-manual-zip: whether an addon row's way forward is a ZIP the user downloads from the publisher, so the row
+// offers "Import downloaded ZIP" beside Update / Choose release. Two signals, both rebuilt by the engine on every
+// snapshot read, so neither outlives a later check or job:
+// - The latest update result (the current job when it is an update, else last_update) still waits for this row's
+//   publisher download: its manual step imports (manualImport). Both read the engine's retry view, recomputed
+//   against the current check and collection on each read: after a later check that sees another release, or once
+//   this addon changed by any route (such as this very import), the step is 'needs_review'; while recovery, another
+//   installation or an unreadable state holds it, the release is not listed and nothing imports. A later update job replaces
+//   last_update, so an older job's step is never read. A blocked item (a typed cause such as low space) is no
+//   manual step at all; a file name the background download refused is a manual step like any other.
+// - row.issue 'publisher_interaction': the saved publisher check itself needs the publisher page (status "Choose
+//   manually"; the engine's default cause there). A later check replaces it, and an installed change clears it.
+// Not used: row.status or row.candidate. An updatable row reads the same before and after a failed download.
+export function manualDownloadOnly(row: Pick<Addon, 'id' | 'issue'>, latestUpdate: Job | null | undefined): boolean {
+  if (row.issue?.kind === 'publisher_interaction') return true;
+  return manualSteps(latestUpdate).some(step => step.id === row.id && manualImport(step, latestUpdate) !== null);
+}
+
+// The accessible name of a direct import button: the visible label first, then the addon it is for.
+export const importRowLabel = (name: string) => `Import downloaded ZIP for ${name}`;
 
 // Import-and-resume belongs to an unfinished manual step, never a completed receipt or a changed release.
 export function canResumeManual(job: Job, item: JobItem): boolean {

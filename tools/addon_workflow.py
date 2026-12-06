@@ -49,7 +49,11 @@ class PublisherDownloadRequired(StewardError):
     @classmethod
     def unless_typed(cls, error):
         """AW-11: the manual route for a failure it can fix; any other typed cause (low_space,
-        storage_unavailable, invalid_archive) is returned as it is, so it keeps its kind and next action."""
+        storage_unavailable, invalid_archive) is returned as it is, so it keeps its kind and next action.
+        KG-UX-manual-zip: an error that already is a manual-download step (such as publisher_browser's
+        DownloadNameRefused) is returned unchanged, so what it carries (`checksum_tail`) is kept."""
+        if getattr(error, "manual_download", False) is True:
+            return error
         return cls(str(error)) if manual_route_fixes(error) else error
 
 
@@ -387,7 +391,9 @@ class Workflow:
                 if asset:
                     verification = manual_verification(asset)
                     require(verification,
-                            "This release has no publisher SHA-256. Choose a separate ZIP review or retry the exact publisher download.")
+                            'This release has no publisher SHA-256, so a downloaded ZIP cannot resume it.'
+                            ' Choose "Import downloaded ZIP" on this addon to review it separately,'
+                            ' or retry the exact publisher download.')
                     if intent["provider"] == "curseforge":
                         require(type(asset.get("id")) is int and asset.get("url") == intent["source"] + f"/files/{asset['id']}"
                                 and intent.get("file_id") in (None, asset["id"]), "Selected file differs from publisher link.")
