@@ -1,20 +1,24 @@
-"""KG-producer-on-a1 (A1, A7): structural boundaries around hub egress.
+"""KG-producer-on-a (A1, A7, A8): structural boundaries around hub egress, and the bridge wiring.
 
 - Only tools/guildhub/gate.py imports a network module or names the transport, and inside it the transport is
   called from one place, Gate._send, after Gate._open (which checks the allowlist, the URL, the credential, the
   signed-out latch and the local consent grant). So the transport's send is reachable only through those checks.
 - The desktop UI never opens HTTP (no fetch, XMLHttpRequest, WebSocket); the CSP and capability stay as they were.
 - No file under tools/ holds a signing seed (the synthetic test seeds and the RFC 8032 seeds live only in tests).
+- The bridge's sharing status is a read action and its tick is inert by default: nothing is sent or written.
 """
 import ast
 import json
 from pathlib import Path
 import re
+import socket
 import unittest
+from unittest.mock import patch
 
-from kg_producer_support import OTHER_SEED, SEED
+from kg_producer_support import OTHER_SEED, SEED, FakeHub, make_gate, temp_home
 
-from guildhub import gate
+from desktop_bridge import READ_ACTIONS, Desktop
+from guildhub import gate, sharing_state
 
 ROOT = Path(__file__).resolve().parents[1]
 GUILDHUB = ROOT / "tools" / "guildhub"
@@ -108,6 +112,17 @@ class DesktopBoundaries(unittest.TestCase):
                 offenders.append(path.name)
         self.assertEqual(offenders, [])
 
+    def test_the_sharing_component_uses_tokens_only(self):
+        text = (DESKTOP / "src" / "GuildSharingStatus.tsx").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b", text), "raw hex color")
+        self.assertNotRegex(text, r"style=|\.css['\"]|tailwind|shadcn|@keyframes|animation|transition")
+        self.assertRegex(text, r"from '\./api'")
+
+    def test_the_rust_host_allows_the_two_sharing_actions(self):
+        main = (DESKTOP / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
+        self.assertIn('Self::GuildSharingStatus => "guild_sharing_status"', main)
+        self.assertIn('Self::GuildSharingTick => "guild_sharing_tick"', main)
+
 
 class NoSeedInTools(unittest.TestCase):
     def test_no_tools_file_holds_a_test_or_rfc_seed(self):
@@ -122,6 +137,67 @@ class NoSeedInTools(unittest.TestCase):
             if any(seed in text for seed in seeds) or "range(1, 33)" in text:
                 offenders.append(path.relative_to(ROOT).as_posix())
         self.assertEqual(offenders, [])
+
+
+class BridgeActions(unittest.TestCase):
+    def setUp(self):
+        self.home = temp_home(self)
+        self.app = Desktop(self.home)
+
+    def test_status_is_a_read_action_and_the_tick_is_not(self):
+        self.assertIn("guild_sharing_status", READ_ACTIONS)
+        self.assertNotIn("guild_sharing_tick", READ_ACTIONS)
+
+    def test_by_default_status_and_tick_are_off_and_send_or_write_nothing(self):
+        def refuse(*args, **kwargs):
+            raise AssertionError("no network in the default build")
+        before = sorted(p.name for p in self.home.iterdir())
+        with patch.object(gate, "urllib_transport", refuse), patch.object(socket.socket, "connect", refuse):
+            status = self.app.request("guild_sharing_status", {})
+            ticked = self.app.request("guild_sharing_tick", {})
+        for value in (status, ticked):
+            self.assertEqual((value["state"], value["reason"]), ("off", "hub_not_configured"))
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), before)
+        self.assertFalse(sharing_state.state_path(self.home).exists())
+        self.assertIsNone(self.app.job)  # the tick is never recorded as the desktop job
+
+    def test_the_tick_waits_for_a_running_action(self):
+        class Busy:
+            def is_alive(self):
+                return True
+        self.app._worker = Busy()
+        with self.assertRaises(Exception):
+            self.app.request("guild_sharing_tick", {})
+        self.assertEqual(self.app.request("guild_sharing_status", {})["state"], "off")
+
+    def test_any_producer_exception_comes_back_as_a_typed_status_never_its_text(self):
+        from guildhub import producer
+        keys = {"state", "reason", "reasons", "source", "observed_at", "received_at", "expires_at"}
+        failures = [(sharing_state.StateUnreadable("LEAKED-DETAIL-7f3a"), "state_unreadable"),
+                    (RuntimeError("LEAKED-TEXT"), "sharing_failed"), (KeyError("LEAKED-KEY"), "sharing_failed"),
+                    (OSError(5, "LEAKED-OS"), "sharing_failed")]
+        for failure, code in failures:
+            for action, name in (("guild_sharing_status", "status"), ("guild_sharing_tick", "tick")):
+                with self.subTest(action=action, failure=type(failure).__name__):
+                    def boom(*args, **kwargs):
+                        raise failure
+                    with patch.object(producer, name, boom):
+                        value = self.app.request(action, {})
+                    self.assertEqual(set(value), keys)
+                    self.assertEqual((value["state"], value["reason"], value["reasons"]), ("error", code, []))
+                    self.assertNotIn("LEAKED", json.dumps(value))
+                    self.assertIsNone(self.app.job)
+
+    def test_an_unreadable_state_file_through_the_bridge_is_typed(self):
+        from guildhub import producer
+        sharing_state.state_path(self.home).write_text("{not json", encoding="utf-8")
+        hub = FakeHub()
+        with patch.object(producer, "default_gate", lambda home: make_gate(home, hub)):
+            for action in ("guild_sharing_status", "guild_sharing_tick"):
+                with self.subTest(action=action):
+                    value = self.app.request(action, {})
+                    self.assertEqual((value["state"], value["reason"]), ("error", "state_unreadable"))
+        self.assertEqual(hub.calls, [])
 
 
 if __name__ == "__main__":

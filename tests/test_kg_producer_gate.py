@@ -1,4 +1,4 @@
-"""KG-producer-on-a1 (A1, A2, A3, A4, A7, A9): the Gate is the only way a byte reaches the hub.
+"""KG-producer-on-a (A1, A3, A4, A6, A7, A9): the Gate is the only way a byte reaches the hub.
 
 Every test uses a recording fake transport (kg_producer_support.FakeHub) or, for the urllib transport itself, a
 local http.server stub on 127.0.0.1. Nothing here contacts a live hub. Each gate-off case asserts that the
@@ -8,6 +8,7 @@ import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+from pathlib import Path
 import threading
 import time
 import unittest
@@ -192,34 +193,66 @@ class SignedRequests(unittest.TestCase):
         (stamp, stored), = seen
         self.assertEqual(stamp, stored)
 
-    def test_every_stamp_stays_used_whatever_the_answer(self):
-        """The Gate gives no stamp back: after auth_stale, auth_missing, internal_error, a lost response and a 200,
-        with the local clock behind after the first answer, every stamp is above the one before it and last_sent_ms
-        is the last stamp sent."""
+    def refused_after_four_used_stamps(self, code):
+        """Four heartbeats (accepted, lost, internal_error, auth_replayed: each stamp stays used), then the local
+        clock jumps 10 minutes ahead and the fifth is refused with `code`. Returns (gate, hub, store)."""
+        home = temp_home(self)
+        grant(home)
         clock = Clock(T0)
-        hub = FakeHub(refusal(401, "auth_stale", {"Date": "Fri, 15 Jan 2027 08:00:00 GMT"}), refusal(401, "auth_missing"),
-                      refusal(500, "internal_error"), OSError("reset"), heartbeat_ok(),
-                      refusal(401, "auth_stale", {"Date": "Fri, 15 Jan 2027 08:00:00 GMT"}), upload_ok())
-        g = make_gate(self.home, hub, clock=clock)
-        store = sharing_state.StateStore(self.home)
-        answers = []
-        for step in range(7):
-            if step == 1:
-                clock.advance(-3_600_000)  # the local clock is now an hour behind the first stamp
-            if step == 5:
-                clock.advance(7_200_000)  # ahead again: this auth_stale stamp comes from the clock
-            if step == 6:
-                clock.advance(-7_200_000)
-            answers.append(g.upload(b"{}").error if step % 2 else g.heartbeat().error)
-            self.assertEqual(store.load()["last_sent_ms"], int(header(hub.calls[-1], "Kitguide-Timestamp")))
-        self.assertEqual(answers, ["auth_stale", "auth_missing", "internal_error", "network_error", None, "auth_stale",
-                                   None])
+        hub = FakeHub(heartbeat_ok(), OSError("reset"), refusal(500, "internal_error"),
+                      refusal(401, "auth_replayed"), refusal(401, code, {"Date": "Fri, 15 Jan 2027 08:00:00 GMT"}),
+                      heartbeat_ok())
+        g = make_gate(home, hub, clock=clock)
+        for _ in range(4):
+            g.heartbeat()
+        clock.advance(10 * 60_000)
+        self.assertEqual(g.heartbeat().error, code)
+        return g, hub, sharing_state.StateStore(home)
+
+    def test_a_refused_auth_stale_stamp_taken_from_the_clock_is_not_used_up(self):
+        """Review round 2: the hub consumes no stamp it answered auth_stale, so a stamp that came from the clock
+        (above the floor + 1) is given back: last_sent_ms returns to the floor it had before that request."""
+        g, hub, store = self.refused_after_four_used_stamps("auth_stale")
+        self.assertEqual(store.load()["last_sent_ms"], T0 + 3)  # the floor from before the refused request
+        store.update(lambda s: s.update(clock_offset_ms=-10 * 60_000))  # what the producer saves from Date
+        g.heartbeat()
         stamps = [int(header(r, "Kitguide-Timestamp")) for r in hub.calls]
-        self.assertEqual(len(stamps), 7)
-        for before, after in zip(stamps, stamps[1:]):
-            self.assertGreater(after, before)
-        self.assertEqual(store.load()["last_sent_ms"], stamps[-1])
-        self.assertEqual(len({header(r, "Kitguide-Signature") for r in hub.calls}), 7)
+        self.assertEqual(stamps, [T0, T0 + 1, T0 + 2, T0 + 3, T0 + 600_000, T0 + 4])
+        self.assertEqual(store.load()["last_sent_ms"], T0 + 4)
+
+    def test_a_refused_auth_missing_stamp_stays_used(self):
+        """Review round 3: only auth_stale gives a stamp back; an auth_missing stamp stays used like any other."""
+        g, hub, store = self.refused_after_four_used_stamps("auth_missing")
+        self.assertEqual(store.load()["last_sent_ms"], T0 + 600_000)
+        store.update(lambda s: s.update(clock_offset_ms=-10 * 60_000))
+        g.heartbeat()
+        stamps = [int(header(r, "Kitguide-Timestamp")) for r in hub.calls]
+        self.assertEqual(stamps, [T0, T0 + 1, T0 + 2, T0 + 3, T0 + 600_000, T0 + 600_001])
+        self.assertEqual(store.load()["last_sent_ms"], T0 + 600_001)
+
+    def test_a_stale_stamp_taken_from_the_floor_stays_used(self):
+        """Review round 3: a refused stamp that is floor + 1 is never given back, so the next one is new."""
+        floor = T0 + 3_600_000
+        sharing_state.StateStore(self.home).update(lambda s: s.update(last_sent_ms=floor))
+        stale = refusal(401, "auth_stale", {"Date": "Fri, 15 Jan 2027 08:00:00 GMT"})
+        hub = FakeHub(stale, stale)
+        g = make_gate(self.home, hub, clock=Clock(T0))
+        self.assertEqual([g.heartbeat().error, g.heartbeat().error], ["auth_stale", "auth_stale"])
+        self.assertEqual([int(header(r, "Kitguide-Timestamp")) for r in hub.calls], [floor + 1, floor + 2])
+        self.assertEqual(sharing_state.StateStore(self.home).load()["last_sent_ms"], floor + 2)
+        self.assertNotEqual(header(hub.calls[0], "Kitguide-Signature"), header(hub.calls[1], "Kitguide-Signature"))
+
+    def test_can_resign_edges(self):
+        """A re-sign is allowed only when the next stamp (at least last_sent_ms + 1) is within 5 minutes of the
+        corrected clock (local + clock_offset_ms)."""
+        self.assertEqual(gate.WINDOW_MS, 300_000)
+        store = sharing_state.StateStore(self.home)
+        for offset, local in ((0, T0), (-20 * 60_000, T0 + 20 * 60_000), (7_000, T0 - 7_000)):
+            g = make_gate(self.home, FakeHub(), clock=Clock(local))
+            for ahead, expected in ((-3_600_000, True), (0, True), (299_999, True), (300_000, False), (3_600_000, False)):
+                with self.subTest(offset=offset, ahead=ahead):
+                    store.update(lambda s: s.update(clock_offset_ms=offset, last_sent_ms=T0 + ahead))
+                    self.assertIs(g.can_resign(), expected)
 
     def test_last_sent_survives_a_restart_and_a_clock_that_went_back(self):
         hub = FakeHub()
