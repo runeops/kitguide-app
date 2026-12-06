@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import csv
 import ctypes
 from dataclasses import dataclass, field
@@ -552,18 +552,93 @@ def installation_identity(root):
         return Path(root)
 
 
+def _linked_lock_home(error, *, home=None, candidate=None):
+    """KG-01g: the one friendly refusal for a lock home (or the temporary folder it will be in) behind a link."""
+    link = str(error).split(": ", 1)[-1]  # safe_path names the link after its fixed prefix.
+    if home is not None:
+        where = f"Kitguide keeps small lock files in {home}. That folder is behind a link or junction"
+    else:
+        where = f"Kitguide keeps small lock files in your temporary folder; {candidate} is behind a link or junction"
+    return LinkedPath(f"{where} ({link}), so Kitguide will not write there. Nothing was changed. Fix or remove the "
+                      "link, then reopen Kitguide.")
+
+
+_PROBE_FLAGS = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                | getattr(os, "O_BINARY", 0))
+
+
+def _probe_temp_candidate(candidate):
+    """Whether a file can be created, written and deleted in `candidate`, as tempfile._get_default_tempdir tests it."""
+    for _attempt in range(100):  # Python tries a few random names per folder too.
+        filename = os.path.join(candidate, f"kitguide-probe-{uuid4().hex}")
+        try:
+            fd = os.open(filename, _PROBE_FLAGS, 0o600)
+            try:
+                try:
+                    os.write(fd, b"blat")
+                finally:
+                    os.close(fd)
+            finally:
+                os.unlink(filename)
+            return True
+        except FileExistsError:
+            pass
+        except PermissionError:
+            # Windows reports a folder of that name as a permission error; Python tries another name then.
+            if not (os.name == "nt" and os.path.isdir(candidate) and os.access(candidate, os.W_OK)):
+                return False
+        except OSError:
+            return False
+    return False
+
+
+def _temp_root():
+    """KG-01g: the temporary folder for the lock homes. The first tempfile.gettempdir() of a process probes its
+    candidates in order (TMPDIR, TEMP, TMP, the OS folders, the current folder) by creating, writing and deleting a
+    file in each until one works, without a link check, and a probe can fail in a writable folder (a full disk) and
+    move on. So Kitguide runs that probe itself, in the same order: each candidate is link-checked right before it is
+    probed (a link refuses before anything is created in it), a candidate never reached is never checked or refused,
+    and the folder found becomes tempfile.tempdir, so Python's own probe never runs afterwards. _lock_home's
+    whole-path check then covers it."""
+    if tempfile.tempdir is not None:
+        return tempfile.tempdir
+    candidates = None
+    listed = getattr(tempfile, "_candidate_tempdir_list", None)  # Private; fall back to the variables it reads first.
+    if callable(listed):
+        try:
+            candidates = list(listed())
+        except (OSError, TypeError, ValueError, AttributeError):
+            candidates = None
+    if candidates is None:
+        candidates = [os.environ[name] for name in ("TMPDIR", "TEMP", "TMP") if os.environ.get(name)]
+    once = getattr(tempfile, "_once_lock", None)  # Python's gettempdir() waits on it while a probe runs.
+    with once if once is not None else nullcontext():
+        if tempfile.tempdir is not None:
+            return tempfile.tempdir
+        for candidate in candidates:
+            if candidate != os.curdir:  # Spelled as the probe spells it.
+                candidate = os.path.abspath(candidate)
+            try:
+                safe_path(candidate)
+            except LinkedPath as error:
+                raise _linked_lock_home(error, candidate=os.path.abspath(candidate)) from error
+            except OSError:
+                continue  # Not checkable (below a file, unreadable), so not probed: nothing is written there.
+            if _probe_temp_candidate(candidate):
+                tempfile.tempdir = candidate  # As Python does after its own probe.
+                return candidate
+        raise FileNotFoundError(errno.ENOENT, f"No usable temporary directory found in {candidates}")
+
+
 def _lock_home(spelling):
     # KG-01g: every lock home is link-checked here, whole path (TEMP and its ancestors too), before exclusive()
     # creates any of it; otherwise its missing parts would be made inside a link's target (a WoW folder).
     target = os.path.normcase(os.path.abspath(spelling))
-    home = Path(tempfile.gettempdir()) / "Addonwell-installation-locks" / sha256(target.encode()).hexdigest()
+    home = Path(_temp_root()) / "Addonwell-installation-locks" / sha256(target.encode()).hexdigest()
     try:
         return safe_path(home)
     except LinkedPath as error:
-        link = str(error).split(": ", 1)[-1]  # safe_path names the link after its fixed prefix.
-        raise LinkedPath(f"Kitguide keeps small lock files in {home}. That folder is behind a link or junction "
-                         f"({link}), so Kitguide will not write there. Nothing was changed. Fix or remove the link, "
-                         "then reopen Kitguide.") from error
+        raise _linked_lock_home(error, home=home) from error
 
 
 def installation_lock_home(game):
