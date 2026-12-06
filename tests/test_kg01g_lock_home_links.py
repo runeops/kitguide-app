@@ -405,6 +405,28 @@ class ExclusiveCallScanTests(unittest.TestCase):
             """)
         self.assertEqual(scan_exclusive_calls(unchecked), (4, ["<source>:3", "<source>:7"]))
 
+    def test_scan_accepts_installation_lock_home_and_still_flags_an_unchecked_path(self):
+        # installation_lock_home(game) returns _lock_home's link-checked path (sibling_guard's siblings.lock). Only
+        # a direct call is accepted: a bare name, or a call wrapping it, is still flagged, as is a plain Path.
+        source = textwrap.dedent("""
+            def sibling(game):
+                with exclusive(installation_lock_home(game), filename="siblings.lock"):
+                    pass
+            def qualified(game):
+                with library.exclusive(library.installation_lock_home(game)):
+                    pass
+            def bad(folder):
+                with exclusive(Path(folder)):
+                    pass
+            def wrapped(game):
+                with exclusive(Path(installation_lock_home(game)) / "x"):
+                    pass
+            def bare(home=installation_lock_home):
+                with exclusive(home):
+                    pass
+            """)
+        self.assertEqual(scan_exclusive_calls(source), (5, ["<source>:9", "<source>:12", "<source>:15"]))
+
 
 if __name__ == "__main__":
     unittest.main()
