@@ -62,7 +62,7 @@ from collection_recipe import primary_folder
 from portable_steward.library import words
 
 from guildhub import gate as gate_module, reader
-from guildhub.sharing_state import StateUnreadable
+from guildhub.sharing_state import StateBusy, StateUnreadable
 
 SLOT_MS = 15 * 60 * 1000
 RENEW_MS = 24 * 60 * 60 * 1000  # heartbeat only inside 24 hours of the stored upload and outside 24 hours of its expiry
@@ -258,11 +258,16 @@ def tick(home, library, *, gate=None) -> dict:
     Never raises for a state-file problem: any state read or write in the tick that fails (StateUnreadable, or a
     write that would leave the file malformed) ends it with state_unreadable, and nothing further is sent."""
     g = gate or default_gate(home)
-    with g.store.lock:
-        try:
+    refused = g.refusal()  # a closed gate answers before the lock file is ever created or taken
+    if refused:
+        return _refused(refused)
+    try:
+        with g.store.lock:
             return _tick(g, library)
-        except StateUnreadable:
-            return _refused("state_unreadable")
+    except StateBusy:
+        return _refused("state_busy")
+    except StateUnreadable:
+        return _refused("state_unreadable")
 
 
 def _tick(g, library):

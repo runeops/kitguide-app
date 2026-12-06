@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -881,6 +882,37 @@ class StateProblemsInsideTheTick(Fixture):
                 self.assertUnreadable(self.tick(hub))
                 self.assertUnreadable(producer.status(self.home, gate=self.gate(hub)))
                 self.assertEqual(hub.calls, [])
+
+
+class BusyHome(Fixture):
+    """Another thread or process holds the home's lock: the tick and the status answer state_busy, send nothing."""
+
+    def test_a_held_lock_is_state_busy_with_nothing_sent(self):
+        hub = FakeHub()
+        g = self.gate(hub, lock_wait=0.2)
+        held, release = threading.Event(), threading.Event()
+
+        def hold():
+            with g.store.lock:
+                held.set()
+                release.wait(10)
+
+        holder = threading.Thread(target=hold)
+        holder.start()
+        self.addCleanup(holder.join)
+        self.addCleanup(release.set)
+        self.assertTrue(held.wait(10))
+        result = producer.tick(self.home, self.library, gate=g)
+        self.assertEqual((result["state"], result["reason"]), ("error", "state_busy"))
+        self.assertEqual(hub.calls, [])
+
+    def test_a_closed_gate_tick_creates_no_file(self):
+        hub = FakeHub()
+        before = sorted(p.name for p in self.home.iterdir())
+        result = producer.tick(self.home, self.library, gate=self.gate(hub, allowlist=()))
+        self.assertEqual(result["state"], "off")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), before)
+        self.assertEqual(hub.calls, [])
 
 
 if __name__ == "__main__":
