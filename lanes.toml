@@ -69,6 +69,10 @@ glob = "LICENSE"
 lane = "rails"
 
 [[rule]]
+glob = "NOTICE"
+lane = "rails"
+
+[[rule]]
 glob = ".gitattributes"
 lane = "rails"
 
