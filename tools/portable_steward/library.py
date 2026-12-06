@@ -22,9 +22,9 @@ import threading
 from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
-from addon_files import (RESERVED, QUESTIE_DATA_TOCS, PathUnavailable, StewardError, audit_archive, canonical_path,
-                         copy_entry, digest, is_link, location_keys, process_matches, read_json, require_archive_size,
-                         safe_path, same_path, write_json)
+from addon_files import (RESERVED, QUESTIE_DATA_TOCS, LinkedPath, PathUnavailable, StewardError, audit_archive,
+                         canonical_path, copy_entry, digest, is_link, location_keys, process_matches, read_json,
+                         require_archive_size, safe_path, same_path, write_json)
 from addon_labels import display_name
 from portable_steward.storage import Reservation, require_space
 
@@ -553,8 +553,17 @@ def installation_identity(root):
 
 
 def _lock_home(spelling):
+    # KG-01g: every lock home is link-checked here, whole path (TEMP and its ancestors too), before exclusive()
+    # creates any of it; otherwise its missing parts would be made inside a link's target (a WoW folder).
     target = os.path.normcase(os.path.abspath(spelling))
-    return Path(tempfile.gettempdir()) / "Addonwell-installation-locks" / sha256(target.encode()).hexdigest()
+    home = Path(tempfile.gettempdir()) / "Addonwell-installation-locks" / sha256(target.encode()).hexdigest()
+    try:
+        return safe_path(home)
+    except LinkedPath as error:
+        link = str(error).split(": ", 1)[-1]  # safe_path names the link after its fixed prefix.
+        raise LinkedPath(f"Kitguide keeps small lock files in {home}. That folder is behind a link or junction "
+                         f"({link}), so Kitguide will not write there. Nothing was changed. Fix or remove the link, "
+                         "then reopen Kitguide.") from error
 
 
 def installation_lock_home(game):
