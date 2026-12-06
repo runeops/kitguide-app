@@ -2,6 +2,7 @@ import AdoptionEditor from './AdoptionEditor';
 import AddonModules, { countsText, recipeCountsText } from './AddonModules';
 import ErrorNotice from './ErrorNotice';
 import FeatureEditor from './FeatureEditor';
+import GuildSharingStatus, { useGuildSharing } from './GuildSharingStatus';
 import InboxBanner, { discardStaleDraft, dismissInbox, watchInbox } from './InboxBanner';
 import type { ReviewResult, StaleDraft } from './InboxBanner';
 import { observeJobPoll } from './jobPolling';
@@ -149,6 +150,7 @@ export default function App() {
   const previousFocus = useRef<HTMLElement | null>(null);
   // A batch waiting for WoW holds the installation: the engine refuses other changes until it finishes or is cancelled.
   const busy = foreground || starting || isActive(job) || isWaiting(job);
+  const guildSharing = useGuildSharing(busy);
 
   const featureBusy = useCallback((value: boolean) => {
     if (value) {
@@ -611,6 +613,7 @@ export default function App() {
         <article className="panel"><h2>Optional AI brief</h2><p>{data.codex_available ? 'Codex CLI is available. Your own ChatGPT sign-in is used.' : 'Addons work without Codex. Connect your own Codex CLI to enable update summaries.'}</p><p>Only public publisher notes are included. Your addon settings and personal logs stay here.</p><button onClick={() => openLink('https://developers.openai.com/codex/cli/')}>Codex setup ↗</button></article>
         <article className="panel"><h2>Recovery</h2><p>{data.pending ? 'An interrupted addon change needs review.' : 'No interrupted addon changes are recorded.'}</p><button disabled={busy || !liveGame} onClick={openRecovery}>Review recovery</button></article>
         <article className="panel"><h2>Completed changes</h2><p>Review a recent addon update or removal and restore the previous version.</p><button disabled={busy || !liveGame} onClick={openUndo}>Undo a completed change</button><small>{undoSettingsNote}</small></article>
+        <GuildSharingStatus {...guildSharing} />
         <StoragePanel key={data.game.path} disabled={busy} />
       </div></section>
       : <>

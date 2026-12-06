@@ -14,14 +14,21 @@ consent grant is exactly addons.inventory at catalog v1 and section v1 (no_conse
 an unreadable lock file) is state_unreadable; a home lock another process or thread held for the whole wait
 (sharing_state.LOCK_WAIT_SECONDS, longer than TIMEOUT_SECONDS) is state_busy.
 
-Timestamps (device-auth "(b)", "(a)", "(c)"): each signed request uses max(now_ms + clock_offset_ms,
-last_sent_ms + 1), persisted as last_sent_ms before the request leaves. One lock per App data folder, held across
-threads and processes (sharing_state.StateStore.lock: a thread lock plus an OS file lock), serializes signed
-requests in timestamp order: it is held from the checks and the read-assign-persist step through the transport's
-answer. A request is never re-sent by the Gate: a retry is a new call, so a new
-timestamp. Every stamp the Gate assigns stays used, whatever the answer (auth_stale, auth_missing, any other answer,
-or none: a lost response may have been accepted). The retry policy, and any give-back of a stamp the hub refused as
-auth_stale, arrive with the producer in slice a2.
+Timestamps (device-auth "(b)", "(a)", "(c)"), three rules. One lock per App data folder, held across threads and processes
+(sharing_state.StateStore.lock: a thread lock plus an OS file lock), serializes signed requests in timestamp order;
+it is held from the checks and the read-assign-persist step through the transport's answer:
+1. Assign: each request uses max(now_ms + clock_offset_ms, last_sent_ms + 1), persisted as last_sent_ms before the
+   request leaves. A request is never re-sent by the Gate: a retry is a new call, so a new timestamp.
+2. One give-back: last_sent_ms returns to the floor it had before a request only when the hub answered 401
+   auth_stale (refused before anything was recorded, so not consumed: device-auth "(a)") and the stamp was above
+   floor + 1, meaning it came from the clock. Every other stamp stays used: a floor + 1 stamp, auth_missing, any
+   other answer, and no answer (a lost response may have been accepted).
+3. Guarded re-sign: can_resign() is whether the next stamp (at least last_sent_ms + 1) is within WINDOW_MS (the
+   hub's 5 minutes) of the corrected clock. After auth_stale the producer saves the offset from Date and re-signs
+   only then; otherwise it waits for a later slot.
+Two accepted limits follow. A stamp that got no answer stays used, so sharing may wait until the hub's clock is
+within 5 minutes of it. A stamp the hub answered auth_stale is unused and may be sent again in a later slot: its
+first use at the hub (sending the same bytes of a never-accepted request again is allowed by device-auth "(a)").
 
 The transport is injectable for tests. The default, urllib_transport, ignores proxy settings from the environment,
 never follows a redirect, and has a timeout. A network failure or lost response is HubResponse(status=0,
@@ -65,6 +72,8 @@ KNOWN_ERRORS = frozenset({
     "consent_not_granted", "upload_throttled", "rate_limited", "hub_not_configured", "matrix_too_large",
     "internal_error",
 })
+# The hub's timestamp window: a stamp more than 5 minutes from its clock is 401 auth_stale (device-auth "(c)").
+WINDOW_MS = 5 * 60 * 1000
 _RETRY_AFTER = re.compile(r"[1-9][0-9]{0,2}\Z")
 # An upload's per-section result (device-auth "Upload (H-05b2)"): the hub stored this section, or kept a newer one.
 SECTION_RESULTS = frozenset({"stored", "kept_newer"})
@@ -96,7 +105,7 @@ class TransportResponse:
 
 @dataclass(frozen=True)
 class HubResponse:
-    """What a caller may know about one answer: status, a known error code, and a few typed fields."""
+    """What the producer may know about one answer: status, a known error code, and the few typed fields it uses."""
 
     status: int  # 0: no answer (network error or lost response)
     ok: bool
@@ -237,7 +246,7 @@ class Gate:
 
     def refusal(self, *, clear_stale_latch=False):
         """The code the Gate would refuse with now, or None. Never signs or sends. It writes only to clear another
-        device's signed-out latch, and only when asked (clear_stale_latch=True); a plain status read never writes."""
+        device's signed-out latch, and only when asked (the producer's tick); the status read never writes."""
         try:
             self._open(HEARTBEAT_PATH, write=clear_stale_latch)
         except GateRefused as refused:
@@ -258,6 +267,11 @@ class Gate:
     def corrected_now(self):
         """Local clock plus the stored hub clock offset (epoch ms)."""
         return self.clock() + self.store.load()["clock_offset_ms"]
+
+    def can_resign(self):
+        """Whether the next stamp, at least last_sent_ms + 1, is within the hub's window of the corrected clock."""
+        state = self.store.load()
+        return state["last_sent_ms"] + 1 - (self.clock() + state["clock_offset_ms"]) <= WINDOW_MS
 
     def upload(self, document: bytes) -> HubResponse:
         if type(document) is not bytes or not document:
@@ -292,10 +306,11 @@ class Gate:
             def assign(state):
                 stamp = max(now + state["clock_offset_ms"], state["last_sent_ms"] + 1)
                 signing.timestamp_text(stamp)  # 13 digits, or ValueError before anything is written
+                floor = state["last_sent_ms"]
                 state["last_sent_ms"] = stamp
-                return stamp
+                return stamp, floor
             try:
-                stamp = self.store.update(assign)  # persisted before the request leaves
+                stamp, floor = self.store.update(assign)  # persisted before the request leaves
             except ValueError:
                 raise GateRefused("clock_invalid") from None
             except StateUnreadable:
@@ -306,4 +321,19 @@ class Gate:
                 raw = self._transport(request)
             except Exception:  # noqa: BLE001 - no answer: never retried with these bytes, and no text kept
                 return LOST
-            return parse_response(raw)  # this stamp stays used whatever the answer
+            response = parse_response(raw)
+            if response.status == 401 and response.error == "auth_stale" and stamp > floor + 1:
+                self._restore_floor(stamp, floor)  # only a stamp taken from the clock; floor + 1 stays used
+            return response
+
+    def _restore_floor(self, stamp, floor):
+        """The hub consumed nothing for this auth_stale stamp: give back the stamps above the floor. Only while this
+        stamp is still the last sent (the lock is held, so it is). If the write fails the higher floor stays, which
+        is only ever safe."""
+        def restore(state):
+            if state["last_sent_ms"] == stamp:
+                state["last_sent_ms"] = floor
+        try:
+            self.store.update(restore)
+        except (ValueError, StateUnreadable):
+            pass
