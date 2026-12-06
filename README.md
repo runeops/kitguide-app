@@ -101,23 +101,26 @@ Optional AI features use your existing ChatGPT sign-in through the Codex CLI.
 Release briefs summarize public publisher notes and feature drafts are available
 for review. Installation, updates, and recovery work with AI disabled.
 
-## Planned Waypoint integration
+## Kitguide Data and Waypoint proposals
 
-- **Waypoint** is a read-only WoW Forever coach. It tracks character progress,
-  reports daily, and researches addon trends and capabilities.
+- **[Kitguide Data](https://github.com/runeops/kitguide-data)** is Kitguide's
+  read-only data layer. Its coach, Waypoint, tracks character progress, reports
+  daily, and researches addon trends and capabilities.
 - **Kitguide** manages the feature plan. Addon changes require you to start
   them through the usual install, update, or removal controls.
-- **Companion app** is a future local-first viewer for Waypoint's character
-  data. It is intended to work offline without the bot running.
+- **Bundled parser (planned).** The App will ship the exact same pinned Kitguide
+  Data parser and run it locally. There is never a second parser.
 
-The first planned release exchanges versioned files. Export a feature plan
-without private notes and import Waypoint proposals into the existing draft
-review. The review identifies unresolved addon matches and edits that conflict
-with your current plan. Protected and hidden features are skipped. You choose
-whether to replace a pending draft, which proposals to accept, and whether to
-undo accepted changes. Suggested addons from supported publishers open the normal
-Install flow. The handoff needs only local files, with no service, shared Git
-sync, or keys.
+The App and Kitguide Data exchange versioned files, not a live API. Export a
+feature plan without private notes and import Waypoint proposals into the
+existing draft review. The review identifies unresolved addon matches and edits
+that conflict with your current plan. Protected and hidden features are skipped.
+A manual import replaces the current unaccepted draft. **Waypoint inbox** review
+keeps a draft that still has rows to accept open instead of loading another file
+(details in [Waypoint file exchange](docs/waypoint-exchange.md)). You choose
+which proposals to accept and whether to undo accepted changes. Suggested
+addons from supported publishers open the normal Install flow. The handoff needs
+only local files, with no service, shared Git sync, or keys.
 
 ## Build and verify
 
