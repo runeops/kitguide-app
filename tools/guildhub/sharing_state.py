@@ -271,6 +271,8 @@ class StateStore:
         self.lock = _Hold(lock_for(home), LOCK_WAIT_SECONDS if lock_wait is None else lock_wait)
 
     def load(self) -> dict:
+        if self._absent():  # nothing was ever written: defaults, with no lock file and no folder created by a read
+            return dict(DEFAULTS)
         with self.lock:
             try:
                 data = read_private_json(self.path)
@@ -281,6 +283,15 @@ class StateStore:
             if not _valid(data):
                 raise StateUnreadable("state_unreadable")
             return {**DEFAULTS, **data}
+
+    def _absent(self):
+        try:
+            self.path.lstat()
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False  # anything else goes through the lock and the strict read, which refuse it
+        return False
 
     def update(self, change):
         """Load, apply change(state) (which edits the dict in place), check and save atomically. Returns change's result.

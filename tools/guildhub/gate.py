@@ -284,6 +284,7 @@ class Gate:
             self.store.lock.release()
 
     def _send(self, method, path, body, extra_headers):
+        self._open(path, write=False)  # a closed gate refuses before the lock file is ever created or taken
         with self._held():  # one signed request at a time per device, in timestamp order, through the answer
             url, credential = self._open(path, write=True)
             now = self.clock()

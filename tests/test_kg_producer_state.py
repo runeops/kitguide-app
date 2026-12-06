@@ -106,6 +106,7 @@ class SerializedAcrossProcesses(unittest.TestCase):
         self.assertEqual(len(hub.calls), 1)
 
     def test_a_status_read_while_another_process_holds_the_lock_is_state_busy(self):
+        sharing_state.StateStore(self.home).update(lambda state: state.update(last_sent_ms=1_800_000_000_000))
         self.hold()
         hub = FakeHub()
         g = make_gate(self.home, hub, lock_wait=0.2)
@@ -242,6 +243,37 @@ class ErrorCodeTypes(unittest.TestCase):
                 response = gate.parse_response(reply(401, {"ok": False, "error": value}))
                 self.assertEqual((response.status, response.ok, response.error), (401, False, "unrecognized_error"))
         self.assertEqual(gate.parse_response(refusal(401, "auth_stale")).error, "auth_stale")
+
+
+class ReadingCreatesNothing(unittest.TestCase):
+    """Reading the state before anything was ever sent touches no file and no folder (the off-by-default posture)."""
+
+    def test_a_read_with_no_state_file_creates_no_lock_file(self):
+        home = temp_home(self)
+        store = sharing_state.StateStore(home)
+        self.assertEqual(store.load(), sharing_state.DEFAULTS)
+        self.assertEqual(sorted(p.name for p in home.iterdir()), [])
+
+    def test_a_read_in_a_missing_folder_does_not_create_it(self):
+        home = temp_home(self) / "not-yet"
+        self.assertEqual(sharing_state.StateStore(home).load(), sharing_state.DEFAULTS)
+        self.assertFalse(home.exists())
+
+    def test_the_gate_refusal_and_a_refused_send_create_nothing(self):
+        home = temp_home(self)
+        hub = FakeHub()
+        g = make_gate(home, hub, allowlist=())
+        self.assertEqual(g.refusal(), "hub_not_configured")
+        with self.assertRaises(gate.GateRefused):
+            g.heartbeat()
+        self.assertEqual(sorted(p.name for p in home.iterdir()), [])
+        self.assertEqual(hub.calls, [])
+
+    def test_the_lock_file_appears_with_the_first_write(self):
+        home = temp_home(self)
+        store = sharing_state.StateStore(home)
+        store.update(lambda state: state.update(last_sent_ms=1_800_000_000_000))
+        self.assertEqual(sorted(p.name for p in home.iterdir()), ["guild-sharing-state.json", "guild-sharing.lock"])
 
 
 if __name__ == "__main__":
