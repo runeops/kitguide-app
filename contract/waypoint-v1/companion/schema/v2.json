@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/companion/schema/v2.json",
+  "title": "Waypoint companion read model",
+  "description": "Versioned, deterministic export of Waypoint tracking data for a future companion app. schema_version 2. No clock timestamps; only dates that already exist on the data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "characters",
+    "latest_snapshots",
+    "trends",
+    "weekly_items",
+    "professions",
+    "guildmate_synergy"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 2 },
+    "characters": {
+      "type": "array",
+      "description": "Tracked characters, sorted by owner, name, surname, id. Guildmate records include identity, class, and owner.",
+      "items": { "type": "object" }
+    },
+    "latest_snapshots": {
+      "type": "array",
+      "description": "Most recent non-summary snapshot per character. The player's rows may include level, ilvl, gold, professions, and Legacy ids. Guildmate rows include level, class, professions, item level, last login, and Onyxia attunement. They never include gear, achievements, Legacy, gold, statistics, or the full quest list.",
+      "items": { "type": "object" }
+    },
+    "trends": {
+      "type": "array",
+      "description": "Per-character history of level, ilvl, and gold (guildmates: level and item level only), sorted by taken_at, snapshot_id.",
+      "items": {
+        "type": "object",
+        "required": ["character_id", "points"],
+        "properties": {
+          "character_id": { "type": "integer" },
+          "slug": { "type": "string" },
+          "owner": { "type": "string" },
+          "points": { "type": "array" }
+        }
+      }
+    },
+    "weekly_items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries", "watched"],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "description": "weekly_status rows, sorted by character_id, reset_week, item, id."
+        },
+        "watched": {
+          "type": "array",
+          "description": "watched_items rows, sorted by item_id."
+        }
+      }
+    },
+    "professions": {
+      "type": "array",
+      "description": "Flattened profession rows from each character's latest professions_json, sorted by owner, slug, kind, name.",
+      "items": { "type": "object" }
+    },
+    "guildmate_synergy": {
+      "type": "array",
+      "description": "Guildmate class, level, item level, last login, Onyxia attunement, professions, and professions shared with the player. Sorted by slug.",
+      "items": { "type": "object" }
+    }
+  }
+}

@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from hashlib import sha256
+import shutil
 import sys
 import tempfile
 import unittest
@@ -29,21 +30,42 @@ ARROW_URL = "https://github.com/example/arrow"
 STAGED_URL = "https://github.com/example/staged"
 TOTEM_URL = "https://www.curseforge.com/wow/addons/forevertotems"
 MISSING_URL = "https://github.com/example/missing"
-VENDORED_COMMIT = "c51eb24"  # Waypoint main; see contract/waypoint-v1.SOURCE.md.
-VENDORED = {  # sha256 of each file in Waypoint's contract/v1 folder at VENDORED_COMMIT, copied unaltered.
-    "README.md": "9ac9b9b0b3a5903236aea21f13de8f71da5bd97edb485afde656c7decb2cff61",
+VENDORED_COMMIT = "53f7627bc778b8c7a99d244c77e284c11a33077f"  # kitguide-data; see contract/waypoint-v1.SOURCE.md.
+# Official vendor-set digest at VENDORED_COMMIT (kitguide-data contract/vendor-set.json), checked non-strict until C2.
+CONTRACT_DIGEST = "sha256:b4e0e9f86e90cbd4337baa28848b27e4a742285eb9e380d8c1350a26ca210e6e"
+VENDOR_SET = ("waypoint-suggestions.schema.json", "feature-owner-map.schema.json", "feature-plan-proposals.schema.json",
+              "addon-checks.schema.json", "examples/waypoint-suggestions.json", "examples/feature-owner-map.json",
+              "examples/feature-plan-proposals.json", "examples/addon-checks.json", "companion/schema/v2.json",
+              "companion/schema/v3.json")
+CARRIED_EXTRAS = {"README.md", "ah-prices.schema.json", "daily-snapshot.schema.json", "seed/feature-catalog.json"}
+VENDORED = {  # sha256 of each file in contract/waypoint-v1, copied unaltered from kitguide-data at VENDORED_COMMIT.
+    "README.md": "7ac43d0ca2ba907c8b9d81f1fcbef4901a83217de55cda515e5bd54e4cf4864d",
     "addon-checks.schema.json": "7fec6a90503d81dbacfee0ceaaa8b7afef55f51563678574b660be3e751130d8",
-    "ah-prices.schema.json": "4f4abc2f349f615858a81dfef53dc8ed4784bd2dcd5d715cca8815719cd430b1",
+    "ah-prices.schema.json": "b8610d338ee51fd8eb52cc6048238b7684b0f0a2b4986e26c65d71b846635374",
+    "companion/schema/v2.json": "f1edc3ab6f73d8b6e0a6ee0e29089026d2a4f4b59dcbbb1ff7b6f30063e539a0",
+    "companion/schema/v3.json": "d38aebaebaaf3efceea29bf68a38c22c04ba8b5665fa69610395bee7e7aa1dc7",
     "daily-snapshot.schema.json": "b2f63f907c15e7da59e5cce61c8b6655f98c1cd1837c1162fd30c37af5ff9657",
     "examples/addon-checks.json": "501b480d21fdedd021fd6ad1db673a2a753462b9395aa5135740446f3d8b43c0",
-    "examples/feature-owner-map.json": "86844762fe35608198763b9adbf6aa0ec2752c34ff51c904b14ed01eae6f55ce",
-    "examples/feature-plan-proposals.json": "6ab3b5ccaab36bd7178417a87a66dcc8341f0d0a7647565f09ea654cff1119b5",
-    "examples/waypoint-suggestions.json": "44ca9f582815ccc5e2838bf4ad92f8c6b273ff1159496746a908097e85fd050e",
+    "examples/feature-owner-map.json": "2f984abe136be5bbb74b9b8293bcda58e1d07e5c64f606c2024636b4cf9cb42f",
+    "examples/feature-plan-proposals.json": "eba2dae382661e75e13dca82d9d2b41bc8b5e4810ba4b5387d40cf37227d2c55",
+    "examples/waypoint-suggestions.json": "8decefdf109276497f151d699ab1b0f788d39a178f12208524a72bc5f1030b84",
     "feature-owner-map.schema.json": "bfc454a124307ad4a1bcf9dcfea9e792bd42e9efe6fb01b11a4da712eff61260",
     "feature-plan-proposals.schema.json": "6bd2b46b512cb688df8d1512420536018fe93c11edd792818f347f79d3ca20a1",
-    "seed/feature-catalog.json": "12f5bc4a4994d0e53ab1e90747bda1afd16aaa59425f7a3fe9d07c4a3f247e65",
-    "waypoint-suggestions.schema.json": "6e2035b53d1b5bea91bd92887d441d2b1bad43143bdfaa79d40d85bcb9ccf285",
+    "seed/feature-catalog.json": "57700212847698e32e8fadca0649ce7b4b327510a5d38b2b1415d6d7a727742e",
+    "waypoint-suggestions.schema.json": "698edb936caec735af4ab74bb1be5888816abcf0e5cf5c68e842f50b7f388c23",
 }
+
+
+def contract_manifest(root):
+    """sha256 of every file under `root`, keyed by POSIX path relative to it."""
+    return {path.relative_to(root).as_posix(): sha256(path.read_bytes()).hexdigest()
+            for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def official_contract_digest(root, vendor_set=VENDOR_SET):
+    """kitguide-data scripts/contract_digest.py: sha256 of the header plus '<vendor>\\t<sha256>\\n' sorted by vendor."""
+    lines = sorted((vendor.encode(), sha256((root / vendor).read_bytes()).hexdigest().encode()) for vendor in vendor_set)
+    return "sha256:" + sha256(b"kitguide-contract-digest v1\n" + b"".join(v + b"\t" + h + b"\n" for v, h in lines)).hexdigest()
 NOTE = "PRIVATE-NOTE"
 LEAK = "LEAKED-NOTE"
 
@@ -116,19 +138,42 @@ class ExchangeTests(unittest.TestCase):
         self.assertEqual(PUBLISHER_HOSTS, frozenset({"curseforge.com", "github.com", "wowinterface.com", "wago.io"}))
 
     def test_vendored_contract_is_waypoints_folder_unaltered(self):
-        manifest = {path.relative_to(CONTRACT).as_posix(): sha256(path.read_bytes()).hexdigest()
-                    for path in sorted(CONTRACT.rglob("*")) if path.is_file()}
-        self.assertEqual(manifest, VENDORED)
+        self.assertEqual(contract_manifest(CONTRACT), VENDORED)
+        self.assertEqual(official_contract_digest(CONTRACT), CONTRACT_DIGEST)
+        self.assertEqual(set(VENDORED) - set(VENDOR_SET), CARRIED_EXTRAS)  # no new extras beside the vendor-set
         for name in ("feature-plan-proposals.json", "waypoint-suggestions.json"):
             self.assertEqual((OUTBOX / name).read_bytes(), (CONTRACT / "examples" / name).read_bytes())
         self.assertFalse((CONTRACT.parent / "v1").exists(), "The rewritten contract copy should be gone.")
         source = (CONTRACT.parent / "waypoint-v1.SOURCE.md").read_text(encoding="utf-8")
         self.assertIn(VENDORED_COMMIT, source)
-        # No real Windows username anywhere in the vendored copy (Waypoint scrubbed it upstream).
+        self.assertIn(CONTRACT_DIGEST, source)
+        # No real Windows username anywhere in the vendored copy (scrubbed upstream).
         for path in CONTRACT.rglob("*"):
             if path.is_file():
                 with self.subTest(path=path.name):
                     self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?i)C:\\Users\\(?!<user>)[^\\<]+\\")
+
+    def test_any_changed_vendored_byte_fails_the_pins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "waypoint-v1"
+            shutil.copytree(CONTRACT, copy)
+            self.assertEqual(contract_manifest(copy), VENDORED)
+            for rel in VENDORED:
+                with self.subTest(rel=rel):
+                    path = copy / rel
+                    original = path.read_bytes()
+                    path.write_bytes(original[:-1] + bytes([original[-1] ^ 0x01]))
+                    self.assertNotEqual(contract_manifest(copy), VENDORED)
+                    if rel in VENDOR_SET:
+                        self.assertNotEqual(official_contract_digest(copy), CONTRACT_DIGEST)
+                    path.write_bytes(original)
+            (copy / "extra.schema.json").write_bytes(b"{}\n")  # a new extra fails too
+            self.assertNotEqual(contract_manifest(copy), VENDORED)
+            self.assertEqual(official_contract_digest(copy), CONTRACT_DIGEST)  # non-strict: extras do not move it
+
+    def test_official_digest_does_not_depend_on_listing_order(self):
+        self.assertEqual(len(set(VENDOR_SET)), 10)
+        self.assertEqual(official_contract_digest(CONTRACT, tuple(reversed(VENDOR_SET))), CONTRACT_DIGEST)
 
     def test_vendored_schemas_and_examples_agree(self):
         self.assertEqual(set(self.schemas), {"feature-owner-map.schema.json", "feature-plan-proposals.schema.json",
@@ -331,7 +376,7 @@ class ExchangeTests(unittest.TestCase):
                 if row.get("origin") in ("accepted Waypoint draft", "accepted AI draft"):
                     self.assertIs(row["protected"], True)  # accept always protects
                 self.assertNotIn("notes", row)
-        # Since Waypoint c51eb24 its own example agrees: every accepted Waypoint-draft row is protected.
+        # The vendored example agrees: every accepted Waypoint-draft row is protected.
         vendored = json.loads((CONTRACT / "examples" / "feature-owner-map.json").read_text(encoding="utf-8"))
         accepted = [row for row in vendored["features"] if row.get("origin") == "accepted Waypoint draft"]
         self.assertTrue(accepted)

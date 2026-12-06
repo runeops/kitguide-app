@@ -170,11 +170,15 @@ with control characters.
 
 ## Contract
 
-Waypoint's contract folder is vendored unaltered in `contract/waypoint-v1/`
-(README, schemas, examples and seed), copied from Waypoint main c51eb24 (see
+The contract is vendored unaltered in `contract/waypoint-v1/`: the official
+kitguide-data vendor-set (exchange schemas, their examples, and the companion
+v2 and v3 schemas) plus the README, seed and schemas this repo already
+carried, copied from kitguide-data 53f7627 (see
 `contract/waypoint-v1.SOURCE.md`). It is the only schema copy in this
-repository. Do not edit it here; copy a new Waypoint release over it instead.
-`tests/test_feature_exchange.py` checks the files' sha256 values, validates
-Waypoint's examples and Kitguide's exports against those schemas, and checks
-that the importer accepts Waypoint's examples. Kitguide's own small test
-files are in `tests/fixtures/exchange/`.
+repository. Do not edit it here; copy a newer kitguide-data vendor-set over it
+instead. `tests/test_feature_exchange.py` checks the files' sha256 values and
+the official vendor-set digest, validates the vendored examples and Kitguide's
+exports against those schemas, and checks that the importer accepts the
+vendored examples. `tests/test_contract_no_owner_name.py` checks that no word
+in `contract/` is the owner's first name, by hash only. Kitguide's own small
+test files are in `tests/fixtures/exchange/`.

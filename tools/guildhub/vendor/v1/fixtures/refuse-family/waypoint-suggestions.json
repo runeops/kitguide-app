@@ -17,7 +17,7 @@
         "url": "https://www.curseforge.com/wow/addons/deadly-boss-mods",
         "external": false
       },
-      "reason": "DBM is gone from the Addonwell collection, including Core. Nathan plans to add the Forever files plus the dungeon and raid packs before December 9. This is the core package; it does nothing without the dungeon and Vanilla/Forever raid modules. Do not also add BigWigs. After install, leave retail dungeon and raid modules disabled.",
+      "reason": "DBM is gone from the Addonwell collection, including Core. The player plans to add the Forever files plus the dungeon and raid packs before December 9. This is the core package; it does nothing without the dungeon and Vanilla/Forever raid modules. Do not also add BigWigs. After install, leave retail dungeon and raid modules disabled.",
       "recommendation": "add",
       "version_seen": "12.1.25",
       "forever_file_verified": true,
