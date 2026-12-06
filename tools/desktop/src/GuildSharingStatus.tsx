@@ -57,6 +57,7 @@ const STOPPED: Record<string, string> = {
   network_error: 'the guild hub could not be reached; Kitguide tries again later',
   internal_error: 'the guild hub had an error; Kitguide tries again later',
   state_unreadable: 'Kitguide could not read its own sharing record',
+  state_busy: 'another Kitguide window is sending right now; Kitguide tries again at its next check',
   unreadable_response: 'the guild hub’s answer could not be read; Kitguide tries again later',
   sharing_failed: 'Kitguide hit an unexpected problem while sharing; it tries again at its next check',
 };

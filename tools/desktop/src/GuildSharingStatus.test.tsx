@@ -68,6 +68,12 @@ describe('GuildSharingStatus states', () => {
     expect(html).not.toContain('(sharing_failed)');
   });
 
+  it('a busy sharing record is an error notice with its meaning, never raw text', () => {
+    const html = text(render({ ...base, state: 'error', reason: 'state_busy' }));
+    expect(html).toContain('Guild sharing stopped: another Kitguide window is sending right now; Kitguide tries again at its next check.');
+    expect(html).not.toContain('(state_busy)');
+  });
+
   it('signed out: a notice says the user is signed out of the guild hub and sharing stopped', () => {
     const html = render({ ...base, state: 'signed_out', reason: 'signed_out' });
     expect(html).toContain('<div class="notice" role="alert">');
