@@ -371,8 +371,8 @@ class WriterStateTests(SiblingLayout, unittest.TestCase):
         token = "d" * 32
         library.completed_proofs = lambda _state: [{"id": token, "sha256": "e" * 64}]
         library.completed_record = lambda _token, _digest: (
-            {"game": str(library.game.root), "packages_before": {KEY: {"version": "1.0"}},
-             "packages_after": {KEY: {"version": "2.0"}}}, "f" * 64)
+            {"game": str(library.game.root), "build": library.game.version,
+             "packages_before": {KEY: {"version": "1.0"}}, "packages_after": {KEY: {"version": "2.0"}}}, "f" * 64)
 
         def check():
             with patch.object(Desktop, "workflow", side_effect=StewardError("Publisher check unavailable (KG-01f).")):
@@ -462,8 +462,8 @@ class WriterStateTests(SiblingLayout, unittest.TestCase):
 
             def completed_record(_token, _digest):
                 move()
-                return ({"game": str(stale.game.root), "packages_before": {KEY: {"version": "1.0"}},
-                         "packages_after": {KEY: {"version": "2.0"}}}, "f" * 64)
+                return ({"game": str(stale.game.root), "build": stale.game.version,
+                         "packages_before": {KEY: {"version": "1.0"}}, "packages_after": {KEY: {"version": "2.0"}}}, "f" * 64)
 
             stale.completed_record = completed_record
             entry = {"id": KEY, "name": "Fixture", "from_version": "1.0", "to_version": "2.0", "notes": ""}
