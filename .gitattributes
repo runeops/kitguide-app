@@ -1,0 +1,3 @@
+# Waypoint's contract and outbox files are kept byte-for-byte as Waypoint wrote them.
+contract/waypoint-v1/** -text
+tests/fixtures/waypoint-outbox/** -text

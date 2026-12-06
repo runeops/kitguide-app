@@ -1,0 +1,147 @@
+# Lane ownership map. Read by tools/ci/lane_check.py (CI job `lane-ownership`); see docs/LANES.md.
+# Rules are ORDERED and the FIRST matching glob wins. A path that matches no rule is unowned and fails the PR.
+# Globs: `**` (a whole segment) = any number of segments, `*` = any characters except `/`, `?` = one character
+# except `/`; everything else is literal and case-sensitive. Paths are the current tree's (provisional until
+# the rename slice). The PR check always reads this file from the PR's BASE commit.
+
+version = 1
+trunk = "build/windows-first"
+promotion_heads = ["build/windows-first"]  # a PR whose head is the trunk itself (promotion) is exempt
+legacy_branch_prefixes = ["slice/"]        # old branch names: no branch-lane constraint, files still in ONE lane
+paired_label = "paired-contract"
+paired_trailer = "Paired-Contract"
+
+[lanes.app]
+branch_prefix = "lane/app/"
+description = "Windows app: manager, updater, UI, installer, engine, and their tests and config"
+
+[lanes.coach]
+branch_prefix = "lane/coach/"
+description = "Coach/data: the vendored Waypoint contract, exchange fixtures, and schema checks"
+
+[lanes.rails]
+branch_prefix = "rails/"
+description = "Lead/rails: CI workflows and scripts, this map, root and process docs"
+
+# --- rails --------------------------------------------------------------------------------------------------
+[[rule]]
+glob = ".github/**"
+lane = "rails"
+
+[[rule]]
+glob = "tools/ci/**"
+lane = "rails"
+
+[[rule]]
+glob = "lanes.toml"
+lane = "rails"
+
+[[rule]]
+glob = "tests/test_lane_*.py"
+lane = "rails"
+
+[[rule]]
+glob = "tests/test_land*.py"
+lane = "rails"
+
+[[rule]]
+glob = "docs/LANES.md"
+lane = "rails"
+
+[[rule]]
+glob = "docs/MERGE-QUEUE.md"
+lane = "rails"
+
+[[rule]]
+glob = "docs/handoffs/**"
+lane = "rails"
+
+[[rule]]
+glob = "docs/AW-01-*.md"
+lane = "rails"
+
+[[rule]]
+glob = "README.md"
+lane = "rails"
+
+[[rule]]
+glob = "LICENSE"
+lane = "rails"
+
+[[rule]]
+glob = ".gitattributes"
+lane = "rails"
+
+[[rule]]
+glob = ".gitignore"
+lane = "rails"
+
+[[rule]]
+glob = "KITGUIDE.md"
+lane = "rails"
+
+[[rule]]
+glob = "AGENTS.md"
+lane = "rails"
+
+[[rule]]
+glob = "CLAUDE.md"
+lane = "rails"
+
+[[rule]]
+glob = "*.md"
+lane = "rails"
+
+# --- coach --------------------------------------------------------------------------------------------------
+[[rule]]
+glob = "contract/**"
+lane = "coach"
+
+[[rule]]
+glob = "docs/waypoint-exchange.md"
+lane = "coach"
+
+[[rule]]
+glob = "tests/schema_check.py"
+lane = "coach"
+
+[[rule]]
+glob = "tests/test_contract_*.py"
+lane = "coach"
+
+[[rule]]
+glob = "tests/fixtures/exchange/**"
+lane = "coach"
+
+[[rule]]
+glob = "tests/fixtures/waypoint-outbox/**"
+lane = "coach"
+
+[[rule]]
+glob = "docs/lanes/coach/**"
+lane = "coach"
+
+# --- app (after rails and coach, so their tools/ and tests/ paths win) -----------------------------------------
+[[rule]]
+glob = "tools/**"
+lane = "app"
+
+[[rule]]
+glob = "tests/**"
+lane = "app"
+
+[[rule]]
+glob = "config/**"
+lane = "app"
+
+[[rule]]
+glob = "docs/WINDOWS-ACCEPTANCE.md"
+lane = "app"
+
+[[rule]]
+glob = "docs/acceptance/**"
+lane = "app"
+
+[[rule]]
+glob = "docs/lanes/app/**"
+lane = "app"

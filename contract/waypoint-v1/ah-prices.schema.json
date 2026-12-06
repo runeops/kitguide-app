@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/contract/v1/ah-prices.schema.json",
+  "title": "ah-prices",
+  "description": "Cached auction prices for one house, written by `python3 -m waypoint.ah_prices` (forever-ah.com /v1, credit Forever AH and Blizzard's Battle.net API) and read offline by `waypoint.daily_snapshot --prices`. Copper per unit. Only us-111 (US Normal Alliance) is accepted; us-110 is US PvP Alliance and is never used.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "source", "house", "region", "house_id", "house_key", "as_of", "prices"],
+  "properties": {
+    "format": {"type": "string", "const": "waypoint-ah-prices"},
+    "schema_version": {"type": "integer", "const": 1},
+    "source": {"type": "string", "minLength": 3, "maxLength": 300},
+    "house": {"type": "string", "const": "us-111"},
+    "region": {"type": "string", "const": "us"},
+    "house_id": {"type": "integer", "const": 111},
+    "house_key": {"type": "integer", "const": 3, "description": "forever-ah key for us-111 (us-110 is 2). A change fails loudly."},
+    "as_of": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$", "description": "House snapshot time (UTC) the prices come from."},
+    "prices": {
+      "type": "object",
+      "description": "item id (decimal string) -> current listing. Items with no listing are absent.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["min_unit", "median_unit", "quantity"],
+        "properties": {
+          "min_unit": {"type": "integer", "minimum": 1},
+          "median_unit": {"type": ["integer", "null"], "minimum": 1},
+          "quantity": {"type": ["integer", "null"], "minimum": 0}
+        }
+      }
+    }
+  }
+}

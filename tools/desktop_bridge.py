@@ -1,0 +1,958 @@
+"""Private JSON-lines bridge for the packaged Kitguide desktop host.
+
+No HTTP listener, arbitrary commands, startup installs, or model dependency.
+The desktop host owns this process and the existing Workflow owns file changes.
+"""
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+import shutil
+import sys
+from threading import Event, Lock, Thread, current_thread
+from uuid import uuid4
+
+from addon_files import StewardError, read_json, safe_path, write_json, is_link
+from addon_workflow import Workflow, identity, recovery_status, undo_history, undo_preview
+from portable_steward.library import Game, Library, exclusive, require
+from portable_steward import publishers
+from portable_steward import desktop_updates
+from portable_steward.platform import browsers, launch
+from feature_plan import FeaturePlan
+from addon_labels import display_name
+from collection_recipe import family_layout
+
+VERSION = "0.6.8"
+MAX_MESSAGE = 400_000
+# Only actions that write nothing. Inbox review, dismiss and create write the plan, the seen
+# list or a folder, so they are tracked like feature_import.
+READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
+                "waypoint_inbox"}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def close_job_browser(workflow):
+    """End the publisher browser session a workflow owns (AW-CF-S0). Safe for None and test doubles."""
+    close = getattr(workflow, "close", None)
+    if callable(close):
+        close()
+
+
+def recent_observation(value):
+    try:
+        observed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        age = (datetime.now(timezone.utc) - observed).total_seconds()
+        return -300 <= age < 3600
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+class UpdateUnfinished(StewardError):
+    """An update that finished with unfinished releases. It keeps the engine's saved result and typed issue."""
+
+    def __init__(self, value):
+        issue = value.get("issue")
+        super().__init__(value["message"], issue_kind=issue.get("kind") if isinstance(issue, dict) else None)
+        self.update_result = {k: deepcopy(v) for k, v in value.items() if k not in {"entries", "brief_pending"}}
+
+
+class Desktop:
+    def __init__(self, home, emit=None, channel="desktop"):
+        require(channel in ("desktop", "dashboard"), "Unknown interface.")
+        self.home = safe_path(home)
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.downloads_dir = None  # AW-CF-S1: None is the user's Downloads known folder; tests inject a temp dir.
+        self.emit = emit or (lambda value: None)
+        self.channel = channel
+        self._job_lock = Lock()
+        self._worker = None
+        self._brief_worker = None
+        self._running_snapshot = None
+        # A prepared batch waiting for WoW wakes on cancel or engine shutdown, never a real sleep in tests.
+        self._wake = Event()
+        self._cancel_requested = False
+        self._stopping = False
+        self.game_poll_seconds = 5.0
+        self.config_path = self.home / "desktop.json"
+        self.job_path = self.home / f"{channel}-job.json"
+        self.brief_path = self.home / "desktop-brief.json"
+        self.config = read_json(self.config_path) if self.config_path.exists() else {}
+        self.library = None
+        self.installation_state = "not_selected"
+        self.startup_error = ""
+        self.job = read_json(self.job_path) if self.job_path.exists() else None
+        self.brief = read_json(self.brief_path) if channel == "desktop" and self.brief_path.exists() else None
+        # A batch saved as `waiting` only waits for WoW to close; it is not a crash, so it is kept
+        # as is and resumed by `resume_deferred`. A batch that died while committing is `running`.
+        if channel == "desktop" and self.job and self.job["state"] == "running":
+            self.job.update(state="interrupted", message="The previous action stopped. Review its result or recover before retrying.", finished=now())
+            for item in self.job.get("items", []):
+                if item["state"] in ("preparing", "installing"):
+                    item.update(state="interrupted", message="Stopped before the outcome could be recorded.")
+                elif item["state"] in ("queued", "prepared"):
+                    item.update(state="untouched", message="Stopped before installing this release.")
+            write_json(self.job_path, self.job)
+        if self.brief and self.brief["state"] == "running":
+            self.brief.update(state="interrupted", message="The optional brief stopped before completion.")
+            write_json(self.brief_path, self.brief)
+        if self.config.get("game"):
+            try:
+                game = Game.find(self.config["game"])
+            except Exception as error:
+                self.startup_error = str(error)
+                self.installation_state = "unavailable"
+                # The configured canonical path is only a profile key here. No game path is inspected.
+                configured = self.config["game"]
+                if isinstance(configured, str) and Path(configured).is_absolute():
+                    self.library = Library(self.home, Game(Path(configured), ""))
+            else:
+                self.library = Library(self.home, game)
+                self.installation_state = "connected"
+
+    def connection_state(self):
+        # The dashboard adapter supplies an already selected native library directly.
+        return "connected" if self.library is not None and self.installation_state == "not_selected" else self.installation_state
+
+    def require_connected(self):
+        require(self.library is not None, "Choose your WoW Forever installation first.")
+        require(self.connection_state() == "connected",
+                "WoW installation unavailable. Reconnect it or choose the installation again before checking or changing addons.")
+
+    def progress(self, phase, key=None, message="", **details):
+        with self._job_lock:
+            if self.job is None:
+                return
+            self.job.update(phase=phase, message=message, package=key, **details)
+            # Consuming Play must be persisted before calling the launcher, and a prepared batch must be
+            # saved as waiting (or as committing) before it waits or writes, so a restart reads it honestly.
+            self._save_job(required=phase in ("launch_requested", "waiting_for_game", "committing"))
+
+    def _save_job(self, *, required=False):
+        try:
+            write_json(self.job_path, self.job)
+        except OSError:
+            if required:
+                raise
+            self.job["progress_warning"] = "Progress could not be saved. Installation receipts remain the recovery record."
+        if current_thread() is not self._worker:
+            self.emit(self.job)
+
+    def _job_view(self, job):
+        value = deepcopy(job)
+        if value and self.brief and self.brief["job_id"] == value["id"]:
+            value["brief"] = deepcopy(self.brief)
+        return value
+
+    def job_status(self):
+        with self._job_lock:
+            value = self._job_view(self.job)
+        # The outcome and retry view read the library, so they are built outside the job lock.
+        return desktop_updates.results_view(self, value)
+
+    def _last_update_path(self):
+        return self.library.file.with_suffix(".last-update.json")
+
+    def last_update(self):
+        if self.channel != "desktop" or self.library is None:
+            return None
+        with self._job_lock:
+            if (self.job and self.job.get("action") == "update"
+                    and desktop_updates.is_job_target(self.library, self.job.get("target"))):
+                value = self._job_view(self.job)
+            else:
+                path = self._last_update_path()
+                value = self._job_view(read_json(path)) if path.exists() else None
+        return desktop_updates.results_view(self, value)
+
+    def _seen_path(self):
+        return self.home / "waypoint-inbox.json"
+
+    def _read_seen(self):
+        path = self._seen_path()
+        if not path.exists():
+            return set()
+        try:
+            data = read_json(path)
+        except (OSError, ValueError):
+            return set()
+        rows = data.get("sha256") if isinstance(data, dict) else None
+        if not isinstance(rows, list):
+            return set()
+        return {item for item in rows if isinstance(item, str) and len(item) == 64}
+
+    def _write_seen(self, hashes):
+        write_json(self._seen_path(), {"sha256": sorted(hashes)})
+
+    def inbox_view(self, seen=None):
+        from feature_exchange import inbox_directory, scan_inbox
+        seen = self._read_seen() if seen is None else seen
+        scanned = scan_inbox(inbox_directory(), seen)
+        files = [{"name": item["name"], "error": item.get("error", ""), "sha256": item.get("sha256", "")}
+                 for item in scanned["files"]]
+        return {"count": scanned["count"], "path": scanned["path"], "files": files,
+                "open_sha256": self._open_inbox_file(seen, {item["sha256"] for item in files if item["sha256"]})}
+
+    def _open_inbox_file(self, seen, shown):
+        """The banner file behind the open draft. Reads only the plan file, so a running action never blocks it."""
+        from feature_exchange import open_inbox_file
+        if self.library is None or not shown:
+            return ""
+        return open_inbox_file(FeaturePlan(self.library.file.with_suffix(".features.json")), seen, shown)
+
+    def inbox_dismiss(self, hashes):
+        """Set the open draft aside by marking its file seen. Nothing else is marked.
+
+        A waiting file the user never opened stays new, even if an older client sends its hash.
+        """
+        require(isinstance(hashes, list) and len(hashes) <= 1000
+                and all(isinstance(item, str) and re.fullmatch(r"[0-9a-f]{64}", item) for item in hashes),
+                "Refresh the Waypoint inbox and try again.")
+        seen = self._read_seen()
+        current = self.inbox_view(seen)
+        chosen = {current["open_sha256"]} & set(hashes)
+        if not chosen:
+            return current
+        seen |= chosen
+        self._write_seen(seen)
+        return self.inbox_view(seen)
+
+    def inbox_create(self):
+        from feature_exchange import ensure_inbox, inbox_directory
+        created = ensure_inbox(inbox_directory())
+        return created | self.inbox_view()
+
+    def inbox_review(self, revision, discard=None):
+        """Review the inbox. With discard (a draft id), first clear that draft if Review reported it as stale."""
+        from feature_exchange import discard_stale_draft, inbox_directory, review_inbox
+        require(self.library is not None, "Choose your WoW Forever installation first.")
+        require(discard is None or isinstance(discard, str), "Review the Waypoint inbox again.")
+        plan = self.feature_plan()
+        if discard is None:
+            outcome = review_inbox(plan, inbox_directory(), self._read_seen(), revision)
+        else:
+            outcome = discard_stale_draft(plan, inbox_directory(), self._read_seen(), revision, discard)
+        self._write_seen(outcome["seen"])
+        body = outcome["snapshot"] or plan.snapshot()
+        return body | {"inbox": self.inbox_view(), "inbox_errors": outcome["errors"], "message": outcome["message"],
+                       "stale_draft": outcome["stale_draft"]}
+
+    def collection_bytes(self, workflow):
+        """The bytes Export collection writes for the full collection, or None if it cannot export one."""
+        try:
+            return workflow.export_collection()["text"].encode("utf-8")
+        except (StewardError, ValueError):
+            return None
+
+    def feature_accept(self, plan, payload):
+        """Accept rows. When an inbox draft has no rows left, its file is marked seen."""
+        from feature_exchange import settle_accepted
+        before = plan.load().get("draft")
+        result = plan.accept(payload)
+        seen = self._read_seen()
+        settled = settle_accepted(before, result, seen)
+        if settled != seen:
+            self._write_seen(settled)
+            result = result | {"inbox": self.inbox_view(settled)}
+        return result
+
+    def feature_plan(self):
+        """KG-01e: the feature plan beside the collection as it is once read. feature_addons() reads the library,
+        and that read may follow a tombstone or finish a move to the canonical key (refreshing library.file), so the
+        plan's path is taken only after it: a path taken before could name a sibling the move has retired."""
+        addons = self.feature_addons()
+        return FeaturePlan(self.library.file.with_suffix(".features.json"), addons=addons)
+
+    def feature_addons(self):
+        self.require_connected()
+        packages, external = self.library.inventory()
+        addons = [{"id": key, "name": row["name"], "version": row["version"],
+                   "url": row.get("update_source") or row["source"], "folders": list(row["folders"]),
+                   "external": False} for key, row in packages.items()]
+        addons += [{"id": "external:" + folder, "name": name, "version": version, "folders": [folder],
+                    "external": True} for folder, name, version in external]
+        return addons
+
+    def workflow(self):
+        self.require_connected()
+        from portable_steward.curseforge import BrowserPublisher
+        return Workflow(self.library, self.progress, BrowserPublisher(self.home, self.progress))
+
+    def cache_file(self):
+        return self.library.file.with_suffix(".updates.json")
+
+    def cache(self):
+        return read_json(self.cache_file()) if self.library and self.cache_file().exists() else {"items": {}}
+
+    def snapshot(self):
+        if current_thread() is not self._worker and self._worker and self._worker.is_alive():
+            status = self.job_status()
+            if status["state"] == "running":
+                return {**self._running_snapshot, "job": status, "last_update": self.last_update()}
+        packages, external, pending, present = {}, [], None, None
+        if self.library:
+            state = self.library.read()
+            packages = state["packages"]
+            if self.connection_state() == "connected":
+                present = self.library.folders()
+                packages, external = self.library.inventory(state=state, folders=present)
+            pending = state["pending"]
+        cache_state = "saved" if self.library and self.cache_file().exists() else "missing"
+        cache = self.cache()
+        rows = []
+        presence_mismatch_count = 0 if present is not None else None
+        from portable_steward.library import required, words
+        from portable_steward.change_history import note_coverage
+
+        def relation(names):
+            return [{"folder": present[n].name if n in present else n, "present": n in present} for n in sorted(names)]
+
+        # AW-10: project, family, selected release and owned folders stay separate. A sibling at the
+        # same project is listed as separately managed, never as one of this package's modules.
+        layout, counts = family_layout(packages)
+
+        for key, package in packages.items():
+            family = layout[key]
+            check = cache.get("items", {}).get(key, {})
+            if check.get("installed") != identity(package):
+                check = {}
+            status = check.get("state", "Not checked")
+            last_seen_at = check.get("last_seen_at") or cache.get("checked_at")
+            reason = check.get("reason", "")
+            if status == "Available" and check.get("candidate") and not recent_observation(last_seen_at):
+                status = "Last seen"
+                reason = "Cached publisher release needs a fresh check."
+            source = package.get("update_source") or package["source"]
+            installed_asset = package.get("asset") or {}
+            installed_notes = installed_asset.get("notes") or ""
+            installed_link = installed_asset.get("changelog_url") or package["source"]
+            installed_coverage = note_coverage({"notes": installed_notes, "url": installed_link,
+                                                "truncated": len(installed_notes) >= 6000})
+            candidate = check.get("candidate")
+            if candidate:
+                coverage = note_coverage({"notes": candidate.get("notes"), "url": candidate.get("changelog_url") or source,
+                                          "truncated": len(candidate.get("notes") or "") >= 6000})
+                candidate = {**candidate, "note_coverage": coverage["coverage"], "note_excerpt": coverage["truncated"],
+                             "notes_url": coverage["url"]}
+            issue = None
+            if status == "Choose manually":
+                # Older caches have no recorded cause; their manual check is a publisher step.
+                issue = desktop_updates.issue_for(reason, kind=check.get("issue_kind") or "publisher_interaction")
+            elif status in ("Last seen", "Check unavailable"):
+                issue = desktop_updates.issue_for(reason, kind="stale_selection")
+            modules = []
+            mismatches = None if present is None else []
+            if present is not None:
+                for folder in package["folders"]:
+                    directory = present.get(folder.casefold())
+                    mismatch = ("missing" if directory is None else "linked" if is_link(directory)
+                                else "missing" if not directory.exists() else "not_directory" if not directory.is_dir() else None)
+                    if mismatch:
+                        mismatches.append({"folder": folder, "state": mismatch})
+                    # Cached TOC header metadata only; it never certifies the folder's files.
+                    fields, _ = ({}, False) if mismatch else self.library.toc_fields(directory)
+                    modules.append({"folder": folder, "name": display_name(fields.get("title"), folder),
+                                    "bundled": folder in family["bundled_folders"],
+                                    "required": relation(required(fields)), "optional": relation(words(fields.get("optionaldeps", "")))})
+                presence_mismatch_count += len(mismatches)
+            rows.append({"id": key, "name": display_name(package.get("publisher_name") or package["name"]), "version": package["version"],
+                         "source": source, "installed_source": package["source"], "folders": list(package["folders"]),
+                         "status": status, "candidate": candidate, "issue": issue,
+                         "presence_mismatches": mismatches,
+                         "last_seen_at": last_seen_at,
+                         "reason": reason, "notes": installed_notes,
+                         "changelog_url": installed_asset.get("changelog_url") or "", "note_coverage": installed_coverage["coverage"],
+                         "note_excerpt": installed_coverage["truncated"], "notes_url": installed_coverage["url"],
+                         "modules": modules,
+                         "family": {"project": (family["project"] or {}).get("url"), "provider": (family["project"] or {}).get("provider"),
+                                    "project_id": (family["project"] or {}).get("project_id"),
+                                    "family": family["family"], "release": family["release"],
+                                    "primary_folder": family["primary_folder"], "bundled_folders": family["bundled_folders"],
+                                    "separately_managed": [{"id": other, "name": display_name(packages[other].get("publisher_name") or packages[other]["name"])}
+                                                           for other in family["separately_managed"]]}})
+        return {"version": VERSION, "game": {"path": str(self.library.game.root),
+                "build": self.library.game.version if self.connection_state() == "connected" else None} if self.library else None,
+                "installation_state": self.connection_state(), "cache_state": cache_state,
+                "presence_mismatch_count": presence_mismatch_count,
+                "packages": sorted(rows, key=lambda row: row["name"].casefold()), "counts": counts,
+                "external": [{"folder": row[0], "name": row[1], "version": row[2]} for row in external],
+                "pending": bool(pending), "fingerprint": identity({"packages": packages, "updates": cache}),
+                "checked_at": cache.get("checked_at"), "checked_at_confirmed": bool(cache.get("checked_at_confirmed")),
+                "last_attempt_at": cache.get("last_attempt_at"),
+                "job": self.job_status(), "last_update": self.last_update(), "startup_error": self.startup_error, "browsers": browsers(),
+                "browser_preference": read_json(self.home / "browser-preference.json").get("browser") if (self.home / "browser-preference.json").exists() else None,
+                "codex_available": bool(shutil.which("codex.cmd") or shutil.which("codex.exe"))}
+
+    def choose_game(self, path):
+        game = Game.find(path)
+        self.library = Library(self.home, game)
+        self.installation_state = "connected"
+        # KG-01c: the folder as selected, as before KG-01c, so a restart opens the same library (Library.__init__).
+        self.config["game"] = game.selected or str(game.root)
+        write_json(self.config_path, self.config)
+        self.startup_error = ""
+        return self.snapshot()
+
+    def check(self):
+        self.require_connected()
+        previous = self.cache()
+        cache = None
+        newly_seen = []
+        source_unavailable = False
+        workflow = None
+        try:
+            # AW-CF-S0: one workflow, so prime and every resolve of this check share one browser session.
+            workflow = self.workflow()
+            packages = workflow.library.read()["packages"]
+            self.progress("checking", message="Checking publisher releases", completed=0, total=len(packages))
+            from portable_steward.library import toc_fields
+            checked = {key: dict(row) for key, row in packages.items()}
+            for row in checked.values():
+                if row.get("adopted") and not row.get("asset"):
+                    row["module_versions"] = {folder: toc_fields(self.library.game.addons / folder, self.library.game.interface)[0].get("version", "")
+                                              for folder in row["folders"]}
+            workflow.curseforge.prime(checked)
+            results = publishers.check_updates(checked, resolver=workflow.resolve)
+            source_unavailable = any(row["state"] == "Check unavailable" for row in results.values())
+            old = previous.get("items", {})
+            for key, row in results.items():
+                prior = old.get(key, {})
+                if row["state"] == "Check unavailable" and prior.get("installed") == identity(packages[key]) and prior.get("candidate"):
+                    row.update(state="Last seen", candidate=prior["candidate"],
+                               last_seen_at=prior.get("last_seen_at") or previous.get("checked_at"))
+                elif row.get("candidate"):
+                    newly_seen.append(row)
+                row["installed"] = identity(packages[key])
+            cache = {**previous, "items": results}
+        finally:
+            close_job_browser(workflow)
+            completed_at = now()
+            if cache is None:
+                cache = dict(previous)
+            else:
+                for row in newly_seen:
+                    row["last_seen_at"] = completed_at
+                if results and not source_unavailable:
+                    cache["checked_at"] = completed_at
+                    cache["checked_at_confirmed"] = True
+            cache["last_attempt_at"] = completed_at
+            write_json(self.cache_file(), cache)
+        self.progress("checked", message="Publisher check finished", completed=len(packages), total=len(packages))
+        return self.snapshot()
+
+    def update(self, keys, fingerprint, play=False, brief=False, **options):
+        staged = options.pop("staged_pickup", None)
+        try:
+            self.require_connected()
+            if options.get("defer_until_closed"):
+                options.setdefault("wait_for_game", self.wait_for_game)
+            return desktop_updates.update(self, keys, fingerprint, play, brief, launch_game=launch, **options)
+        finally:
+            if staged:
+                # AW-CF-S1: this job's own pickup folder, and only it; however the job ends. It is removed
+                # only as a real direct child of the staging root with no link or reparse point on its path.
+                from portable_steward import downloads_pickup
+                downloads_pickup.remove_pickup_folder(staged, self.home / "staging" / "downloads-pickup")
+
+    def wait_for_game(self):
+        """Block the update worker until require_closed passes. Returns closed, cancelled or stopped.
+
+        Polls the same blocker the writer uses (WoW, the game root and competing addon managers;
+        Battle.net may stay open). The switch from waiting to committing happens under the job lock,
+        so a cancel either wins before any write or is refused because committing already began.
+        """
+        while True:
+            if self._stopping:
+                return "stopped"
+            if self._cancel_requested:
+                return "cancelled"
+            try:
+                self.library.game.require_closed()
+            except (StewardError, OSError, ValueError) as error:
+                with self._job_lock:
+                    if self.job and self.job.get("state") == "waiting" and self.job.get("waiting_on") != str(error):
+                        self.job["waiting_on"] = str(error)
+                        self._save_job()
+            else:
+                with self._job_lock:
+                    if self._stopping:
+                        return "stopped"
+                    if self._cancel_requested:
+                        return "cancelled"
+                    self.job.update(state="running", phase="committing", message="WoW closed. Installing the prepared updates.")
+                    self.job.pop("waiting_on", None)
+                    self._save_job(required=True)
+                return "closed"
+            self._wake.wait(self.game_poll_seconds)
+            self._wake.clear()
+
+    def _waiting_job(self):
+        return (self.channel == "desktop" and self.job and self.job.get("action") == "update"
+                and self.job.get("state") == "waiting")
+
+    def cancel_deferred(self, job_id):
+        """Cancel a prepared batch that is still waiting for WoW. Nothing is written to the game."""
+        with self._job_lock:
+            require(self.job and self.job.get("action") == "update" and self.job.get("id") == job_id,
+                    "Open the latest update before cancelling it.")
+            require(self._waiting_job(), "Only prepared updates that are still waiting for WoW to close can be cancelled.")
+            worker = self._worker if self._worker and self._worker.is_alive() else None
+            if worker:
+                self._cancel_requested = True
+                self._wake.set()
+            else:
+                # No engine thread holds this batch (for example right after a restart): settle it here.
+                desktop_updates.cancel_items(self.job.get("items") or [])
+                deferred = {**(self.job.get("deferred") or {}), "state": "cancelled", "cancelled_at": now()}
+                message = desktop_updates.DEFERRED_CANCELLED
+                self.job.update(state="failed", phase="cancelled", finished=now(), message=message, deferred=deferred,
+                                result={"message": message, "install_message": message, "installed": 0,
+                                        "failed": True, "cancelled": True})
+                self._save_job()
+        if worker:
+            worker.join()
+        return self.job_status()
+
+    def resume_deferred(self):
+        """Continue a batch saved as waiting for WoW after the engine restarted.
+
+        Reuses the saved plan ids and fingerprint, so nothing is downloaded or applied twice. It
+        commits only after require_closed passes and never starts Play or the optional brief.
+        Returns the job, or None when there is nothing to resume or it cannot resume yet.
+        """
+        with self._job_lock:
+            if not self._waiting_job() or (self._worker and self._worker.is_alive()):
+                return None
+            job = deepcopy(self.job)
+        if self.connection_state() != "connected" or not desktop_updates.is_job_target(self.library, job.get("target")):
+            return None  # It stays waiting and can still be cancelled.
+        deferred = job.get("deferred") or {}
+        payload = {"keys": list(deferred.get("keys") or []), "fingerprint": deferred.get("fingerprint"),
+                   "play": bool(deferred.get("play_skipped")), "brief": bool(deferred.get("brief_skipped"))}
+        try:
+            return self._start_job("update", payload, resume=True, defer_until_closed=True, resumed=True,
+                                   prior_items=job.get("items") or [], prior_job_id=job["id"])
+        except StewardError:
+            return None  # Another update holds the lease. The batch stays waiting.
+
+    def stop_waiting(self):
+        """Engine shutdown: a waiting batch stops waiting and stays saved; a commit already started finishes."""
+        self._stopping = True
+        self._wake.set()
+
+    def dispatch(self, action, payload):
+        if action == "waypoint_inbox":
+            return self.inbox_view()
+        if action == "waypoint_inbox_dismiss":
+            return self.inbox_dismiss(payload.get("sha256"))
+        if action == "waypoint_inbox_create":
+            return self.inbox_create()
+        if action == "waypoint_inbox_review":
+            return self.inbox_review(payload.get("revision"), payload.get("discard_draft"))
+        if action == "snapshot":
+            return self.snapshot()
+        if action == "browser_preference":
+            preferred = payload.get("browser") or None
+            require(preferred is None or preferred in browsers(), "Choose a detected browser or Automatic.")
+            write_json(self.home / "browser-preference.json", {"browser": preferred})
+            return {"message": "Publisher browser saved."}
+        if action == "choose_game":
+            return self.choose_game(payload["path"])
+        if action == "check":
+            return self.check()
+        workflow = self.workflow()
+        try:
+            return self._workflow_action(action, payload, workflow)
+        finally:
+            close_job_browser(workflow)  # AW-CF-S0: a request's browser session ends with the request.
+
+    def _workflow_action(self, action, payload, workflow):
+        if action.startswith("feature_"):
+            plan = self.feature_plan()
+            if action == "feature_snapshot":
+                return plan.snapshot()
+            if action == "feature_export":
+                from feature_exchange import export_batches
+                documents = export_batches(plan, self.collection_bytes(workflow))
+                return {"document": documents[0], "documents": documents}
+            if action == "feature_import":
+                return plan.import_exchange(payload.get("document"), payload.get("revision"))
+            if action == "feature_draft":
+                return plan.draft(payload, self.home / "ai-scratch", self.progress)
+            if action == "feature_accept":
+                return self.feature_accept(plan, payload)
+            if action == "feature_undo":
+                return plan.undo(payload)
+            if action == "feature_save":
+                plan.change(payload)
+                return plan.snapshot()
+            raise ValueError("Unknown feature action.")
+        if action == "discover_existing":
+            from portable_steward.discovery import inspect_existing
+            return inspect_existing(self.library)
+        if action == "adoption_plan":
+            return workflow.adoption_plan(payload["selections"])
+        if action == "switch_source":
+            return workflow.switch_source(payload["key"], payload["source"])
+        if action == "link_existing":
+            from portable_steward.discovery import link_existing
+            return link_existing(self.library, payload["folder"], payload["url"])
+        if action == "resolve":
+            return workflow.resolve(payload["url"], bool(payload.get("beta")))
+        if action == "read_changes":
+            from portable_steward.change_history import note_coverage
+            from public_changelogs import enrich
+            row = next((r for r in self.snapshot()['packages'] if r['id'] == payload.get('key')), None)
+            require(row is not None, 'Refresh Collection; this addon changed.')
+            asset = row.get('candidate')
+            if asset:
+                url = asset.get('changelog_url') or row['source']
+                notes = asset.get('notes') or ''
+                target_version = asset['version']
+            else:
+                url = row['changelog_url'] or row['installed_source']
+                notes = row['notes'] or ''
+                target_version = row['version']
+            entry = {'name': row['name'], 'from_version': row['version'],
+                     'to_version': target_version, 'url': url, 'notes': notes,
+                     'truncated': bool(asset and asset.get('truncated')) or len(notes) >= 6000,
+                     'status': 'captured' if notes else 'not_found'}
+            captured = enrich([entry], self.home, self.progress)[0]
+            return captured | note_coverage(captured)
+        if action == "install":
+            result = workflow.resolve(payload["url"], bool(payload.get("beta")))
+            matches = [row for row in result["releases"] if row["id"] == payload.get("asset_id")]
+            require(len(matches) == 1, "The selected release changed. Choose it again.")
+            plan = workflow.prepare(payload["url"], asset=matches[0], package_id=payload.get("package_id"))
+            return workflow.apply(plan["id"])
+        if action == "import_zip":
+            plan = workflow.prepare(payload["url"], path=payload["path"], package_id=payload.get("package_id"))
+            return {"id": plan["id"], "name": plan["preview"]["name"], "version": plan["preview"]["version"],
+                    "folders": plan["preview"]["audit"]["addon_folders"]}
+        if action == "apply":
+            return workflow.apply(payload["plan_id"])
+        if action == "remove_plan":
+            return workflow.remove_plan(payload["keys"])
+        if action == "recover":
+            return workflow.recover(payload.get("expected"))
+        if action == "undo_apply":
+            return workflow.undo(payload.get("receipt"), payload.get("expected"))
+        if action == "update":
+            require(not payload.get("defer_until_closed"), "Start a background update to prepare it until WoW closes.")
+            return self.update(payload["keys"], payload["fingerprint"], bool(payload.get("play")), bool(payload.get("brief")))
+        if action == "export_collection":
+            return workflow.export_collection(payload.get("keys"), payload.get("name", "My addon collection"))
+        if action == "preview_collection":
+            return workflow.import_collection(payload["recipe"])
+        if action == "prepare_collection":
+            return workflow.prepare_collection(payload["recipe"], payload["indices"], bool(payload.get("shared_versions")))
+        if action == "apply_collection":
+            return workflow.apply_collection(payload["plans"])
+        raise StewardError("This action is not supported by this version of Kitguide.")
+
+    def _begin(self, action):
+        with self._job_lock:
+            if (self.channel == "desktop" and self.library and self.job and self.job.get("action") == "update"
+                    and desktop_updates.is_job_target(self.library, self.job.get("target"))):
+                write_json(self._last_update_path(), self.job)
+            job = {"id": uuid4().hex, "action": action, "state": "running", "phase": "starting",
+                   "started": now(), "message": "Starting…", "completed": 0, "total": 0}
+            write_json(self.job_path, job)
+            self.job = job
+            return deepcopy(job)
+
+    def _finish(self, value):
+        with self._job_lock:
+            # An update with unfinished retained items is never `complete`; see finished_state.
+            state = (desktop_updates.finished_state(value) if self.job["action"] == "update"
+                     else "failed" if value.get("failed") else "complete")
+            self.job.update(state=state, finished=now(), message=value.get("message", "Finished"))
+            if value.get("issue"):
+                self.job["issue"] = value["issue"]
+            deferred = self.job.get("deferred")
+            if isinstance(deferred, dict):
+                if deferred.get("state") in ("preparing", "waiting", "committing"):
+                    deferred["state"] = "finished"
+                # A deferred batch that failed before it was staged never leaves items looking prepared.
+                for item in self.job.get("items") or []:
+                    if item.get("state") in ("queued", "preparing", "prepared"):
+                        item.update(state="untouched", message=f"Not installed. {value.get('message', '')}".strip())
+                        item.pop("issue", None)
+            if self.job["action"] == "update":
+                # The job view rebuilds `outcome` from the retained items, so it is not stored twice.
+                self.job["result"] = {k: v for k, v in value.items() if k not in {"entries", "items", "brief_pending", "outcome"}}
+            self._save_job()
+
+    def _start_brief(self, job_id, entries):
+        with self._job_lock:
+            record = {"job_id": job_id, "state": "running"}
+            if self._brief_worker and self._brief_worker.is_alive():
+                record.update(state="failed", message="Another optional brief is still running.")
+            self.brief = record
+            try:
+                write_json(self.brief_path, record)
+            except OSError:
+                record.update(state="failed", message="Could not save the optional brief job.")
+            if record["state"] != "running":
+                return
+
+        def work():
+            from portable_steward.brief import summarize_with_sources
+            try:
+                brief = summarize_with_sources(self.home, entries, lambda *_args, **_details: None)
+                # The sources stay with the text so the brief always points at what it summarized.
+                result = {"state": "complete", "text": brief["text"], "sources": brief["sources"]}
+            except Exception as error:
+                result = {"state": "failed", "message": str(error)}
+            with self._job_lock:
+                if self.brief["job_id"] == job_id:
+                    self.brief.update(result)
+                    try:
+                        write_json(self.brief_path, self.brief)
+                    except OSError:
+                        pass
+
+        self._brief_worker = Thread(target=work, name="Kitguide optional brief", daemon=True)
+        self._brief_worker.start()
+
+    def _start_job(self, action, payload, *, resume=False, **options):
+        require(self.channel == "desktop" and action in ("check", "update") and isinstance(payload, dict),
+                "Choose an update or publisher check.")
+        self.require_connected()
+        if action == "update" and payload.get("defer_until_closed") is True:
+            # The explicit "Prepare now & finish when WoW closes" choice. Never a silent default.
+            options["defer_until_closed"] = True
+        from portable_steward.library import update_job_guard
+        lease = update_job_guard(self.library.game) if action == "update" else None
+        if lease:
+            lease.__enter__()  # Refuse before recording or queuing a second update.
+        try:
+            self._running_snapshot = self.snapshot()
+            self._cancel_requested = False
+            self._wake.clear()
+            if resume:
+                # The same saved batch continues under its own id; it is not a new job.
+                with self._job_lock:
+                    initial = deepcopy(self.job)
+            else:
+                initial = self._begin(action)
+        except BaseException:
+            if lease:
+                lease.__exit__(None, None, None)
+            raise
+
+        def work():
+            try:
+                try:
+                    if action == "update":
+                        value = self.update(payload["keys"], payload["fingerprint"], bool(payload.get("play")),
+                                            bool(payload.get("brief")), **options)
+                        if value.get("brief_pending"):
+                            self._start_brief(initial["id"], value["entries"])
+                    else:
+                        self.check()
+                        value = {"message": "Publisher check finished"}
+                except desktop_updates.WaitStopped:
+                    return  # The engine is closing. The batch stays saved as waiting and resumes on reopen.
+                except Exception as error:
+                    value = {"message": str(error), "failed": True, "issue": desktop_updates.issue_for(error)}
+                self._finish(value)
+            finally:
+                if lease:
+                    lease.__exit__(None, None, None)
+
+        self._worker = Thread(target=work, name=f"Kitguide {action}")
+        try:
+            self._worker.start()
+        except BaseException:
+            if lease:
+                lease.__exit__(None, None, None)
+            raise
+        return initial
+
+    def _resume_from_downloads(self, payload):
+        """AW-CF-S1: resume one waiting CurseForge release from its exact file in the user's Downloads.
+
+        The same gating as `resume_update` (latest job, the item's own manual resume), and only for a
+        `user_selected_zip` item. `downloads_pickup` reads exactly one expected file, verifies its browser
+        `Zone.Identifier` CDN address and stages a copy; that staged copy runs the unchanged manual resume.
+        """
+        from addon_workflow import USER_SELECTED_ZIP
+        from portable_steward import downloads_pickup
+        self.require_connected()
+        prior = self.last_update()
+        require(prior and prior["id"] == payload.get("job_id"), "Open the latest update results before retrying.")
+        key = payload.get("package_id")
+        item = next((item for item in prior.get("items") or [] if isinstance(key, str) and item.get("id") == key), None)
+        require(item is not None and desktop_updates.manual_resume(item) == USER_SELECTED_ZIP,
+                "This release cannot be picked up from Downloads. Use \"Import downloaded ZIP & resume\" if it waits for a download.")
+        # Each pickup gets its own fresh folder under this shared parent, which is never wiped: another
+        # desktop process may hold a verified copy there. Only this pickup's folder is ever removed here.
+        # `pickup` refuses (PickupRefused, below) when this folder or any ancestor such as `<home>/staging`
+        # is a link or Windows reparse point, before anything is created in it.
+        staging = self.home / "staging" / "downloads-pickup"
+        try:
+            picked = downloads_pickup.pickup(item, staging, downloads_dir=self.downloads_dir)
+        except downloads_pickup.PickupRefused as error:
+            raise StewardError(f"{error.reason} Use \"Import downloaded ZIP & resume\" to choose the file yourself.",
+                               issue_kind="invalid_archive") from None
+        try:
+            return self._continue_update({"job_id": prior["id"], "package_id": key, "path": str(picked.path)},
+                                         manual=True, evidence=picked.evidence, staged=picked.path.parent)
+        except BaseException:
+            # Refused (e.g. by the lease) or not started: only this pickup's own real folder is removed.
+            downloads_pickup.remove_pickup_folder(picked.path.parent, staging)
+            raise
+
+    def _continue_update(self, payload, *, manual=False, evidence=None, staged=None):
+        self.require_connected()
+        prior = self.last_update()
+        require(prior and prior["id"] == payload.get("job_id"), "Open the latest update results before retrying.")
+        key = payload.get("package_id")
+        if manual:
+            # Resume only the exact release that waited for this download; the original selection authorized it.
+            # Other unfinished releases keep their own Retry, and a changed one never blocks or joins this import.
+            require(isinstance(key, str) and any(item["id"] == key and desktop_updates.manual_resume(item)
+                    for item in prior.get("items") or []),
+                    "This release does not have a verified ZIP resume available.")
+            require(isinstance(payload.get("path"), str) and payload["path"].strip(), "Choose the downloaded ZIP.")
+        selection = desktop_updates.retry_selection(self, prior, [key] if manual else payload.get("keys"))
+        # A release whose commit was verified after an interruption still needs its history row saved,
+        # so a retry may run that bookkeeping alone; it never installs that release again.
+        require(selection["keys"] or selection["completed"], "These releases are already installed. Refresh the collection.")
+        options = {"prior_items": prior["items"], "prior_job_id": prior["id"],
+                   "already_committed": selection["completed"]}
+        if manual:
+            require(selection["keys"] == [key], "This release does not have a verified ZIP resume available.")
+            options["manual_files"] = {key: payload["path"]}
+            if evidence is not None:
+                options.update(manual_evidence={key: evidence}, staged_pickup=staged)
+        # Play is never carried into a retry or resume: WoW starts only from a fresh Update All & Play.
+        selection["brief"] = prior.get("brief_requested", False)
+        return self._start_job("update", selection, **options)
+
+    def request(self, action, payload):
+        if action == "job_status":
+            return self.job_status()
+        if action == "snapshot":
+            return self.snapshot()
+        if self.installation_state == "unavailable" and action not in {
+                "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "browser_preference",
+                "cancel_update"}:  # Cancelling a waiting batch writes only Kitguide's own job record.
+            self.require_connected()
+        if action == "change_history":
+            from portable_steward.change_history import ChangeHistory
+            return {"entries": ChangeHistory(self.library).entries() if self.library else []}
+        if action == "storage_summary":
+            from portable_steward.storage_summary import storage_summary
+            return storage_summary(self.home, getattr(self.library, "cache_home", None))
+        if action == "recovery_status":
+            return recovery_status(self.library) if self.library else {"pending": None, "last_recovered": None}
+        if action == "undo_history":
+            return undo_history(self.library) if self.library else {"entries": []}
+        if action == "undo_preview":
+            require(self.library is not None, "Choose your WoW Forever installation first.")
+            return undo_preview(self.library, payload.get("receipt"))
+        if action == "job_notes":
+            from portable_steward.change_history import note_coverage
+            job_id = payload.get("job_id")
+            result = self.last_update()
+            require(result and result["id"] == job_id, "Open the latest update results to read its notes.")
+            path = self.home / "changes" / f"{result['id']}.json"
+            entries = read_json(path)["entries"] if path.exists() else []
+            return {"entries": [entry | note_coverage(entry) for entry in entries]}
+        if action == "waypoint_inbox":
+            # The banner scan only reads the inbox, so a running check or update never blocks it.
+            return self.inbox_view()
+        if action == "cancel_update":
+            return self.cancel_deferred(payload.get("job_id"))
+        with self._job_lock:
+            waiting = self._waiting_job()
+        # Also after a restart, before the wait resumes: one staged batch per installation at a time.
+        require(not waiting, "Prepared updates are waiting for WoW to close. Cancel them or let them finish first.")
+        require(self._worker is None or not self._worker.is_alive(), "An action is still running. Wait for its result.")
+        if action == "start_job":
+            return self._start_job(payload.get("action"), payload.get("payload", {}))
+        if action in ("retry_update", "resume_update"):
+            return self._continue_update(payload, manual=action == "resume_update")
+        if action == "resume_from_downloads":
+            return self._resume_from_downloads(payload)
+        tracked = action not in READ_ACTIONS
+        if tracked:
+            self._begin(action)
+        try:
+            value = self.dispatch(action, payload)
+            if action == "update":
+                if value.get("failed"):
+                    self._finish(value)
+                    raise UpdateUnfinished(value)
+                if value.pop("brief_pending", False):
+                    from portable_steward.brief import summarize
+                    try:
+                        value["brief"] = summarize(self.home, value["entries"], self.progress)
+                    except Exception as error:
+                        value["brief_error"] = f"Updates are complete. The optional brief was unavailable: {error}"
+                if value.get("launch", {}).get("state") == "complete":
+                    # The headline follows Play; `install_message` keeps the install result readable.
+                    value["message"] = value["launch"]["message"]
+        except Exception as error:
+            if tracked and self.job.get("state") == "running":
+                self._finish({"message": str(error), "failed": True, "issue": desktop_updates.issue_for(error)})
+            raise
+        if tracked:
+            self._finish(value)
+        if action == "update":
+            value["continuation"] = (self.job_status() or {}).get("continuation")
+        return value
+
+    def join_workers(self, *, include_brief=True):
+        # Keep the engine lease until the main operation has stopped, even on pipe EOF.
+        if self._worker:
+            self._worker.join()
+        if include_brief and self._brief_worker:
+            self._brief_worker.join()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--home", required=True)
+    args = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+        sys.stdin.reconfigure(encoding="utf-8")
+    def output(value):
+        print(json.dumps(value, ensure_ascii=False), flush=True)
+    with exclusive(safe_path(args.home)):
+        app = Desktop(args.home, lambda value: output({"event": "progress", "data": value}))
+        try:
+            app.resume_deferred()
+        except Exception:
+            pass  # A batch that cannot resume yet stays waiting; the user can still cancel it.
+        try:
+            while line := sys.stdin.readline(MAX_MESSAGE + 1):
+                request_id = None
+                try:
+                    require(len(line) <= MAX_MESSAGE and line.endswith("\n"), "Request is too large.")
+                    message = json.loads(line)
+                    request_id = message["id"]
+                    require(type(request_id) is int and isinstance(message.get("payload", {}), dict), "Invalid desktop request.")
+                    value = app.request(message["action"], message.get("payload", {}))
+                except Exception as error:
+                    output({"id": request_id, "ok": False, "error": str(error)})
+                else:
+                    output({"id": request_id, "ok": True, "data": value})
+        except BrokenPipeError:
+            pass
+        finally:
+            app.stop_waiting()
+            app.join_workers(include_brief=False)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2318242d' stroke='%23cfb580' stroke-width='2' d='M6 5h20v12c0 5-6 9-10 11C12 26 6 22 6 17z'/%3E%3Cpath fill='%23cfb580' d='M16 9l4 7-4 7-4-7z'/%3E%3C/svg%3E">
+  <title>Kitguide</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="feature-editor.css">
+  <script src="adoption-editor.js" defer></script>
+  <script src="feature-editor.js" defer></script>
+  <script src="update-selection.js" defer></script>
+  <script src="update-issues.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="i-collection" viewBox="0 0 24 24"><path d="M3 5h7v6H3zM14 5h7v6h-7zM3 15h7v6H3zM14 15h7v6h-7z"/></symbol>
+    <symbol id="i-update" viewBox="0 0 24 24"><path d="M19 8a8 8 0 1 0 1 7M19 3v5h-5M12 7v5l3 2"/></symbol>
+    <symbol id="i-features" viewBox="0 0 24 24"><path d="M12 3v6M5 15v-4h14v4M12 11v4M3 15h4v5H3zM10 15h4v5h-4zM17 15h4v5h-4z"/></symbol>
+    <symbol id="i-tests" viewBox="0 0 24 24"><path d="M9 4H5v17h14V4h-4M9 2h6v4H9zM8 13l3 3 5-6"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 2 9 4v6c0 5-9 10-9 10S3 17 3 12V6zM8 12l3 3 5-6"/></symbol>
+    <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-2 6-6 2 2-6zM12 1v3M12 20v3M1 12h3M20 12h3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C9 3 5 3 2 4v15c4-1 7-1 10 2 3-3 6-3 10-2V4c-3-1-7-1-10 2zM12 6v15"/></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24"><ellipse cx="9" cy="6" rx="6" ry="3"/><path d="M3 6v8c0 4 12 4 12 0V6M3 10c0 4 12 4 12 0M17 10c5 0 5 4 0 5M17 15c5 0 5 4 0 5M21 12v6"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 3C8 2 2 8 5 15s15 4 15-12zM3 22 15 10M8 17v-6M8 17h7"/></symbol>
+    <symbol id="i-combat" viewBox="0 0 24 24"><path d="m4 3 7 4 9 13-3 1L7 8zM3 17l5-4M4 14l4 5M20 3l-7 4-1 2M17 13l4 4M20 14l-4 5"/></symbol>
+  </defs></svg>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#review" aria-label="Kitguide home">
+        <svg class="crest" viewBox="0 0 48 58" aria-hidden="true"><path d="M3 3h42v32L24 55 3 35Z"/><path d="M8 8h32v25L24 48 8 33Z"/><path d="M18 17v21M31 17 18 29M22 26l10 12"/></svg>
+        <span>Kitguide</span>
+      </a>
+      <div class="realm"><svg class="glyph" aria-hidden="true"><use href="#i-compass"/></svg><div>WoW Forever<small id="build">Reading local records.</small></div></div>
+      <p class="nav-label">ADDON TOOLS</p>
+      <nav aria-label="Main navigation">
+        <button class="nav-item active" data-view="review"><svg class="glyph" aria-hidden="true"><use href="#i-update"/></svg><span class="nav-text">Review Updates</span><span id="nav-review-count" class="nav-count"></span></button>
+        <button class="nav-item" data-view="collection"><svg class="glyph" aria-hidden="true"><use href="#i-collection"/></svg><span class="nav-text">Collection</span><span id="nav-collection" class="nav-count"></span></button>
+        <button class="nav-item" data-view="updates"><svg class="glyph" aria-hidden="true"><use href="#i-book"/></svg><span class="nav-text">Publisher history</span><span id="nav-updates" class="nav-count"></span></button>
+        <button class="nav-item" data-view="features"><svg class="glyph" aria-hidden="true"><use href="#i-features"/></svg><span class="nav-text">Feature owners</span><span id="nav-features" class="nav-count"></span></button>
+        <button class="nav-item" data-view="tools"><svg class="glyph" aria-hidden="true"><use href="#i-shield"/></svg><span class="nav-text">Tools &amp; settings</span></button>
+      </nav>
+      <div class="sidebar-bottom"><svg class="glyph" aria-hidden="true"><use href="#i-shield"/></svg><p>An independent addon manager for World of Warcraft.</p><button id="sources-button" class="text-button">Inspect evidence sources <span aria-hidden="true">&rarr;</span></button></div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="topbar"><div class="breadcrumb">KITGUIDE <span>/</span> <span id="breadcrumb">COLLECTION</span></div><div class="top-actions"><button id="add-addon" class="button secondary">+ Add addon</button><button id="recover-library" class="button secondary">Recover</button><button id="refresh" class="button secondary">Refresh</button><button id="review-updates" class="button secondary" data-go="review">Review Updates</button><button id="check-updates" class="button gold"><svg class="glyph" aria-hidden="true"><use href="#i-update"/></svg><span id="check-updates-label">Check for Updates</span></button></div></header>
+      <p id="update-check-status" class="update-check-status" role="status" aria-atomic="true"></p>
+      <section id="job-progress" class="job-progress" aria-label="Update progress" hidden></section>
+      <p id="prepare-announcement" class="screen-reader-only" role="status" aria-atomic="true"></p>
+      <div id="error" class="error-banner" role="alert" hidden></div>
+      <div id="warnings" hidden></div>
+      <section class="page-title"><div><h1 id="page-title" tabindex="-1">Your collection</h1><p id="page-subtitle">Reading your saved addon records.</p></div><span id="snapshot-time" class="timestamp"></span></section>
+      <section id="hero" class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <h2 id="hero-title">Your next step</h2>
+          <p id="hero-copy">Reading your addon records.</p>
+          <div class="hero-actions"><button id="hero-next" class="button gold" aria-describedby="hero-copy" disabled><span id="hero-next-label">Review setup</span><svg class="glyph" aria-hidden="true"><use href="#i-arrow"/></svg></button><button class="text-button" data-go="updates" id="hero-update-label">Publisher check history</button></div>
+          <small id="hero-pause" class="hero-limit" hidden>Installation requires your confirmation and a closed game.</small>
+          <small class="hero-limit">Saved records, not a live game check.</small>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <svg viewBox="0 0 620 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#263c49"/><stop offset="1" stop-color="#15272e"/></linearGradient><linearGradient id="near" x2="0" y2="1"><stop stop-color="#1e3335"/><stop offset="1" stop-color="#101c22"/></linearGradient><radialGradient id="glow"><stop stop-color="#e6bd75" stop-opacity=".3"/><stop offset="1" stop-color="#e6bd75" stop-opacity="0"/></radialGradient></defs>
+          <path fill="url(#sky)" d="M0 0h620v320H0z"/>
+          <g fill="none" stroke="#d6be88" opacity=".35"><circle cx="435" cy="80" r="47"/><circle cx="435" cy="80" r="54" stroke-dasharray="1 9"/><path d="M435 15v13m0 105v13M370 80h13m105 0h13"/></g><circle cx="435" cy="80" r="26" fill="#d1c49a" opacity=".75"/>
+          <path fill="#38515a" d="m30 239 99-112 41 40 91-99 72 91 45-40 105 113 58-38 79 66v60H0Z"/>
+          <path fill="#78908e" opacity=".38" d="m217 116 44-48 33 43-28-13-12 15-11-5-19 18Z"/>
+          <path fill="#233e43" d="m0 245 122-63 99 51 87-70 83 57 77-26 152 73v53H0Z"/>
+          <path fill="url(#near)" d="m0 284 116-53 105 34 112-33 99 32 98-17 90 44v29H0Z"/>
+          <path d="M350 320c-100-42 78-48 34-72s-77-15-35-29" fill="none" stroke="#b7a27a" stroke-width="3" opacity=".55"/>
+          <g fill="#101d23"><path d="m491 110-25 60h16l-26 50h24l-30 54h36v32h10v-32h36l-30-54h24l-26-50h16Z"/><path d="m550 162-21 43h15l-25 51h26v37h9v-37h25l-24-51h15Z"/></g>
+          <circle cx="399" cy="235" r="63" fill="url(#glow)"/><g stroke="#c5a576" fill="#17232a" stroke-width="2"><path d="M390 227h18l-2 20h-14zM389 227l10-8 10 8M399 219v-8m-9 38h18M399 249v20"/></g><path d="M396 231h6v10h-6z" fill="#efce90"/>
+          <g fill="#d5bd87" opacity=".5"><circle cx="307" cy="45" r="1"/><circle cx="520" cy="60" r="1"/><circle cx="358" cy="33" r="1"/><circle cx="564" cy="32" r="1"/></g>
+        </svg></div>
+      </section>
+      <section id="stats" class="stats" aria-label="Addon status at a glance"></section>
+      <details id="addon-basics" class="notice addon-basics">
+        <summary>New to WoW addons? Start here</summary>
+        <p>Addons are small packages that change or extend parts of WoW, such as its maps and menus.</p>
+        <ol>
+          <li><strong>Check for Updates</strong> looks for new versions from publishers.</li>
+          <li><strong>Review Updates</strong> shows new versions, publisher notes, and any issues.</li>
+          <li><strong>Read changes</strong> opens publisher notes. Summarizing them with Codex is optional.</li>
+          <li><strong>Update All</strong> and <strong>Update Selected</strong> download and install your choice, with progress for every addon. Close WoW and its updaters first. <strong>Update all &amp; play</strong> launches WoW afterward.</li>
+        </ol>
+        <p><strong>Installed</strong> means files are in the game folder. Setup and in-game checks have their own statuses. <strong>Staged</strong> means files are set aside outside the game. <strong>On hold</strong> means you chose to skip an update. Technical problems are listed with their next action.</p>
+      </details>
+      <section id="attention" class="attention-panel" aria-labelledby="attention-title" hidden>
+        <header><h2 id="attention-title">What needs attention</h2><p>Choose a step to see the addons that need it.</p></header>
+        <div id="attention-filters" class="attention-filters"></div>
+      </section>
+      <section class="workspace" aria-label="Evidence records">
+        <div id="toolbar" class="toolbar"><label class="search"><svg class="glyph" aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search addons, features, or evidence." aria-label="Search current view"><kbd>/</kbd></label><select id="state-filter" aria-label="Filter by addon status"><option value="all">All statuses</option><option value="installed">Installed</option><option value="staged">Staged</option><option value="deferred">Set aside</option><option value="pending_resolution">Needs review</option><option value="unknown">Unknown</option><option value="updates">With recorded update</option></select><select id="group-filter" aria-label="Filter addon category"><option value="all">All categories</option></select><select id="sort" aria-label="Sort addons"><option value="name">Name A-Z</option><option value="state">Status</option><option value="updates">Updates first</option></select></div>
+        <div class="section-meta"><span id="result-count" aria-live="polite" aria-atomic="true"></span><button id="clear-filters" class="text-button" hidden>Clear filters</button><span id="view-note"></span></div>
+        <div id="content"><div class="empty"><svg class="loading-rune glyph" aria-hidden="true"><use href="#i-book"/></svg><h2>Opening the ledger</h2><p>Reading local records. No game-folder access.</p></div></div>
+      </section>
+      <footer><span>FOREVER STEWARD <b>&middot;</b> LOCAL RECORDS</span><span>Installation, setup, and in-game checks are tracked separately.</span></footer>
+    </main>
+  </div>
+  <dialog id="details" aria-labelledby="details-title"><div class="dialog-top"><span class="eyebrow">THE EVIDENCE LEDGER</span><button id="close-details" class="icon-button" aria-label="Close details" autofocus><svg class="glyph" aria-hidden="true"><use href="#i-close"/></svg></button></div><div id="details-body"></div></dialog>
+</body>
+</html>

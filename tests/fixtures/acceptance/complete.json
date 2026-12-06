@@ -1,0 +1,270 @@
+{
+  "schema": "addonwell-windows-acceptance/1",
+  "provenance": "fixture",
+  "run_id": "f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+  "recorded_at": "2026-11-27T10:15:00-05:00",
+  "installation_path": "D:\\Games\\World of Warcraft\\_retail_",
+  "shared_game_install": false,
+  "build": {
+    "app_version": "0.6.8",
+    "engine_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "builder": {
+    "account_sha256": "049061b1fea38c6cc8617b24726483d5ce4009b38d6b917cc01edb9f1c32a8e5",
+    "profile_path": "C:\\Users\\builder",
+    "home_path": "C:\\Users\\builder\\AppData\\Local\\io.addonwell.desktop",
+    "local_data_path": "C:\\Users\\builder\\AppData\\Local",
+    "roaming_data_path": "C:\\Users\\builder\\AppData\\Roaming",
+    "game_installation_paths": [
+      "C:\\Games\\World of Warcraft\\_retail_"
+    ]
+  },
+  "recipient": {
+    "account_sha256": "2b1786948336eec0505bbf4a51126dcdb7c3fadce4734d76bfc2a92d3dd60830",
+    "profile_path": "C:\\Users\\friend",
+    "home_path": "C:\\Users\\friend\\AppData\\Local\\io.addonwell.desktop",
+    "local_data_path": "C:\\Users\\friend\\AppData\\Local",
+    "roaming_data_path": "C:\\Users\\friend\\AppData\\Roaming"
+  },
+  "comparison": {
+    "account_differs": true,
+    "path_differs": true
+  },
+  "environment": {
+    "inherited_records": [],
+    "credentials": [],
+    "codex": [],
+    "evidence": [
+      {
+        "path": "evidence/environment-scan.txt",
+        "sha256": "2a79c30d881f4c79a7a26c8787917b59822d4112accdbe55f30cafde982ab3f8",
+        "kind": "environment_scan"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "first_launch_empty",
+      "tier": "native_ui",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/first_launch_empty.txt",
+          "sha256": "964d1f8c7e494eda8973ba35351cdf436c6aa5fc659d0b2dd441dcbdc758a7f9",
+          "kind": "screen_capture"
+        }
+      ],
+      "facts": {
+        "selections": 0,
+        "bundled_addons": 0,
+        "preselected_game": false
+      }
+    },
+    {
+      "id": "choose_installation",
+      "tier": "native_ui",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/choose_installation.txt",
+          "sha256": "e19255406f3dcf8b6d47a54e0a80e19715addb718c7f89e290c5d35a012a9378",
+          "kind": "screen_capture"
+        }
+      ],
+      "facts": {
+        "installation_selected": true
+      }
+    },
+    {
+      "id": "choose_addon",
+      "tier": "native_ui",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/choose_addon.txt",
+          "sha256": "ef3e2aeb33cb8c068c3295776810b7492e891bd942e00d8a270ea08569fdd50a",
+          "kind": "screen_capture"
+        }
+      ],
+      "facts": {
+        "addon_selected": true
+      }
+    },
+    {
+      "id": "install",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/install.txt",
+          "sha256": "9c4e312fe02159707614e6325443d3dd107edb95cfbd4ef6f5495986064cd5ae",
+          "kind": "transaction_receipt"
+        }
+      ],
+      "facts": {
+        "installed_version_matches": true
+      }
+    },
+    {
+      "id": "update",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/update.txt",
+          "sha256": "e86e91884a36179a772caad79f74a9b62d9ef5e8c78fb3949447210b8a97be8d",
+          "kind": "transaction_receipt"
+        }
+      ],
+      "facts": {
+        "updated_version_matches": true,
+        "previous_files_retained": true
+      }
+    },
+    {
+      "id": "saved_notes_offline_review",
+      "tier": "native_ui",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/saved_notes_offline_review.txt",
+          "sha256": "112d59c655215ba99915d77cd8369981c7a01ff3663e4116cee10230588abf01",
+          "kind": "screen_capture"
+        }
+      ],
+      "facts": {
+        "notes_saved_before_update": true,
+        "offline": true
+      }
+    },
+    {
+      "id": "protected_content_survives",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/protected_content_survives.txt",
+          "sha256": "79df0a4e65f6269246c93f5f9bb433d4dde1c2edde89601f5dc659c691db21da",
+          "kind": "folder_hashes"
+        }
+      ],
+      "facts": {
+        "bytes_unchanged": true
+      }
+    },
+    {
+      "id": "unknown_content_survives",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/unknown_content_survives.txt",
+          "sha256": "3bd82a1839cfb1f968c7a88d681555249b3170b03a7596e20586070d7c3cd318",
+          "kind": "folder_hashes"
+        }
+      ],
+      "facts": {
+        "bytes_unchanged": true
+      }
+    },
+    {
+      "id": "packaged_interruption_recovery",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/packaged_interruption_recovery.txt",
+          "sha256": "942c6fe3dfecd2c9ae8eafd32b7c68058655f2637eb889bb86256d10e7fb2c58",
+          "kind": "transaction_receipt"
+        }
+      ],
+      "facts": {
+        "interruption_reviewed": true,
+        "files_and_ownership_reconciled": true
+      }
+    },
+    {
+      "id": "cold_update_all_and_play",
+      "tier": "runtime",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/cold_update_all_and_play.txt",
+          "sha256": "b17776e1591b2b6636d75e53d4d71e68ba6a71d23ddbf6b8d22602942c252032",
+          "kind": "screen_recording"
+        }
+      ],
+      "facts": {
+        "cold_start": true,
+        "updates_completed_before_launch": true,
+        "launched_once": true
+      }
+    },
+    {
+      "id": "browser_route_firefox",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/browser_route_firefox.txt",
+          "sha256": "f92a95802b0841cd92084cb7fd99a600ae7528f00fd1115f62cfe3bdbed0b700",
+          "kind": "browser_download_receipt"
+        }
+      ],
+      "facts": {
+        "challenged": false,
+        "release_downloaded": true
+      }
+    },
+    {
+      "id": "manual_no_helper_route",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/manual_no_helper_route.txt",
+          "sha256": "980aba8277fc26f297a79b2ffcf089be18b8869f3e228541ecc59bd41534eb4b",
+          "kind": "browser_download_receipt"
+        }
+      ],
+      "facts": {
+        "helper_used": false,
+        "zip_imported": true
+      }
+    },
+    {
+      "id": "browser_route_chrome",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/browser_route_chrome.txt",
+          "sha256": "bd09abde2c298e9275a17ec7b3959449153ad599c055ca88e1f34b19d04076ed",
+          "kind": "browser_download_receipt"
+        }
+      ],
+      "facts": {
+        "challenged": false,
+        "release_downloaded": true,
+        "supported_route_observed": true
+      }
+    },
+    {
+      "id": "browser_route_edge",
+      "tier": "real_transaction",
+      "status": "passed",
+      "evidence": [
+        {
+          "path": "evidence/browser_route_edge.txt",
+          "sha256": "36bd0fbfb52a996e7d376b6cbd8fed73cbd3a04653a2f04226a12e5c3a587f72",
+          "kind": "browser_download_receipt"
+        }
+      ],
+      "facts": {
+        "challenged": false,
+        "release_downloaded": true,
+        "supported_route_observed": true
+      }
+    }
+  ]
+}

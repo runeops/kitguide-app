@@ -1,0 +1,37 @@
+{
+  "format": "waypoint-suggestions",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-11-23T15:04:00Z",
+  "based_on_collection": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "suggestions": [
+    {
+      "id": "sg_8f2a",
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/forevertotems",
+        "name": "ForeverTotems",
+        "folders": ["ForeverTotems"],
+        "external": false
+      },
+      "version_seen": "1.4.0-forever",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "mentions": 14,
+      "trend": "rising",
+      "sources": [
+        {"url": "https://www.curseforge.com/wow/addons/forevertotems", "date": "2026-11-21", "quote": "A totem timer for Forever."}
+      ],
+      "reason": "Nothing installed owns a totem bar.",
+      "gap_feature": "totem_bar",
+      "overlap": {
+        "rating": "low",
+        "with": [
+          {"url": "https://github.com/example/route", "feature": "navigation", "detail": "Route does not draw totems."}
+        ]
+      },
+      "recommendation": "consider",
+      "settings_to_change": ["Look at the totem display after install."],
+      "expires": "2026-12-07"
+    }
+  ]
+}

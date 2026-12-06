@@ -1,0 +1,42 @@
+{
+  "format": "feature-plan-proposals",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-11-23T15:04:00Z",
+  "based_on_plan_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "proposals": [
+    {
+      "id": "pp_31c0",
+      "op": "set_owner",
+      "feature": "buff_reminders",
+      "expect_before": {
+        "owner": {"url": "https://github.com/example/route", "name": "Route", "folders": ["Route"]},
+        "scope": "Choose the route"
+      },
+      "after": {
+        "owner": {"url": "https://www.curseforge.com/wow/addons/forevertotems", "name": "ForeverTotems", "folders": ["ForeverTotems"]}
+      },
+      "reason": "ForeverTotems already tracks the reminder timers.",
+      "evidence": [
+        {"kind": "page", "url": "https://www.curseforge.com/wow/addons/forevertotems", "date": "2026-11-21"}
+      ],
+      "confidence": "likely",
+      "requires_install": false
+    },
+    {
+      "id": "pp_44aa",
+      "op": "add_feature",
+      "feature": "totem_bar",
+      "after": {
+        "name": "Totem bar",
+        "scope": "Show the totem timers",
+        "owner": {"url": "https://www.curseforge.com/wow/addons/forevertotems", "name": "ForeverTotems", "folders": ["ForeverTotems"]}
+      },
+      "reason": "The collection has no totem owner yet.",
+      "evidence": [
+        {"kind": "community", "url": "https://wago.io/forevertotems", "date": "2026-11-20", "quote": "Players asked for a totem timer."}
+      ],
+      "confidence": "unverified"
+    }
+  ]
+}

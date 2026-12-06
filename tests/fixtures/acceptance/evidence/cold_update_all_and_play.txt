@@ -1,0 +1,1 @@
+AW-09 fixture evidence: cold_update_all_and_play

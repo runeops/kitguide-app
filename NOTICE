@@ -1,0 +1,27 @@
+Kitguide (kitguide-app)
+Copyright 2026 runeops
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party software bundled with the Windows installer
+(details and source links: tools/firefox-runner/THIRD-PARTY.md)
+
+- Mozilla geckodriver 0.37.1, bundled unchanged, licensed under the Mozilla
+  Public License 2.0. Source and build instructions:
+  https://github.com/mozilla/geckodriver/tree/v0.37.1
+  License text: https://www.mozilla.org/MPL/2.0/
+  (The build downloads the release archive and checks its SHA-256 from
+  config/browser-runtime.json; geckodriver source is not part of this repository.)
+
+- websocket-client 1.9.2, licensed under the Apache License, Version 2.0.
+  Source and license: https://github.com/websocket-client/websocket-client
+
+Firefox, Microsoft Edge and Google Chrome are not redistributed.
+
+Rust crates under the Mozilla Public License 2.0 (file-level copyleft, used
+unmodified from crates.io, source available there): cssparser 0.37.0,
+cssparser-macros 0.7.1, dtoa-short 0.3.5, option-ext 0.2.0, selectors 0.38.0.
+No GPL, LGPL or AGPL dependency was found in the Rust dependency tree.
+
+Other dependencies (npm and Rust crates) are used under their own licenses, as
+recorded in tools/desktop/package-lock.json and tools/desktop/src-tauri/Cargo.lock.

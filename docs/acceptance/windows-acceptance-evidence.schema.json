@@ -1,0 +1,568 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://addonwell.invalid/schemas/windows-acceptance-evidence-1.json",
+  "title": "Kitguide Windows acceptance JSON evidence artifact",
+  "description": "Structure only. tools/windows_acceptance.py is authoritative and also binds each artifact to its receipt (run_id, recipient identity, the four derived app folders, environment findings, installation path, case subject, installation-relative folder_hashes names, the folders each transaction wrote, the shape of an update_all receipt, device and case-colliding names, and facts) and checks engine lines are JSON objects.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "run_id",
+        "kind",
+        "account_sha256",
+        "profile_path",
+        "home_path",
+        "local_data_path",
+        "roaming_data_path",
+        "roots",
+        "inherited_records",
+        "credentials",
+        "codex",
+        "absent_inventories"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "addonwell-windows-acceptance-evidence/1"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "const": "environment_scan"
+        },
+        "account_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "profile_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "home_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "local_data_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "roaming_data_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "roots": {
+          "type": "object",
+          "required": [
+            "app_local",
+            "app_roaming",
+            "local_addonwell",
+            "roaming_addonwell"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "app_local": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 520,
+              "pattern": "^[^\\u0000-\\u001f]+$"
+            },
+            "app_roaming": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 520,
+              "pattern": "^[^\\u0000-\\u001f]+$"
+            },
+            "local_addonwell": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 520,
+              "pattern": "^[^\\u0000-\\u001f]+$"
+            },
+            "roaming_addonwell": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 520,
+              "pattern": "^[^\\u0000-\\u001f]+$"
+            }
+          }
+        },
+        "inherited_records": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:env|path|file|reg|pkg):[^\\x00-\\x1f]{1,200}$"
+          }
+        },
+        "credentials": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:env|path|file|reg|pkg):[^\\x00-\\x1f]{1,200}$"
+          }
+        },
+        "codex": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:env|path|file|reg|pkg):[^\\x00-\\x1f]{1,200}$"
+          }
+        },
+        "absent_inventories": {
+          "type": "array",
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "get-package",
+              "winget"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "run_id",
+        "kind",
+        "exchanges"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "addonwell-windows-acceptance-evidence/1"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "const": "engine_exchange"
+        },
+        "exchanges": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "required": [
+              "requests",
+              "replies",
+              "exit"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "requests": {
+                "type": "array",
+                "maxItems": 4096,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1048576
+                },
+                "minItems": 1
+              },
+              "replies": {
+                "type": "array",
+                "maxItems": 4096,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1048576
+                }
+              },
+              "exit": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "run_id",
+        "kind",
+        "transaction_id",
+        "operation",
+        "installation_path",
+        "addon",
+        "expected_version",
+        "installed_version",
+        "receipt_id",
+        "outcome",
+        "completed_at",
+        "retained",
+        "folders",
+        "pending_updates",
+        "updated_addons"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "addonwell-windows-acceptance-evidence/1"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "const": "transaction_receipt"
+        },
+        "transaction_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "operation": {
+          "enum": [
+            "install",
+            "update",
+            "recover",
+            "update_all"
+          ]
+        },
+        "installation_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "addon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "expected_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "installed_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "receipt_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "outcome": {
+          "enum": [
+            "completed",
+            "failed"
+          ]
+        },
+        "completed_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "retained": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "folders": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001f/\\\\<>:\"|?*]+$"
+          }
+        },
+        "pending_updates": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "required": [
+              "addon",
+              "expected_version",
+              "installed_version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "addon": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001f]+$"
+              },
+              "expected_version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001f]+$"
+              },
+              "installed_version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^[^\\u0000-\\u001f]+$"
+              }
+            }
+          }
+        },
+        "updated_addons": {
+          "type": "array",
+          "maxItems": 256,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\u0000-\\u001f]+$"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "run_id",
+        "kind",
+        "transaction_id",
+        "addon",
+        "operation",
+        "subject",
+        "installation_path",
+        "before",
+        "after"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "addonwell-windows-acceptance-evidence/1"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "const": "folder_hashes"
+        },
+        "transaction_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "addon": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "operation": {
+          "enum": [
+            "install",
+            "update",
+            "recover",
+            "update_all"
+          ]
+        },
+        "subject": {
+          "enum": [
+            "installed_addon",
+            "protected_project",
+            "unknown_content",
+            "recovered_addon"
+          ]
+        },
+        "installation_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "before": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "after": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "run_id",
+        "kind",
+        "transaction_id",
+        "installation_path",
+        "battle_net_running_at_start",
+        "game_running_at_start",
+        "updates_completed_at",
+        "launches"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "addonwell-windows-acceptance-evidence/1"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "const": "launch_log"
+        },
+        "transaction_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "installation_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "battle_net_running_at_start": {
+          "type": "boolean"
+        },
+        "game_running_at_start": {
+          "type": "boolean"
+        },
+        "updates_completed_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+        },
+        "launches": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "run_id",
+        "kind",
+        "route",
+        "installation_path",
+        "helper_used",
+        "challenged",
+        "archive_sha256",
+        "imported"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "addonwell-windows-acceptance-evidence/1"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "const": "browser_download_receipt"
+        },
+        "route": {
+          "enum": [
+            "firefox",
+            "chrome",
+            "edge",
+            "manual"
+          ]
+        },
+        "installation_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "helper_used": {
+          "type": "boolean"
+        },
+        "challenged": {
+          "type": "boolean"
+        },
+        "archive_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "imported": {
+          "type": "boolean"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "schema",
+        "run_id",
+        "kind",
+        "route",
+        "challenged",
+        "observed_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "const": "addonwell-windows-acceptance-evidence/1"
+        },
+        "run_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$"
+        },
+        "kind": {
+          "const": "challenge_observation"
+        },
+        "route": {
+          "enum": [
+            "firefox",
+            "chrome",
+            "edge"
+          ]
+        },
+        "challenged": {
+          "const": true
+        },
+        "observed_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,716 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://addonwell.invalid/schemas/windows-acceptance-1.json",
+  "title": "Kitguide Windows recipient acceptance receipt",
+  "description": "Structure only. tools/windows_acceptance.py is authoritative and also enforces the pass facts, challenge rules, unique case IDs, evidence paths, typed evidence content and run binding, and the release-claim gate.",
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "required": [
+        "account_sha256",
+        "profile_path",
+        "home_path",
+        "local_data_path",
+        "roaming_data_path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "profile_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "home_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "local_data_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "roaming_data_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        }
+      }
+    },
+    "builder": {
+      "type": "object",
+      "required": [
+        "account_sha256",
+        "profile_path",
+        "home_path",
+        "local_data_path",
+        "roaming_data_path",
+        "game_installation_paths"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "profile_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "home_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "local_data_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "roaming_data_path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        },
+        "game_installation_paths": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 520,
+            "pattern": "^[^\\u0000-\\u001f]+$"
+          }
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "required": [
+        "id",
+        "tier",
+        "status",
+        "evidence",
+        "facts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "enum": [
+            "first_launch_empty",
+            "choose_installation",
+            "choose_addon",
+            "install",
+            "update",
+            "saved_notes_offline_review",
+            "protected_content_survives",
+            "unknown_content_survives",
+            "packaged_interruption_recovery",
+            "cold_update_all_and_play",
+            "browser_route_firefox",
+            "manual_no_helper_route",
+            "browser_route_chrome",
+            "browser_route_edge"
+          ]
+        },
+        "tier": {
+          "enum": [
+            "fixture",
+            "engine_test",
+            "native_ui",
+            "real_transaction",
+            "runtime"
+          ]
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "not_run",
+            "limited",
+            "blocked"
+          ]
+        },
+        "evidence": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/evidence"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "not": {
+                      "const": "environment_scan"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "facts": {
+          "type": "object"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "first_launch_empty"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "selections": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "bundled_addons": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "preselected_game": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "choose_installation"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "installation_selected": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "choose_addon"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "addon_selected": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "install"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "installed_version_matches": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "update"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "updated_version_matches": {
+                    "type": "boolean"
+                  },
+                  "previous_files_retained": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "saved_notes_offline_review"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "notes_saved_before_update": {
+                    "type": "boolean"
+                  },
+                  "offline": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "protected_content_survives"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "bytes_unchanged": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "unknown_content_survives"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "bytes_unchanged": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "packaged_interruption_recovery"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "interruption_reviewed": {
+                    "type": "boolean"
+                  },
+                  "files_and_ownership_reconciled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "cold_update_all_and_play"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "cold_start": {
+                    "type": "boolean"
+                  },
+                  "updates_completed_before_launch": {
+                    "type": "boolean"
+                  },
+                  "launched_once": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "browser_route_firefox"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "challenged": {
+                    "type": "boolean"
+                  },
+                  "release_downloaded": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "manual_no_helper_route"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "helper_used": {
+                    "type": "boolean"
+                  },
+                  "zip_imported": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "browser_route_chrome"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "challenged": {
+                    "type": "boolean"
+                  },
+                  "release_downloaded": {
+                    "type": "boolean"
+                  },
+                  "supported_route_observed": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "const": "browser_route_edge"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "facts": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "challenged": {
+                    "type": "boolean"
+                  },
+                  "release_downloaded": {
+                    "type": "boolean"
+                  },
+                  "supported_route_observed": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 1700,
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}(?:/[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}){0,15}$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "kind": {
+          "enum": [
+            "environment_scan",
+            "engine_exchange",
+            "transaction_receipt",
+            "folder_hashes",
+            "screen_capture",
+            "screen_recording",
+            "launch_log",
+            "browser_download_receipt",
+            "challenge_observation"
+          ]
+        }
+      }
+    }
+  },
+  "type": "object",
+  "required": [
+    "schema",
+    "provenance",
+    "run_id",
+    "recorded_at",
+    "installation_path",
+    "shared_game_install",
+    "build",
+    "builder",
+    "recipient",
+    "comparison",
+    "environment",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "addonwell-windows-acceptance/1"
+    },
+    "provenance": {
+      "enum": [
+        "recipient_run",
+        "fixture",
+        "harness_partial"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "recorded_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "installation_path": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 520,
+          "pattern": "^[^\\u0000-\\u001f]+$"
+        }
+      ]
+    },
+    "shared_game_install": {
+      "type": "boolean"
+    },
+    "build": {
+      "type": "object",
+      "required": [
+        "app_version",
+        "engine_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "app_version": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]{1,40})?$"
+        },
+        "engine_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "builder": {
+      "$ref": "#/$defs/builder"
+    },
+    "recipient": {
+      "$ref": "#/$defs/identity"
+    },
+    "comparison": {
+      "type": "object",
+      "required": [
+        "account_differs",
+        "path_differs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "account_differs": {
+          "type": "boolean"
+        },
+        "path_differs": {
+          "type": "boolean"
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": [
+        "inherited_records",
+        "credentials",
+        "codex",
+        "evidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "inherited_records": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:env|path|file|reg|pkg):[^\\x00-\\x1f]{1,200}$"
+          }
+        },
+        "credentials": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:env|path|file|reg|pkg):[^\\x00-\\x1f]{1,200}$"
+          }
+        },
+        "codex": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:env|path|file|reg|pkg):[^\\x00-\\x1f]{1,200}$"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/evidence"
+              },
+              {
+                "properties": {
+                  "kind": {
+                    "const": "environment_scan"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 14,
+      "maxItems": 14,
+      "items": {
+        "$ref": "#/$defs/case"
+      }
+    }
+  }
+}

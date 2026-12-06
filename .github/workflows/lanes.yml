@@ -1,0 +1,46 @@
+name: Lanes
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+permissions:
+  contents: read
+# A newer run for the same PR (a push, or a label change) cancels the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  lane-ownership:
+    name: lane-ownership
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The PR head, with full history so the merge base with the PR base is present.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The PR base, whose checker judges the PR (a PR cannot edit the checker that judges it).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check lane ownership
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+        run: |
+          if [ -f base/tools/ci/lane_check.py ]; then
+            checker=base/tools/ci/lane_check.py
+          else
+            echo "::notice::The base has no tools/ci/lane_check.py (bootstrap PR); running the head copy."
+            checker=tools/ci/lane_check.py
+          fi
+          python -I -B "$checker" --repo . --base "$BASE_SHA" --head "$HEAD_SHA" --head-ref "$HEAD_REF" --head-repo "$HEAD_REPO" --base-repo "$BASE_REPO" --event-path "$GITHUB_EVENT_PATH"

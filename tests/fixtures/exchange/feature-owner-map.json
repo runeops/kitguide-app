@@ -1,0 +1,49 @@
+{
+  "format": "feature-owner-map",
+  "schema_version": 1,
+  "generated_by": "addonwell",
+  "generated_at": "2026-11-23T15:00:00+00:00",
+  "plan_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "collection_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "features": [
+    {
+      "feature": "totem_bar",
+      "name": "Totem bar",
+      "scope": "Show the totem timers",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/forevertotems",
+        "name": "ForeverTotems",
+        "folders": ["ForeverTotems"],
+        "external": false
+      },
+      "supports": [],
+      "protected": true,
+      "hidden": false,
+      "origin": "manual"
+    },
+    {
+      "feature": "navigation",
+      "name": "Navigation",
+      "scope": "Choose the route",
+      "owner": {
+        "url": "https://github.com/example/route",
+        "name": "Route",
+        "folders": ["Route"],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "name": "Wayfarer",
+            "folders": ["Wayfarer"],
+            "external": true
+          },
+          "role": "Remember the local route notes"
+        }
+      ],
+      "protected": true,
+      "hidden": false,
+      "origin": "manual"
+    }
+  ]
+}

@@ -1,0 +1,1219 @@
+{
+  "source": "addons.md (audit and 2026-11-23 Addonwell cleanup, shaman and gap research). URLs match the newest addonwell-collection export where the addon is already installed.",
+  "protected_features": [
+    "chronicle"
+  ],
+  "protected_folders": [
+    "Wayfarer"
+  ],
+  "features": [
+    {
+      "feature": "interface",
+      "name": "Interface",
+      "scope": "Frames, action bars, raid frames, nameplates, bags, chat, minimap, and the one combat meter.",
+      "owner": {
+        "url": "https://github.com/EllesmereGaming/EllesmereUI",
+        "name": "EllesmereUI",
+        "folders": [
+          "EllesmereUI",
+          "EllesmereUIActionBars",
+          "EllesmereUIAuraBuffReminders",
+          "EllesmereUIBags",
+          "EllesmereUIChat",
+          "EllesmereUICooldownManager",
+          "EllesmereUIDamageMeters",
+          "EllesmereUIForeverEssentials",
+          "EllesmereUIMinimap",
+          "EllesmereUINameplates",
+          "EllesmereUIQuestTracker",
+          "EllesmereUIRaidFrames",
+          "EllesmereUIResourceBars",
+          "EllesmereUIUnitFrames"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "EllesmereUI is the core UI. Other addons only fill gaps it does not cover. Do not add a second bag UI, raid-frame addon, or meter.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/EllesmereGaming/EllesmereUI",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "quest_tracker",
+      "name": "Quest tracker",
+      "scope": "The on-screen quest objective tracker.",
+      "owner": {
+        "url": "https://github.com/EllesmereGaming/EllesmereUI",
+        "name": "EllesmereUI",
+        "folders": [
+          "EllesmereUI",
+          "EllesmereUIActionBars",
+          "EllesmereUIAuraBuffReminders",
+          "EllesmereUIBags",
+          "EllesmereUIChat",
+          "EllesmereUICooldownManager",
+          "EllesmereUIDamageMeters",
+          "EllesmereUIForeverEssentials",
+          "EllesmereUIMinimap",
+          "EllesmereUINameplates",
+          "EllesmereUIQuestTracker",
+          "EllesmereUIRaidFrames",
+          "EllesmereUIResourceBars",
+          "EllesmereUIUnitFrames"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "EllesmereUI owns the tracker. In Questie, turn off Enable Tracker so the two do not fight.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "buff_reminders",
+      "name": "Buff reminders",
+      "scope": "Self buffs, food, flask, and shaman weapon imbues and shields.",
+      "owner": {
+        "url": "https://github.com/EllesmereGaming/EllesmereUI",
+        "name": "EllesmereUI",
+        "folders": [
+          "EllesmereUI",
+          "EllesmereUIActionBars",
+          "EllesmereUIAuraBuffReminders",
+          "EllesmereUIBags",
+          "EllesmereUIChat",
+          "EllesmereUICooldownManager",
+          "EllesmereUIDamageMeters",
+          "EllesmereUIForeverEssentials",
+          "EllesmereUIMinimap",
+          "EllesmereUINameplates",
+          "EllesmereUIQuestTracker",
+          "EllesmereUIRaidFrames",
+          "EllesmereUIResourceBars",
+          "EllesmereUIUnitFrames"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "EllesmereUI AuraBuff Reminders already covers imbues, shields, food and flasks (code-verified in EllesmereUIAuraBuffReminders.lua). If Sonah Forever is added, turn off its Suggest buffs and pets and Buff reminder text.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        }
+      ],
+      "feeds_waypoint": []
+    },
+    {
+      "feature": "fishing",
+      "name": "Fishing helper",
+      "scope": "Fishing key, double-click cast, lure, and fishing sounds.",
+      "owner": {
+        "url": "https://github.com/EllesmereGaming/EllesmereUI",
+        "name": "EllesmereUI",
+        "folders": [
+          "EllesmereUI",
+          "EllesmereUIActionBars",
+          "EllesmereUIAuraBuffReminders",
+          "EllesmereUIBags",
+          "EllesmereUIChat",
+          "EllesmereUICooldownManager",
+          "EllesmereUIDamageMeters",
+          "EllesmereUIForeverEssentials",
+          "EllesmereUIMinimap",
+          "EllesmereUINameplates",
+          "EllesmereUIQuestTracker",
+          "EllesmereUIRaidFrames",
+          "EllesmereUIResourceBars",
+          "EllesmereUIUnitFrames"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "EllesmereUI Forever Essentials has a full fishing module. BetterFishing was cut because it duplicated this. Turn the EUI fishing options on if you use them; they default off.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "leveling_guides",
+      "name": "Leveling guides",
+      "scope": "Next-step leveling, profession, dungeon, writ, and Legacy guides.",
+      "owner": {
+        "url": "https://github.com/fitzforge/polestar",
+        "name": "Polestar Guides",
+        "folders": [
+          "Polestar"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://github.com/Questie/Questie",
+            "name": "Questie",
+            "folders": [
+              "Questie",
+              "QuestieDB"
+            ],
+            "external": false
+          },
+          "role": "Map and minimap quest and NPC icons only, not a second guide."
+        },
+        {
+          "addon": {
+            "url": "https://github.com/openmap-world/openmap",
+            "name": "OpenMap",
+            "folders": [
+              "OpenMap"
+            ],
+            "external": false
+          },
+          "role": "The world map the guide pins and trail sit on."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Polestar is the guide owner. Questie stays icons-only; OpenMap owns the map itself. Leave Polestar auto-accept off if you want Spoken and DialogueUI to play.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/fitzforge/polestar",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "arrow",
+      "name": "Navigation arrow",
+      "scope": "The one walking arrow and /way stand-in.",
+      "owner": {
+        "url": "https://github.com/fitzforge/polestar",
+        "name": "Polestar Guides",
+        "folders": [
+          "Polestar"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Polestar's Nav arrow replaces TomTom. After TomTom was cut, set Polestar nav.answerTomTom on so other addons' waypoints land on this arrow. Do not add a second navigator.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "rare_alerts",
+      "name": "Rare alerts",
+      "scope": "Nearby rare and treasure alerts, toasts, and optional map pins.",
+      "owner": {
+        "url": "https://github.com/fitzforge/polestar",
+        "name": "Polestar Guides",
+        "folders": [
+          "Polestar"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Polestar Rares (Detect, Toast, Pins) already does this job. RareScanner was cut as a duplicate.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "dungeon_entry_limit",
+      "name": "Dungeon entry limit",
+      "scope": "Track the 5 entries per dungeon per hour cap.",
+      "owner": {
+        "url": "https://github.com/fitzforge/polestar",
+        "name": "Polestar Guides",
+        "folders": [
+          "Polestar"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "likely",
+      "reason": "Polestar's instance tracker covers this. Its default still uses Classic's pooled 5/hour; the 20 Nov 2026 hotfix made it 5 per dungeon per hour. Check that cap setting in Polestar. No extra addon needed.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "quest_icons",
+      "name": "Quest and NPC icons",
+      "scope": "Available quests, objectives, and turn-ins on the map and minimap.",
+      "owner": {
+        "url": "https://github.com/Questie/Questie",
+        "name": "Questie",
+        "folders": [
+          "Questie",
+          "QuestieDB"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Questie is icons only. Turn off its tracker, auto-accept, auto-complete, nameplate objectives, waypoints, instant quest text, and coordinates so it does not fight EllesmereUI, Polestar, OpenMap, or DialogueUI.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/Questie/Questie",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "world_map",
+      "name": "World map",
+      "scope": "Seamless world map, fog of war, dungeon and raid entrances, boats, and flight paths.",
+      "owner": {
+        "url": "https://github.com/openmap-world/openmap",
+        "name": "OpenMap",
+        "folders": [
+          "OpenMap"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://github.com/Questie/Questie",
+            "name": "Questie",
+            "folders": [
+              "Questie",
+              "QuestieDB"
+            ],
+            "external": false
+          },
+          "role": "Quest and NPC icons on the map."
+        },
+        {
+          "addon": {
+            "url": "https://github.com/fitzforge/polestar",
+            "name": "Polestar Guides",
+            "folders": [
+              "Polestar"
+            ],
+            "external": false
+          },
+          "role": "Guide pins and trail dots, not a second map."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "OpenMap owns the map. Turn off EllesmereUI map reveal, fade-while-moving, and travel pins, and leave Polestar unexplored areas Hidden. Leave OpenMap vendor/rare pins off unless you want them; the author still flags that part for performance.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/openmap-world/openmap",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "narration",
+      "name": "Quest narration",
+      "scope": "Voice for quests, gossip, places, books, and bosses.",
+      "owner": {
+        "url": "https://github.com/rusty-key/spoken-wow",
+        "name": "Spoken",
+        "folders": [
+          "Spoken"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Spoken is the voice pack. Use DialogueUI as the display; do not also use Spoken's large standalone window.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/rusty-key/spoken-wow",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "dialogue_window",
+      "name": "Dialogue window",
+      "scope": "The quest and gossip panel, including Spoken's Listen button and word highlighting.",
+      "owner": {
+        "url": "https://github.com/Peterodox/YUI-Dialogue",
+        "name": "Dialogue UI",
+        "folders": [
+          "DialogueUI"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://github.com/rusty-key/spoken-wow",
+            "name": "Spoken",
+            "folders": [
+              "Spoken"
+            ],
+            "external": false
+          },
+          "role": "Voice, listen button, and word highlighting inside the panel."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "DialogueUI is the visual dialogue panel and officially works with Spoken. Polestar's accept and turn-in automation will skip this window if left on.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/Peterodox/YUI-Dialogue",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "dungeon_journal",
+      "name": "Dungeon journal",
+      "scope": "In-game dungeon journal: quests, loot, and maps. /dj",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/dungeonjournal",
+        "name": "DungeonJournal",
+        "folders": [
+          "ForeverDungeonJournal"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "ForeverDungeonJournal owns the journal. Turn Polestar's Dungeon Journal (dungeons.enabled) off. Keep Polestar's pick-up and hand-in dungeon quest steps; that is routing, not a journal.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/dungeonjournal",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "auction_house",
+      "name": "Auction house",
+      "scope": "Prices, scan, posting, and shopping lists.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/auctionator",
+        "name": "Auctionator",
+        "folders": [
+          "Auctionator"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://github.com/fitzforge/polestar",
+            "name": "Polestar Guides",
+            "folders": [
+              "Polestar"
+            ],
+            "external": false
+          },
+          "role": "Materials shopping list that feeds Auctionator, not a second auction house."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Auctionator is the auction house tool. EllesmereUI has no auction module. Polestar's /polestar ah list feeds it. Do not add TSM.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/auctionator",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "professions",
+      "name": "Professions",
+      "scope": "Profession guides 1-300, recipe book, cooldowns, and craft costs.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/mastercraft-forever",
+        "name": "Mastercraft",
+        "folders": [
+          "Mastercraft"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://www.curseforge.com/wow/addons/auctionator",
+            "name": "Auctionator",
+            "folders": [
+              "Auctionator"
+            ],
+            "external": false
+          },
+          "role": "Live auction prices Mastercraft uses when they are newer."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Mastercraft owns professions, recipes, and cooldowns (Salt Shaker, Mooncloth, transmutes). Do not add DataStore_Crafts or a separate cooldown tracker. Turn off its gathering-node maps (GatherLite owns those), fishing bar (EUI owns fishing), and loot-advisor overlays (Loot Triage). Its Supplies scan looks for Waylaid Supplies, not Forever's Waylaid Crate names, so crate planning needs a different addon once installed.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/mastercraft-forever",
+          "date": "2026-11-23"
+        }
+      ],
+      "feeds_waypoint": [
+        "sv:MastercraftDB.chars.professions",
+        "sv:MastercraftDB.recipes",
+        "sv:MastercraftDB.chars.cooldowns"
+      ]
+    },
+    {
+      "feature": "alt_inventory",
+      "name": "Alt inventory",
+      "scope": "What every alt is carrying, in tooltips and an /alts window (bags, bank, mail, auctions).",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/ellesmereui-bags-alts",
+        "name": "EllesmereUIBags_Alts",
+        "folders": [
+          "EllesmereUIBags_Alts"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Nathan chose EllesmereUI Bags: Alts and cut Syndicator. Leave Mastercraft's Alts page unopened; Bags: Alts owns the alt browser. Do not add Alts Forever.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/ellesmereui-bags-alts",
+          "date": "2026-11-23"
+        }
+      ],
+      "feeds_waypoint": [
+        "sv:EllesmereUIBags_Alts"
+      ]
+    },
+    {
+      "feature": "session_journal",
+      "name": "Session journal",
+      "scope": "Play sessions, runs, deaths, and Legacy completions once SavedVariables appear.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/wayscribe",
+        "name": "Wayscribe",
+        "folders": [
+          "Wayscribe"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Wayscribe is the automatic journal (/ws). It is now in the Addonwell collection. Waypoint will start reading it once its SavedVariables show up on the PC.",
+      "evidence": [
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/wayscribe",
+          "date": "2026-11-23"
+        }
+      ],
+      "feeds_waypoint": [
+        "sv:Wayscribe"
+      ]
+    },
+    {
+      "feature": "node_history",
+      "name": "Gathering node history",
+      "scope": "Historical herb and ore nodes on the world map and minimap.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/gatherlite",
+        "name": "GatherLite",
+        "folders": [
+          "GatherLite"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "GatherLite owns recorded node maps. Keep Mastercraft and NodeSight map icons off so only GatherLite paints history.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/gatherlite",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "live_nodes",
+      "name": "Live node sparkles",
+      "scope": "Sparkles on nearby herbs, ore, chests, and optionally skinnable corpses.",
+      "owner": {
+        "url": "https://github.com/Krelock/NodeSight",
+        "name": "Node Sight",
+        "folders": [
+          "NodeSight"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "NodeSight owns live sparkles. Leave its Collecting map icons off so it does not also paint node maps. A 4.0.3.4 update is out; the installed collection still shows 3.2.1.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/Krelock/NodeSight",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "gear_upgrades",
+      "name": "Gear upgrades",
+      "scope": "Forever-specific upgrade scores and best-in-slot advice while leveling.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/forever-leveling-bis",
+        "name": "ForeverLevelingBiS",
+        "folders": [
+          "ForeverLevelingBiS"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://github.com/fitzforge/polestar",
+            "name": "Polestar Guides",
+            "folders": [
+              "Polestar"
+            ],
+            "external": false
+          },
+          "role": "Shows FLB's score on tooltips and bag arrows when Automatic weights are on."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "ForeverLevelingBiS is the Forever-specific gear source. Polestar should use it (gear.useFlbis) instead of its own Season of Discovery blend. GearQuestForever was cut.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/forever-leveling-bis",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "equipment_sets",
+      "name": "Equipment sets",
+      "scope": "Saved gear sets, including a fire-resistance set for the December 9 raids.",
+      "owner": {
+        "url": "https://github.com/Bl4ut0/ItemRack-Universal",
+        "name": "ItemRack Universal",
+        "folders": [
+          "ItemRack",
+          "ItemRackOptions"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "ItemRack Universal owns gear sets. No other installed addon does this job.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/Bl4ut0/ItemRack-Universal",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "loot_triage",
+      "name": "Loot triage",
+      "scope": "Vendor, disenchant, or auction advice on loot.",
+      "owner": {
+        "url": "https://github.com/Krelock/LootTriage",
+        "name": "Loot Triage",
+        "folders": [
+          "LootTriage"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Loot Triage is not an auction house and does not replace Auctionator. Keep Mastercraft loot-advisor overlays off.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://github.com/Krelock/LootTriage",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "mail",
+      "name": "Mail",
+      "scope": "Mail sending and receiving helpers.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/posty-forever",
+        "name": "Posty Forever",
+        "folders": [
+          "Posty_Forever"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Posty Forever owns mail. Keep Mastercraft mail and bank auto-actions off.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/posty-forever",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "trainer",
+      "name": "Class trainer planning",
+      "scope": "Which class spells to train, costs, and old-rank upgrades.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/whats-training",
+        "name": "What's Training? (Fusionpit)",
+        "folders": [
+          "WhatsTraining"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://github.com/fitzforge/polestar",
+            "name": "Polestar Guides",
+            "folders": [
+              "Polestar"
+            ],
+            "external": false
+          },
+          "role": "Level-up spell cards and old-rank detection on the bars, not a second trainer window."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "What's Training owns the trainer plan. Polestar's spell cards complement it at level-up and do not replace it.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/whats-training",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "camp_buffs",
+      "name": "Camp buffs",
+      "scope": "Forever camp objects and camp-buff timers.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/camping-kit",
+        "name": "Camping Kit",
+        "folders": [
+          "CampingKit"
+        ],
+        "external": false
+      },
+      "supports": [],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "Camping Kit owns camp objects and timers. Polestar only tracks Boosted Rest and the sleeping-bag cooldown.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/camping-kit",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "error_capture",
+      "name": "Error capture",
+      "scope": "Capture Lua errors and show them in a readable window.",
+      "owner": {
+        "url": "https://www.curseforge.com/wow/addons/bug-grabber",
+        "name": "BugGrabber",
+        "folders": [
+          "!BugGrabber"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://github.com/funkydude/BugSack",
+            "name": "BugSack",
+            "folders": [
+              "BugSack"
+            ],
+            "external": false
+          },
+          "role": "The error viewer window for bugs BugGrabber caught."
+        }
+      ],
+      "protected": false,
+      "confidence": "verified",
+      "reason": "BugGrabber catches errors; BugSack displays them. One pair, no second error addon.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/bug-grabber",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "legacy_guides",
+      "name": "Legacy guides",
+      "scope": "Legacy challenge routing in the guide, plus a log of completions.",
+      "owner": {
+        "url": "https://github.com/fitzforge/polestar",
+        "name": "Polestar Guides",
+        "folders": [
+          "Polestar"
+        ],
+        "external": false
+      },
+      "supports": [
+        {
+          "addon": {
+            "url": "https://www.curseforge.com/wow/addons/wayscribe",
+            "name": "Wayscribe",
+            "folders": [
+              "Wayscribe"
+            ],
+            "external": false
+          },
+          "role": "Logs Legacy completions; does not spend points or replace the guide."
+        }
+      ],
+      "protected": false,
+      "confidence": "likely",
+      "reason": "Polestar has Legacy guides; Wayscribe logs completions. Blizzard's own Legacy panel still does most of the browsing. Your Legacy was left optional and is not being added.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        },
+        {
+          "kind": "page",
+          "url": "https://www.curseforge.com/wow/addons/wayscribe",
+          "date": "2026-11-23"
+        }
+      ]
+    },
+    {
+      "feature": "chronicle",
+      "name": "Chronicle",
+      "scope": "Nathan's own character memories and companion (Emberkeep / Wayfarer).",
+      "owner": {
+        "name": "Wayfarer",
+        "folders": [
+          "Wayfarer"
+        ],
+        "external": true
+      },
+      "supports": [],
+      "protected": true,
+      "confidence": "verified",
+      "reason": "Wayfarer (Emberkeep) is Nathan's protected addon, installed outside Addonwell. Seed it as a protected feature so the plan records the owner. Never propose a later change, cut, or replacement.",
+      "evidence": [
+        {
+          "kind": "files",
+          "date": "2026-11-23"
+        }
+      ],
+      "feeds_waypoint": [
+        "sv:WayfarerDB"
+      ]
+    }
+  ],
+  "suggestions": [
+    {
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/deadly-boss-mods",
+        "name": "Deadly Boss Mods",
+        "folders": [
+          "DBM-Core",
+          "DBM-GUI",
+          "DBM-StatusBarTimers"
+        ],
+        "external": false
+      },
+      "version_seen": "12.1.25",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "gap_feature": "boss_timers",
+      "recommendation": "add",
+      "confidence": "likely",
+      "reason": "DBM is gone from the Addonwell collection, including Core. Nathan plans to add the Forever files plus the dungeon and raid packs before December 9. This is the core package; it does nothing without the dungeon and Vanilla/Forever raid modules. Do not also add BigWigs. After install, leave retail dungeon and raid modules disabled.",
+      "overlap": {
+        "rating": "none",
+        "with": [
+          {
+            "url": "https://github.com/EllesmereGaming/EllesmereUI",
+            "feature": "interface",
+            "detail": "EUI cooldown and damage meters are not boss mods."
+          },
+          {
+            "url": "https://www.curseforge.com/wow/addons/dungeonjournal",
+            "feature": "dungeon_journal",
+            "detail": "The journal is not timers."
+          }
+        ]
+      },
+      "settings_to_change": [
+        "After install, disable retail-only DBM modules (Midnight, War Within, and other non-Vanilla/Forever packs)."
+      ],
+      "sources": [
+        {
+          "url": "https://www.curseforge.com/wow/addons/deadly-boss-mods",
+          "date": "2026-11-23",
+          "quote": "Supporting Midnight, Forever, Mists of Pandaria, Wrath Titan, Burning Crusade, Vanilla."
+        }
+      ],
+      "expires": "2026-12-09"
+    },
+    {
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/deadly-boss-mods-dbm-dungeons",
+        "name": "DBM Dungeons",
+        "folders": [
+          "DBM-Party-Forever",
+          "DBM-Party-Vanilla"
+        ],
+        "external": false
+      },
+      "version_seen": "r273",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "gap_feature": "boss_timers",
+      "recommendation": "add",
+      "confidence": "likely",
+      "reason": "The DBM dungeon pack supplies Forever and Vanilla 5-player boss timers (DBM-Party-Forever and DBM-Party-Vanilla). It requires Deadly Boss Mods core and does nothing on its own. Install the Forever-tagged file. Leave later-expansion dungeon modules disabled.",
+      "overlap": {
+        "rating": "none",
+        "with": []
+      },
+      "settings_to_change": [
+        "Enable DBM-Party-Forever and DBM-Party-Vanilla; leave later-expansion dungeon modules off."
+      ],
+      "sources": [
+        {
+          "url": "https://www.curseforge.com/wow/addons/deadly-boss-mods-dbm-dungeons",
+          "date": "2026-11-23",
+          "quote": "Adds support to DBM for dungeons, delves, scenarios, and challenges for all game versions, including Forever."
+        }
+      ],
+      "expires": "2026-12-09"
+    },
+    {
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/dbm-vanilla",
+        "name": "DBM Forever and Vanilla",
+        "folders": [
+          "DBM-Raids-Vanilla"
+        ],
+        "external": false
+      },
+      "version_seen": "r837",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "gap_feature": "raid_timers",
+      "recommendation": "add",
+      "confidence": "likely",
+      "reason": "This is the Vanilla/Forever raid pack (DBM-Raids-Vanilla) for the December 9 raids: Barrow Deeps, Hyjal Summit, and Onyxia. It requires Deadly Boss Mods core. The current Forever-tagged file is DBM-Vanilla_SoD-r837 (uploaded 23 Nov 2026).",
+      "overlap": {
+        "rating": "none",
+        "with": []
+      },
+      "settings_to_change": [],
+      "sources": [
+        {
+          "url": "https://www.curseforge.com/wow/addons/dbm-vanilla",
+          "date": "2026-11-23",
+          "quote": "Forever, Season of Discovery, and Vanilla WoW raid mods for Deadly Boss Mods."
+        }
+      ],
+      "expires": "2026-12-09"
+    },
+    {
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/forevertotems",
+        "name": "ForeverTotems",
+        "folders": [
+          "ForeverTotems"
+        ],
+        "external": false
+      },
+      "version_seen": "1.5.0",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "gap_feature": "totem_bar",
+      "recommendation": "add",
+      "confidence": "verified",
+      "reason": "A clickable totem bar with element flyouts and saved sets, built for Forever only. It leaves Blizzard's TotemFrame alone, so it does not fight EllesmereUI. Keep EUI's Totem Bar module off for shaman (the default). In ForeverTotems, turn off weapon-enhancement expiry and shield-removal sounds and leave imbue and shield reminders to EUI AuraBuff Reminders.",
+      "overlap": {
+        "rating": "low",
+        "with": [
+          {
+            "url": "https://github.com/EllesmereGaming/EllesmereUI",
+            "feature": "buff_reminders",
+            "detail": "EUI already reminds about imbues and shields; turn those sounds off in ForeverTotems."
+          }
+        ]
+      },
+      "settings_to_change": [
+        "Keep EllesmereUI Totem Bar off for Shaman (the default).",
+        "In ForeverTotems, turn off weapon-enhancement expiry and shield-removal sounds."
+      ],
+      "sources": [
+        {
+          "url": "https://www.curseforge.com/wow/addons/forevertotems",
+          "date": "2026-11-23",
+          "quote": "Forever-only totem bar with flyouts and saved sets. TOC Interface 16001, verified in the 1.5.0 zip."
+        }
+      ]
+    },
+    {
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/sonah-forever",
+        "name": "Sonah Forever",
+        "folders": [
+          "Sonah"
+        ],
+        "external": false
+      },
+      "version_seen": "1.2.9",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "gap_feature": "spell_advisor",
+      "recommendation": "add",
+      "confidence": "verified",
+      "reason": "The only spell advisor whose code names EllesmereUI action bars. It already has Forever shaman changes (Lava Burst removed, Riptide, Call of Thunder) for Elemental and Resto, and it covers priest specs for Soulmender. Turn off Suggest buffs and pets and Buff reminder text, because EUI owns those. Optional: turn off Sonah Users sharing, and turn off Group Sync once DBM is back so interrupt alerts are not doubled.",
+      "overlap": {
+        "rating": "partial",
+        "with": [
+          {
+            "url": "https://github.com/EllesmereGaming/EllesmereUI",
+            "feature": "buff_reminders",
+            "detail": "Turn off Sonah showReminders and showBuffReminder."
+          }
+        ]
+      },
+      "settings_to_change": [
+        "Sonah: turn off Suggest buffs and pets (showReminders) and Buff reminder text (showBuffReminder).",
+        "Leave Blizzard Assisted Highlight off so EUI does not paint a second next-spell glow.",
+        "Once DBM is installed, turn off Sonah Group Sync if kick alerts feel doubled.",
+        "Optional privacy: Settings, Parsing, Sonah Users off."
+      ],
+      "sources": [
+        {
+          "url": "https://www.curseforge.com/wow/addons/sonah-forever",
+          "date": "2026-11-23",
+          "quote": "Named EUI bar support (EABButton) and current Forever shaman data in Classes/Shaman.lua. TOC Interface 16001."
+        }
+      ]
+    },
+    {
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/waylaid-auction-helper",
+        "name": "Waylaid Auction Helper",
+        "folders": [
+          "WaylaidHelper"
+        ],
+        "external": false
+      },
+      "version_seen": "v1.3.0-forever",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "gap_feature": "waylaid_crates",
+      "recommendation": "add",
+      "confidence": "verified",
+      "reason": "Plans which crates to fill and what Craftsman's Writs will cost. Every purchase still takes your click. Mastercraft's crate scan looks for Waylaid Supplies, not Forever's Waylaid Crate names, so it probably does not see your crates. Do not install it together with Waylaid Crate and Writs Helper; they use the same WaylaidHelper folder.",
+      "overlap": {
+        "rating": "low",
+        "with": [
+          {
+            "url": "https://www.curseforge.com/wow/addons/mastercraft-forever",
+            "feature": "professions",
+            "detail": "Mastercraft misses Forever crate item names; this addon plans crates and writ costs only."
+          },
+          {
+            "url": "https://github.com/fitzforge/polestar",
+            "feature": "leveling_guides",
+            "detail": "Polestar already guides the camp and each writ on foot; this addon adds a cost plan."
+          }
+        ]
+      },
+      "settings_to_change": [],
+      "sources": [
+        {
+          "url": "https://www.curseforge.com/wow/addons/waylaid-auction-helper",
+          "date": "2026-11-19",
+          "quote": "v1.3.0-forever, TOC Interface 16001. Plans crate fills and writ costs; does not buy or move items."
+        }
+      ]
+    },
+    {
+      "addon": {
+        "url": "https://www.curseforge.com/wow/addons/lfg-forever",
+        "name": "LFG Forever",
+        "folders": [
+          "LFGForever"
+        ],
+        "external": false
+      },
+      "version_seen": "2.5.0",
+      "forever_file_verified": true,
+      "interface": 16001,
+      "gap_feature": "group_finder",
+      "recommendation": "add",
+      "confidence": "verified",
+      "reason": "Filters Blizzard's Group Finder by role, class and level. EllesmereUI's own Group Finder module is switched off on Forever, so this fills a real gap. Its whisper tools only send when you use them.",
+      "overlap": {
+        "rating": "low",
+        "with": [
+          {
+            "url": "https://github.com/EllesmereGaming/EllesmereUI",
+            "feature": "interface",
+            "detail": "EUI Group Finder is in FOREVER_HIDDEN_ADDONS, so it is not active on this client."
+          }
+        ]
+      },
+      "settings_to_change": [],
+      "sources": [
+        {
+          "url": "https://www.curseforge.com/wow/addons/lfg-forever",
+          "date": "2026-11-22",
+          "quote": "2.5.0, TOC Interface 16001. Group Finder filters for the Forever client."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,361 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, ChildStdin, ChildStdout, Command, Stdio}, sync::{Mutex, atomic::{AtomicBool, Ordering}}};
+use tauri::{Emitter, Manager, State};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Action { BrowserPreference, Snapshot, StartJob, JobStatus, JobNotes, ChangeHistory, RetryUpdate, CancelUpdate, StorageSummary, RecoveryStatus, UndoHistory, UndoPreview, UndoApply, Check, Resolve, ReadChanges, Install, Apply, RemovePlan, Recover, Update, ExportCollection, PreviewCollection, PrepareCollection, ApplyCollection, DiscoverExisting, LinkExisting, AdoptionPlan, SwitchSource, FeatureSnapshot, FeatureSave, FeatureDraft, FeatureAccept, FeatureUndo, FeatureExport, FeatureImport, WaypointInbox, WaypointInboxDismiss, WaypointInboxReview, WaypointInboxCreate }
+impl Action {
+    fn name(&self) -> &'static str {
+        match self { Self::BrowserPreference => "browser_preference", Self::Snapshot => "snapshot", Self::StartJob => "start_job", Self::JobStatus => "job_status", Self::JobNotes => "job_notes", Self::ChangeHistory => "change_history", Self::RetryUpdate => "retry_update", Self::CancelUpdate => "cancel_update", Self::StorageSummary => "storage_summary", Self::RecoveryStatus => "recovery_status", Self::UndoHistory => "undo_history", Self::UndoPreview => "undo_preview", Self::UndoApply => "undo_apply", Self::Check => "check", Self::Resolve => "resolve", Self::ReadChanges => "read_changes", Self::Install => "install", Self::Apply => "apply", Self::RemovePlan => "remove_plan", Self::Recover => "recover", Self::Update => "update", Self::ExportCollection => "export_collection", Self::PreviewCollection => "preview_collection", Self::PrepareCollection => "prepare_collection", Self::ApplyCollection => "apply_collection", Self::DiscoverExisting => "discover_existing", Self::LinkExisting => "link_existing", Self::AdoptionPlan => "adoption_plan", Self::SwitchSource => "switch_source", Self::FeatureSnapshot => "feature_snapshot", Self::FeatureSave => "feature_save", Self::FeatureDraft => "feature_draft", Self::FeatureAccept => "feature_accept", Self::FeatureUndo => "feature_undo", Self::FeatureExport => "feature_export", Self::FeatureImport => "feature_import", Self::WaypointInbox => "waypoint_inbox", Self::WaypointInboxDismiss => "waypoint_inbox_dismiss", Self::WaypointInboxReview => "waypoint_inbox_review", Self::WaypointInboxCreate => "waypoint_inbox_create" }
+    }
+}
+
+struct Bridge {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    sequence: u64,
+    update_active: bool,
+}
+struct Engine { bridge: Mutex<Option<Bridge>>, closing: AtomicBool }
+impl Engine { fn new() -> Self { Self { bridge: Mutex::new(None), closing: AtomicBool::new(false) } } }
+
+fn start(app: &tauri::AppHandle) -> Result<Bridge, String> {
+    let home = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let beside = executable.parent().ok_or("Missing executable folder")?.join("addonwell-engine.exe");
+    // Development uses the same frozen engine; release never discovers Python or another executable on PATH.
+    let bundled = if beside.is_file() { beside } else if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/addonwell-engine-x86_64-pc-windows-msvc.exe")
+    } else { return Err("Kitguide's bundled engine is missing. Reinstall Kitguide.".into()); };
+    let mut command = Command::new(bundled);
+    command.arg("--home").arg(home).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
+    let mut child = command.spawn().map_err(|e| format!("Could not start the bundled engine: {e}"))?;
+    let input = child.stdin.take().ok_or("Missing engine input")?;
+    let output = BufReader::new(child.stdout.take().ok_or("Missing engine output")?);
+    Ok(Bridge { child, input, output, sequence: 0, update_active: false })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EngineErrorCode { EngineStopped }
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum ExchangeError {
+    Message(String),
+    Coded { code: EngineErrorCode, message: &'static str },
+}
+
+impl ExchangeError {
+    fn engine_stopped(message: &'static str) -> Self {
+        Self::Coded { code: EngineErrorCode::EngineStopped, message }
+    }
+
+    fn into_message(self) -> String {
+        match self {
+            Self::Message(message) => message,
+            Self::Coded { message, .. } => message.to_owned(),
+        }
+    }
+}
+
+impl From<String> for ExchangeError {
+    fn from(message: String) -> Self { Self::Message(message) }
+}
+
+impl From<&str> for ExchangeError {
+    fn from(message: &str) -> Self { message.to_owned().into() }
+}
+
+fn exchange(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Value, String> {
+    exchange_with_code(app, action, payload).map_err(ExchangeError::into_message)
+}
+
+fn exchange_with_code(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Value, ExchangeError> {
+    let state = app.state::<Engine>();
+    // Serialize each request and its entire reply, including legacy progress events.
+    // Background jobs release this lock as soon as the engine acknowledges the request.
+    let mut slot = state.bridge.lock().map_err(|_| "Restart Kitguide to reconnect to its engine.")?;
+    if state.closing.load(Ordering::SeqCst) { return Err("Kitguide is closing.".into()); }
+    if slot.is_none() { *slot = Some(start(app)?); }
+    let bridge = slot.as_mut().ok_or("Engine unavailable")?;
+    if bridge.child.try_wait().map_err(|e| e.to_string())?.is_some() {
+        bridge.update_active = false;
+        return Err(ExchangeError::engine_stopped("The engine stopped. Restart Kitguide; interrupted changes remain recoverable."));
+    }
+    bridge.sequence += 1;
+    let id = bridge.sequence;
+    let starts_update = matches!(action, "retry_update" | "resume_update")
+        || (action == "start_job" && payload["action"] == "update");
+    let text = serde_json::to_string(&json!({"id": id, "action": action, "payload": payload})).map_err(|e| e.to_string())?;
+    if text.len() > 390_000 { return Err("This request is too large.".into()); }
+    let previous_update = bridge.update_active;
+    bridge.update_active |= starts_update;
+    writeln!(bridge.input, "{text}").and_then(|_| bridge.input.flush()).map_err(|e| e.to_string())?;
+    loop {
+        let mut line = String::new();
+        let n = bridge.output.read_line(&mut line).map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err(ExchangeError::engine_stopped("The engine stopped unexpectedly. Reopen Kitguide to inspect recovery."));
+        }
+        if n > 8 * 1024 * 1024 { return Err("The engine response exceeded its size limit.".into()); }
+        let response: Value = serde_json::from_str(&line).map_err(|_| "The engine returned an unreadable response.")?;
+        let progress = response["event"] == "progress";
+        let legacy_progress = progress && response.get("id").is_none();
+        if !legacy_progress && response["id"].as_u64() != Some(id) {
+            return Err("The engine response did not match this action.".into());
+        }
+        if progress {
+            let _ = app.emit("operation-progress", &response["data"]);
+            continue;
+        }
+        if response["ok"] == true {
+            let data = response["data"].clone();
+            if matches!(action, "start_job" | "job_status" | "retry_update" | "resume_update" | "cancel_update") {
+                bridge.update_active = data["action"] == "update" && data["state"] == "running";
+            }
+            return Ok(data);
+        }
+        bridge.update_active = previous_update;
+        return Err(response["error"].as_str().unwrap_or("Action failed").into());
+    }
+}
+
+#[tauri::command]
+async fn request(app: tauri::AppHandle, action: Action, payload: Value) -> Result<Value, ExchangeError> {
+    tauri::async_runtime::spawn_blocking(move || exchange_with_code(&app, action.name(), payload))
+        .await.map_err(|e| ExchangeError::from(e.to_string()))?
+}
+
+#[tauri::command]
+async fn choose_game(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = app.dialog().file().set_title("Choose World of Warcraft or _forever_").blocking_pick_folder();
+        match folder { Some(path) => exchange(&app, "choose_game", json!({"path": path.to_string()})), None => Ok(Value::Null) }
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn import_zip(app: tauri::AppHandle, source: String, package_id: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = app.dialog().file().add_filter("Addon ZIP", &["zip"]).set_title("Choose the publisher's downloaded ZIP").blocking_pick_file();
+        match file { Some(path) => exchange(&app, "import_zip", json!({"path": path.to_string(), "url": source, "package_id": package_id})), None => Ok(Value::Null) }
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn resume_update(app: tauri::AppHandle, job_id: String, package_id: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = app.dialog().file().add_filter("Addon ZIP", &["zip"])
+            .set_title("Choose the ZIP for this update").blocking_pick_file();
+        match file {
+            Some(path) => exchange(&app, "resume_update", json!({
+                "job_id": job_id, "package_id": package_id, "path": path.to_string()
+            })),
+            None => Ok(Value::Null),
+        }
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn public_link(value: &str) -> bool {
+    url::Url::parse(value).map(|url| {
+        let secure = url.scheme() == "https" && url.username().is_empty()
+            && url.password().is_none() && url.port().is_none();
+        let publisher = matches!(url.host_str(), Some("github.com" | "curseforge.com" | "www.curseforge.com" | "developers.openai.com"));
+        let notes = url.host_str() == Some("ellesmereui.com") && url.path() == "/patch-notes" && url.query().is_none();
+        secure && (publisher || notes)
+    }).unwrap_or(false)
+}
+
+#[tauri::command]
+fn open_publisher(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    if !public_link(&url) { return Err("Only public publisher and Codex help pages can be opened.".into()); }
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_collection(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let value = exchange(&app, "export_collection", json!({}))?;
+        let file = app.dialog().file().set_file_name("My-addons.addonwell.json").add_filter("Collection", &["json"]).blocking_save_file();
+        if let Some(file) = file {
+            let path = file.into_path().map_err(|e| e.to_string())?;
+            // Write the engine's exact text, so collection_digest in a plan export is the sha256 of these bytes.
+            let text = value["text"].as_str().ok_or("The collection export was incomplete. Nothing was saved.")?;
+            std::fs::write(path, text.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        Ok(value)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn read_collection(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = app.dialog().file().add_filter("Collection or link list", &["json", "txt"]).blocking_pick_file();
+        match file { Some(file) => {
+            let path = file.into_path().map_err(|e| e.to_string())?;
+            if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 262144 { return Err("Choose a collection smaller than 256 KB.".into()); }
+            Ok(Value::String(std::fs::read_to_string(path).map_err(|e| e.to_string())?))
+        }, None => Ok(Value::Null) }
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// True when the path is inside a folder named Waypoint directly under a folder named Downloads.
+fn in_waypoint_inbox(path: &std::path::Path) -> bool {
+    path.ancestors().any(|dir| {
+        dir.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("waypoint"))
+            && dir.parent().and_then(|parent| parent.file_name()).is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("downloads"))
+    })
+}
+
+/// The chosen file, then name-2.json, name-3.json, ... beside it.
+fn export_targets(path: &std::path::Path, count: usize) -> Vec<PathBuf> {
+    let stem = path.file_stem().and_then(|item| item.to_str()).unwrap_or("feature-owner-map").to_string();
+    (0..count).map(|index| if index == 0 { path.to_path_buf() } else { path.with_file_name(format!("{stem}-{}.json", index + 1)) }).collect()
+}
+
+/// Numbered files that already exist. The chosen file itself was confirmed in the save dialog.
+fn existing_siblings(targets: &[PathBuf]) -> Vec<PathBuf> {
+    targets.iter().skip(1).filter(|target| target.exists()).cloned().collect()
+}
+
+#[tauri::command]
+async fn save_feature_plan(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let value = exchange(&app, "feature_export", json!({}))?;
+        let document = value.get("document").cloned().filter(|item| item.is_object())
+            .ok_or("The feature plan could not be exported.")?;
+        let file = app.dialog().file().set_title("Save the feature plan")
+            .set_file_name("feature-owner-map.json").add_filter("Feature plan", &["json"]).blocking_save_file();
+        let Some(file) = file else { return Ok(json!({"saved": false, "files": 0})); };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        // Downloads\Waypoint is Waypoint's inbox for files coming to Kitguide. Never write there.
+        let real_parent = path.parent().and_then(|parent| std::fs::canonicalize(parent).ok());
+        if in_waypoint_inbox(&path) || real_parent.is_some_and(|parent| in_waypoint_inbox(&parent)) {
+            return Err("Save the feature plan outside Downloads\\Waypoint. That folder is the inbox for Waypoint files.".into());
+        }
+        let documents = value.get("documents").and_then(|item| item.as_array()).cloned().unwrap_or_else(|| vec![document]);
+        if documents.is_empty() { return Err("The feature plan could not be exported.".into()); }
+        let targets = export_targets(&path, documents.len());
+        let existing = existing_siblings(&targets);
+        if !existing.is_empty() {
+            let names = existing.iter().filter_map(|item| item.file_name().and_then(|name| name.to_str())).collect::<Vec<_>>().join(", ");
+            let replace = app.dialog()
+                .message(format!("This export has {} files. These files already exist beside the one you chose and would be replaced: {names}", targets.len()))
+                .title("Replace existing export files?").kind(MessageDialogKind::Warning).buttons(MessageDialogButtons::OkCancel).blocking_show();
+            if !replace { return Ok(json!({"saved": false, "files": 0})); }
+        }
+        let write_one = |target: &std::path::Path, body: &Value| {
+            let mut bytes = serde_json::to_vec_pretty(body).map_err(|e| e.to_string())?;
+            bytes.push(b'\n');
+            std::fs::write(target, bytes).map_err(|e| e.to_string())
+        };
+        for (target, body) in targets.iter().zip(documents.iter()) { write_one(target, body)?; }
+        Ok(json!({"saved": true, "files": documents.len()}))
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn read_waypoint_file(app: tauri::AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let file = app.dialog().file().set_title("Choose a Waypoint proposals file").add_filter("Waypoint file", &["json"]).blocking_pick_file();
+        match file { Some(file) => {
+            let path = file.into_path().map_err(|e| e.to_string())?;
+            if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 262144 {
+                return Err("Choose a Waypoint file smaller than 256 KB.".into());
+            }
+            let text = std::fs::read_to_string(&path).map_err(|_| "This file could not be read as text.".to_string())?;
+            Ok(Value::String(text))
+        }, None => Ok(Value::Null) }
+    }).await.map_err(|e| e.to_string())?
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| { if let Some(window) = app.get_webview_window("main") { let _ = window.unminimize(); let _ = window.set_focus(); } }))
+        .plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init())
+        .manage(Engine::new())
+        .invoke_handler(tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<Engine>();
+                if let Ok(slot) = state.bridge.try_lock() {
+                    if !slot.as_ref().is_some_and(|bridge| bridge.update_active) {
+                        // Reject any queued exchange before it can send a new request.
+                        state.closing.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    let app = window.app_handle().clone();
+                    // Refresh the guard even when the page is reloading or polling stopped.
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let _ = exchange(&app, "job_status", json!({}));
+                    });
+                }
+                api.prevent_close();
+                let _ = window.emit("close-deferred", "An action is still running. Wait for its result before closing Kitguide.");
+            }
+        })
+        .run(tauri::generate_context!()).expect("Could not start Kitguide");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn parts(items: &[&str]) -> PathBuf { items.iter().collect() }
+    #[test] fn engine_exit_errors_have_a_stable_code_and_keep_their_messages() {
+        for message in [
+            "The engine stopped. Restart Kitguide; interrupted changes remain recoverable.",
+            "The engine stopped unexpectedly. Reopen Kitguide to inspect recovery.",
+        ] {
+            let error = ExchangeError::engine_stopped(message);
+            assert_eq!(serde_json::to_value(error).unwrap(), json!({"code": "engine_stopped", "message": message}));
+        }
+        assert_eq!(serde_json::to_value(ExchangeError::Message("Temporary error".into())).unwrap(), json!("Temporary error"));
+    }
+    #[test] fn feature_plan_exports_never_go_into_the_waypoint_inbox() {
+        assert!(in_waypoint_inbox(&parts(&["Users", "x", "Downloads", "Waypoint", "feature-owner-map.json"])));
+        assert!(in_waypoint_inbox(&parts(&["Users", "x", "downloads", "WAYPOINT", "sub", "feature-owner-map.json"])));
+        assert!(!in_waypoint_inbox(&parts(&["Users", "x", "Downloads", "feature-owner-map.json"])));
+        assert!(!in_waypoint_inbox(&parts(&["Users", "x", "Waypoint", "feature-owner-map.json"])));
+        assert!(!in_waypoint_inbox(&parts(&["Users", "x", "Downloads", "Waypoint-old", "feature-owner-map.json"])));
+    }
+    #[test] fn numbered_export_files_and_the_ones_that_would_be_replaced() {
+        let dir = std::env::temp_dir().join(format!("kitguide-export-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chosen = dir.join("plan.json");
+        let targets = export_targets(&chosen, 3);
+        assert_eq!(targets, vec![chosen.clone(), dir.join("plan-2.json"), dir.join("plan-3.json")]);
+        assert_eq!(export_targets(&chosen, 1), vec![chosen.clone()]);
+        assert!(existing_siblings(&targets).is_empty());
+        std::fs::write(&chosen, b"{}").unwrap();
+        std::fs::write(dir.join("plan-3.json"), b"{}").unwrap();
+        // The chosen file was already confirmed by the save dialog. Only its numbered siblings need asking.
+        assert_eq!(existing_siblings(&targets), vec![dir.join("plan-3.json")]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    #[test] fn only_supported_public_links() {
+        assert!(public_link("https://github.com/owner/addon/releases"));
+        assert!(public_link("https://www.curseforge.com/wow/addons/example"));
+        assert!(public_link("https://ellesmereui.com/patch-notes"));
+        assert!(!public_link("https://ellesmereui.com/patch-notes?private=data"));
+        assert!(!public_link("https://ellesmereui.com/other"));
+        for url in ["file:///C:/Windows", "https://github.com.evil.invalid/", "https://user:secret@github.com", "http://github.com", "https://127.0.0.1"] { assert!(!public_link(url)); }
+    }
+    #[test] fn commands_cannot_invoke_arbitrary_files_or_processes() {
+        for action in ["update", "start_job", "job_status", "job_notes", "change_history", "retry_update", "cancel_update", "feature_export", "feature_import", "waypoint_inbox", "waypoint_inbox_review"] {
+            assert_eq!(serde_json::from_value::<Action>(json!(action)).unwrap().name(), action);
+        }
+        for action in ["execute", "delete_file", "choose_game", "import_zip", "resume_update", "shell"] {
+            assert!(serde_json::from_value::<Action>(json!(action)).is_err());
+        }
+    }
+}

@@ -1,0 +1,141 @@
+name: Windows preview
+on:
+  workflow_dispatch:
+  push:
+    branches: ["build/windows-first"]
+  pull_request:
+permissions:
+  contents: read
+# A newer run for the same event and ref cancels the older one. Push, PR and manual runs stay
+# in separate groups so a PR or a manual run never cancels a push build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tools/desktop/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare build environment
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force staging/windows-build,dist | Out-Null
+          python -m venv staging/windows-build/python
+          & staging/windows-build/python/Scripts/python.exe -m pip install -r config/windows-build-requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Python build environment failed' }
+          $env:CARGO_HOME = Join-Path $pwd 'staging/windows-build/cargo'
+          $env:RUSTUP_HOME = Join-Path $pwd 'staging/windows-build/rustup'
+          Invoke-WebRequest https://win.rustup.rs/x86_64 -OutFile staging/windows-build/rustup-init.exe
+          & staging/windows-build/rustup-init.exe -y --profile minimal --no-modify-path --default-toolchain stable-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust setup failed' }
+          npm.cmd ci --prefix tools/desktop --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend setup failed' }
+      - name: Workflow and interface tests
+        shell: pwsh
+        run: |
+          # Every tests/test_*.py via discovery (as the PC gate runs it); fails if any file did not load.
+          python -B tools/ci/run_python_tests.py
+          if ($LASTEXITCODE -ne 0) { throw 'Python tests failed' }
+          $nodeSuites = @(Get-ChildItem -Path tests/*.cjs -File | Sort-Object Name)
+          if ($nodeSuites.Count -eq 0) { throw 'No tests/*.cjs found' }
+          foreach ($suite in $nodeSuites) {
+            node $suite.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Failed $($suite.Name)" }
+          }
+          npm.cmd test --prefix tools/desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed' }
+      - name: Build Windows installer
+        shell: pwsh
+        run: tools/build_windows.ps1
+      - name: Native command tests
+        shell: pwsh
+        run: |
+          $env:CARGO_HOME = Join-Path $pwd 'staging/windows-build/cargo'
+          $env:RUSTUP_HOME = Join-Path $pwd 'staging/windows-build/rustup'
+          $env:CARGO_TARGET_DIR = Join-Path $pwd 'staging/windows-build/target'
+          $env:PATH = "$env:CARGO_HOME/bin;$env:PATH"
+          cargo test --release --locked --manifest-path tools/desktop/src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Native tests failed' }
+      - name: Packaged engine without developer tools
+        shell: pwsh
+        run: |
+          python tests/desktop_packaged_acceptance.py
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged acceptance failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kitguide-Windows-preview
+          path: |
+            dist/Kitguide-*-Windows-Preview-setup.exe
+            dist/windows-acceptance.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # SPIKE (KG-01): does the Python suite also pass for a standard, non-admin Windows user?
+  # Runs only when started by hand (workflow_dispatch), so pushes and PRs spend no minutes on it,
+  # and continue-on-error keeps its result out of the workflow's pass/fail. Remove or promote it
+  # once the answer is known.
+  nonadmin-spike:
+    name: SPIKE - Python tests as a standard user (manual runs only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the Python suite as a throwaway standard user
+        shell: powershell
+        run: |
+          $user = 'kgspike'
+          $bytes = New-Object byte[] 24
+          [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+          $password = ConvertTo-SecureString ('Aa1!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
+          New-LocalUser -Name $user -Password $password -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          # Standard user: only ever in Users (S-1-5-32-545), never added to Administrators.
+          Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user -ErrorAction SilentlyContinue
+          $spikeHome = Join-Path $env:RUNNER_TEMP 'kgspike-home'
+          New-Item -ItemType Directory -Force "$spikeHome/Temp","$spikeHome/Local","$spikeHome/Roaming" | Out-Null
+          foreach ($dir in @($pwd.Path, $spikeHome)) {
+            icacls $dir /grant "${user}:(OI)(CI)M" /T /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Could not grant $user access to $dir" }
+          }
+          $start = New-Object Diagnostics.ProcessStartInfo
+          $start.FileName = (Get-Command python).Source
+          $start.Arguments = '-B tools/ci/run_python_tests.py'
+          $start.WorkingDirectory = $pwd.Path
+          $start.UserName = $user
+          $start.Domain = '.'
+          $start.Password = $password
+          $start.LoadUserProfile = $true
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          $start.EnvironmentVariables['USERPROFILE'] = $spikeHome
+          $start.EnvironmentVariables['TEMP'] = "$spikeHome\Temp"
+          $start.EnvironmentVariables['TMP'] = "$spikeHome\Temp"
+          $start.EnvironmentVariables['LOCALAPPDATA'] = "$spikeHome\Local"
+          $start.EnvironmentVariables['APPDATA'] = "$spikeHome\Roaming"
+          $process = [Diagnostics.Process]::Start($start)
+          $stdout = $process.StandardOutput.ReadToEndAsync()
+          $stderr = $process.StandardError.ReadToEndAsync()
+          $process.WaitForExit()
+          $stdout.Result
+          $stderr.Result
+          if ($process.ExitCode -ne 0) { throw "Python suite failed as a standard user (exit $($process.ExitCode))" }
+      - name: Remove the throwaway user
+        if: always()
+        shell: powershell
+        run: |
+          Get-CimInstance Win32_UserProfile | Where-Object LocalPath -like '*\kgspike*' | Remove-CimInstance -ErrorAction SilentlyContinue
+          Remove-LocalUser -Name kgspike -ErrorAction SilentlyContinue

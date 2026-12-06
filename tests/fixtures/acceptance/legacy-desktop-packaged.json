@@ -1,0 +1,19 @@
+{
+  "packaged_engine": "passed",
+  "empty_first_launch": true,
+  "python_node_codex_not_on_path": true,
+  "offline_history_on_empty_first_launch": true,
+  "managed_storage_summary": "passed",
+  "interrupted_journal_review_and_restore": "passed",
+  "completed_undo_update_and_removal": "passed",
+  "offline_local_zip_lifecycle": {
+    "install": "passed",
+    "update": "passed",
+    "remove": "passed",
+    "previous_files_retained": true,
+    "settings_preserved": true
+  },
+  "no_bundled_addons": true,
+  "different_windows_account": "not_run",
+  "real_publisher_and_game_acceptance": "pending"
+}

@@ -1,0 +1,9 @@
+staging/
+dist/
+**/node_modules/
+**/__pycache__/
+*.pyc
+tools/desktop/dist/
+tools/desktop/src-tauri/target/
+tools/desktop/src-tauri/binaries/
+tools/desktop/src-tauri/gen/
