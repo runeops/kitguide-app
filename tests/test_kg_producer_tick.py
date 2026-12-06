@@ -286,18 +286,27 @@ class ClockSetBack(Fixture):
         self.tick(hub)
         self.assertEqual(len(hub.calls), sent + 1)
 
-    def test_a_clock_set_back_an_hour_after_upload_throttled_sends_nothing_and_waits_15_minutes(self):
-        hub = FakeHub(refusal(429, "upload_throttled", {"Retry-After": "900"}), upload_ok())
-        self.assertEqual(self.tick(hub)["reason"], "upload_throttled")
-        self.assertEqual(self.state()["next_allowed_ms"], T0 + 900_000)
-        self.clock.value = T0 - HOUR
-        status = self.tick(hub)
-        self.assertEqual((status["state"], status["reason"]), ("waiting", "upload_throttled"))
-        self.assertEqual(len(hub.calls), 1)
-        self.assertEqual((self.state()["last_attempt_ms"], self.state()["next_allowed_ms"]),
-                         (T0 - HOUR, T0 - HOUR + SLOT))
-        self.assertNextSendAt(hub, T0 - HOUR)
-        self.assertEqual(self.state()["status"]["state"], "sharing")
+    def test_a_clock_set_back_an_hour_or_one_second_after_upload_throttled_sends_nothing_and_waits_15_minutes(self):
+        """Hard case 3 (fixup review 1): after a 429 with Retry-After 900, a setback of one hour or of one second
+        (inside the slot and inside the Retry-After) sends nothing at once, and the first send is 15 minutes after
+        the rebase, which on the real clock is never before the Retry-After has passed."""
+        for setback in (HOUR, 1_000):
+            with self.subTest(setback=setback):
+                self.setUp()  # a fresh home: the previous setback's accepted upload would make this a heartbeat
+                hub = FakeHub(refusal(429, "upload_throttled", {"Retry-After": "900"}), upload_ok())
+                self.assertEqual(self.tick(hub)["reason"], "upload_throttled")
+                self.assertEqual(self.state()["next_allowed_ms"], T0 + 900_000)
+                rebased = T0 - setback
+                self.clock.value = rebased
+                status = self.tick(hub)
+                self.assertEqual((status["state"], status["reason"]), ("waiting", "upload_throttled"))
+                self.assertEqual(len(hub.calls), 1)
+                self.assertEqual((self.state()["last_attempt_ms"], self.state()["next_allowed_ms"]),
+                                 (rebased, rebased + SLOT))
+                self.assertNextSendAt(hub, rebased)
+                self.assertEqual(hub.paths(), ["/v1/upload", "/v1/upload"])
+                self.assertGreaterEqual(self.clock.value + setback, T0 + 900_000)  # real time: Retry-After is over
+                self.assertEqual(self.state()["status"]["state"], "sharing")
 
     def test_a_retry_after_far_ahead_of_the_clock_is_rebased_down_to_15_minutes(self):
         """next_allowed_ms more than 15 minutes ahead (a clock set back from after the attempt) is not waited out."""
@@ -323,11 +332,14 @@ class ClockSetBack(Fixture):
                 self.assertEqual(self.state()["status"]["state"], "sharing")
 
     def test_a_rebase_that_cannot_be_written_is_state_unreadable_and_sends_nothing(self):
-        real_update = sharing_state.StateStore.update
-        for error in (sharing_state.StateUnreadable("state_unreadable"), ValueError("malformed")):
-            with self.subTest(error=type(error).__name__):
+        cases = [(first, error)
+                 for first in (lambda: upload_ok(), lambda: refusal(429, "upload_throttled", {"Retry-After": "900"}))
+                 for error in (sharing_state.StateUnreadable("state_unreadable"), ValueError("malformed"))]
+        for first, error in cases:
+            with self.subTest(first=first().status, error=type(error).__name__):
+                self.setUp()  # a fresh home for each case
                 self.clock.value = T0 + 10 * DAY
-                hub = FakeHub(upload_ok(), upload_ok())
+                hub = FakeHub(first(), upload_ok())
                 self.tick(hub)
                 self.clock.value = T0 + 10 * DAY - HOUR
 
