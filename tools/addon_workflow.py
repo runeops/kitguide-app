@@ -534,8 +534,11 @@ class Workflow:
     def load(self, plan_id):
         require(isinstance(plan_id, str) and re.fullmatch(r"[0-9a-f]{64}", plan_id), "Invalid action plan.")
         plan = read_json(safe_path(self.home / f"{plan_id}.json"))
-        require(plan.pop("id") == identity(plan) == plan_id and plan["game"] == str(self.library.game.root)
-                and plan["build"] == self.library.game.version, "This plan changed. Review the action again.")
+        # KG-01d: the plan's game is this installation in any spelling (8.3, case: Library.same_game, never
+        # through a link) and its build matches. identity(plan) still hashes the stored spelling, so a plan
+        # saved before Game.find returned the canonical root loads as it is, without being rewritten.
+        require(plan.pop("id") == identity(plan) == plan_id and self.library.recorded_target(plan),
+                "This plan changed. Review the action again.")
         return plan
 
     def apply(self, plan_id):

@@ -221,7 +221,8 @@ class ChangeHistory:
             receipt, fingerprint = verified
             key = entry["id"]
             before, after = receipt["packages_before"][key], receipt["packages_after"][key]
-            if (receipt["game"] != str(self.library.game.root) or before == after
+            # KG-01d: this installation's receipt in any spelling of its root, with its build (recorded_target).
+            if (not self.library.recorded_target(receipt) or before == after
                     or before["version"] != entry["from_version"] or after["version"] != entry["to_version"]):
                 return False
             row = {"id": key, "receipt": token, "receipt_sha256": fingerprint, "installed_at": datetime.now(timezone.utc).isoformat(),
