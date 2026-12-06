@@ -3,6 +3,7 @@
 Only the native library owns current collection/source/recovery state. Historical
 project receipts remain readable; generated views never write back to the library.
 """
+from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,32 +48,38 @@ def connect(root, home):
                 row["publisher_file_id"] = matches[0].get("file_id")
         require(len(records) == len(current["packages"]), "The two collections contain different packages. Reconcile them before connecting.")
         history = root / "reports/shared-store-migration"
-        if not (history / "before.json").exists():
-            write_json(history / "before.json", {"native": library.read(), "project": old})
-            if (root / "reports/update-watch.json").exists():
-                write_json(history / "publisher-before.json", read_json(root / "reports/update-watch.json"))
-        write_json(library.file, current)
+        # Everything connect writes is decided first; reads (and any refusal) come before the first write.
+        evidence = library.read() if not (history / "before.json").exists() else None
         # Feature plans use canonical addon IDs on both surfaces. Keep every
         # manual row, note and protection choice, and materialize the old base.
         from feature_preferences import store
         prior = store(root).snapshot() if not binding(root) else None
-        features = library.file.with_suffix(".features.json")
-        if prior:
-            previous = read_json(features) if features.exists() else {"schema_version": 2, "features": {}}
-            write_json(history / "features-before.json", previous)
-            aliases = {r["project_key"]: key for key, r in current["packages"].items()}
-            for row in prior["features"]:
-                item = deepcopy(row)
-                feature = item.pop("feature")
-                item["owner"] = aliases.get(item["owner"], item["owner"])
-                for support in item.get("supports", []):
-                    support["addon"] = aliases.get(support.get("addon"), support.get("addon"))
-                previous["features"].setdefault(feature, item)
-            previous.pop("draft", None)  # Old contexts cannot authorize new edits.
-            previous.pop("undo", None)
-            write_json(features, previous)
-        write_json(root / "reports/shared-store.json", {"schema": 1, "home": str(home), "game": str(library.game.root),
-                   "library": str(library.file), "connected_at": datetime.now(timezone.utc).isoformat()})
+        # KG-01f: the plan beside the collection is read and saved bound under the sibling lock. The lock is taken
+        # (busy or held refuses) before connect writes anything, so a refusal leaves the collection, its siblings,
+        # the migration evidence and the binding as they were. Lock order: writer.lock -> siblings.lock; no read()
+        # inside it.
+        with (library.sibling(".features.json") if prior else nullcontext()) as features:
+            if evidence is not None:
+                write_json(history / "before.json", {"native": evidence, "project": old})
+                if (root / "reports/update-watch.json").exists():
+                    write_json(history / "publisher-before.json", read_json(root / "reports/update-watch.json"))
+            write_json(library.file, current)
+            if prior:
+                previous = read_json(features) if features.exists() else {"schema_version": 2, "features": {}}
+                write_json(history / "features-before.json", previous)
+                aliases = {r["project_key"]: key for key, r in current["packages"].items()}
+                for row in prior["features"]:
+                    item = deepcopy(row)
+                    feature = item.pop("feature")
+                    item["owner"] = aliases.get(item["owner"], item["owner"])
+                    for support in item.get("supports", []):
+                        support["addon"] = aliases.get(support.get("addon"), support.get("addon"))
+                    previous["features"].setdefault(feature, item)
+                previous.pop("draft", None)  # Old contexts cannot authorize new edits.
+                previous.pop("undo", None)
+                write_json(features, previous)
+            write_json(root / "reports/shared-store.json", {"schema": 1, "home": str(home), "game": str(library.game.root),
+                       "library": str(library.file), "connected_at": datetime.now(timezone.utc).isoformat()})
     project(root)
     return {"packages": len(current["packages"]), "library": str(library.file), "game_files_changed": False}
 
@@ -174,7 +181,13 @@ class SharedProjectLibrary:
     def __init__(self, root):
         self.root = Path(root)
         self.native = native(root)
-        self.home, self.file, self.game = self.native.home, self.native.file, self.native.game
+        self.home, self.game = self.native.home, self.native.game
+
+    @property
+    def file(self):
+        """KG-01f: always the native library's current file (a read, a relocate or a bound save may rebind it),
+        never a copy taken at construction."""
+        return self.native.file
 
     def __getattr__(self, name):
         return getattr(self.native, name)

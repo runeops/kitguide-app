@@ -23,10 +23,10 @@ def link_existing(library, folder, url):
     row = next((row for row in inventory["rows"] if row["folder"] == folder), None)
     if row is None or row["status"] == "protected":
         raise StewardError("That folder is missing or protected. Refresh the list.")
-    path = safe_path(library.file.with_suffix(".sources.json"))
-    saved = read_json(path) if path.exists() else {}
-    saved[folder] = {"source": source, "chosen_by": "user", "name": row["name"]}
-    write_json(path, saved)
+    with library.sibling(".sources.json") as path:  # KG-01f: bound under the sibling lock, read and saved there.
+        saved = read_json(path) if path.exists() else {}
+        saved[folder] = {"source": source, "chosen_by": "user", "name": row["name"]}
+        write_json(path, saved)
     return inspect_existing(library)
 
 

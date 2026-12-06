@@ -51,8 +51,10 @@ def locked(path):
 
 
 class FeaturePlan:
-    def __init__(self, path, base=(), addons=()):
+    def __init__(self, path, base=(), addons=(), library=None):
         self.path = safe_path(path)
+        # KG-01f: the collection this plan sits beside (None for a dashboard's own plan). Every save binds through it.
+        self.library = library
         self.base = {row["feature"]: deepcopy(row) for row in base}
         # The adapter supplies only collection metadata, never settings or raw logs.
         self.addons = sorted((self.addon_record(row) for row in addons), key=lambda row: row["id"])
@@ -72,6 +74,21 @@ class FeaturePlan:
         if isinstance(url, str) and url.strip():
             record["url"] = url.strip()[:2048]
         return record
+
+    @contextmanager
+    def saving(self):
+        """Hold the plan's lock for one save. KG-01f: beside a collection, the path is first bound under the
+        collection's sibling lock (Library.sibling: re-located, rebound once if the collection moved, refused on a
+        hold or while busy), then re-checked under the plan's own lock (Library.require_bound)."""
+        if self.library is None:
+            with locked(self.path):
+                yield
+            return
+        with self.library.sibling(".features.json") as path:
+            self.path = path
+            with locked(path):
+                self.library.require_bound(path, ".features.json")
+                yield
 
     def load(self):
         value = read_json(self.path) if self.path.exists() else {"schema_version": 2, "features": {}}
@@ -148,7 +165,7 @@ class FeaturePlan:
         return fields
 
     def change(self, request):
-        with locked(self.path):
+        with self.saving():
             value = self.load()
             self.check_revision(value, request.get("revision"))
             action = request.get("action")
@@ -233,7 +250,7 @@ class FeaturePlan:
         draft = {"id": uuid4().hex, "based_on": self.revision(value), "context": digest(self.addons),
                  "created_at": datetime.now(timezone.utc).isoformat(), "suggestions": validated,
                  "skipped_protected": skipped}
-        with locked(self.path):
+        with self.saving():
             current = self.load()
             self.check_revision(current, draft["based_on"])
             current.update(schema_version=2, draft=draft)
@@ -241,7 +258,7 @@ class FeaturePlan:
         return self.snapshot()
 
     def accept(self, request):
-        with locked(self.path):
+        with self.saving():
             value = self.load()
             self.check_revision(value, request.get("revision"))
             draft = value.get("draft")
@@ -280,7 +297,7 @@ class FeaturePlan:
         return self.snapshot()
 
     def undo(self, request):
-        with locked(self.path):
+        with self.saving():
             value = self.load()
             self.check_revision(value, request.get("revision"))
             kept = 0

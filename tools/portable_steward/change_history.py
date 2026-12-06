@@ -162,7 +162,12 @@ def with_cached_notes(home, entry):
 class ChangeHistory:
     def __init__(self, library):
         self.library = library
-        self.path = library.file.with_suffix(".change-history.json")
+
+    @property
+    def path(self):
+        """KG-01f: the history beside the library's current file, never a path kept from construction. record()
+        binds it under the sibling lock (Library.sibling) before it saves."""
+        return self.library.file.with_suffix(".change-history.json")
 
     def intact(self, row):
         """A saved row stays reviewable while its verified receipt file is unchanged and still describes it.
@@ -227,7 +232,7 @@ class ChangeHistory:
             row = {"id": key, "receipt": token, "receipt_sha256": fingerprint, "installed_at": datetime.now(timezone.utc).isoformat(),
                    "name": str(entry["name"])[:160], "from_version": str(before["version"])[:200],
                    "to_version": str(after["version"])[:200], **note_coverage(with_cached_notes(self.library.home, entry))}
-            with exclusive(safe_path(self.path.with_suffix(".lock"))):
+            with self.library.sibling(".change-history.json"), exclusive(safe_path(self.path.with_suffix(".lock"))):
                 rows = self.entries()
                 if any(prior.get("receipt") == token for prior in rows):
                     return True

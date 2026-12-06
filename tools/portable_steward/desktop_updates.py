@@ -1041,8 +1041,9 @@ def _update(desktop, workflow, keys, fingerprint, play=False, brief=False, *, la
         checks[key] = {"state": "Current", "candidate": None, "installed": identity(row),
                        "reason": "Updated successfully."}
         try:
-            write_json(desktop.cache_file(), {**cache, "items": checks})
-        except OSError:
+            with desktop.library.sibling(".updates.json") as path:  # KG-01f: bound under the sibling lock.
+                write_json(path, {**cache, "items": checks})
+        except (OSError, StewardError):  # Refused (a hold, or another window saving): the cache is not written.
             pass
 
     if failures:

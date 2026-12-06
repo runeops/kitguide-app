@@ -176,6 +176,12 @@ class SiblingListTests(unittest.TestCase):
                           file.with_suffix(".features.json").with_suffix(".lock").name},
                          {file.with_suffix(suffix).name for suffix in EPHEMERAL_SIBLINGS})
 
+    def test_every_sibling_write_is_bound(self):
+        """KG-01f (S5): a write of any of these siblings outside Library.sibling() (or FeaturePlan.saving()) fails;
+        the scan and its own checks are in test_kg01f_sibling_lock."""
+        from test_kg01f_sibling_lock import sibling_write_violations
+        self.assertEqual(sibling_write_violations(), [])
+
 
 class StampTests(RekeyLayout, unittest.TestCase):
     def test_stamp_is_a_no_op_move_when_the_key_is_already_canonical(self):
