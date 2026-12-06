@@ -224,18 +224,26 @@ class UploadThenHeartbeat(Fixture):
         self.tick(hub)
         self.assertEqual(len(hub.calls), 2)
 
-    def test_a_clock_set_back_does_not_block_ticks_for_the_whole_skew(self):
-        """Review round 3: the slot is 15 minutes either way from the last attempt, so a clock set back one second
-        stays in the slot, while one set back an hour is a new slot (not an hour of blocked ticks)."""
-        hub = FakeHub(upload_ok(), upload_ok())
-        self.assertEqual(self.tick(hub)["state"], "sharing")
-        self.clock.value = T0 - 1_000
-        self.tick(hub)
-        self.assertEqual(len(hub.calls), 1)
-        self.clock.value = T0 - HOUR
-        self.tick(hub)
-        self.assertEqual(len(hub.calls), 2)
-        self.assertEqual(self.state()["last_attempt_ms"], T0 - HOUR)
+    def test_a_clock_set_back_after_an_accepted_upload_starts_a_new_15_minute_slot_without_sending(self):
+        """Review round 4: a clock set back (an hour, or one second inside the slot) sends nothing at once; the
+        slot is rebased to the clock as it is now, and the next attempt is 15 minutes after that rebase."""
+        for setback in (HOUR, 1_000):
+            with self.subTest(setback=setback):
+                self.clock.value = T0 + 10 * DAY
+                hub = FakeHub(upload_ok(), upload_ok())
+                self.assertEqual(self.tick(hub)["state"], "sharing")
+                self.clock.value = T0 + 10 * DAY - setback
+                self.assertEqual(self.tick(hub)["state"], "sharing")  # the current status, nothing sent
+                self.assertEqual(len(hub.calls), 1)
+                rebased = self.clock.value
+                self.assertEqual((self.state()["last_attempt_ms"], self.state()["next_allowed_ms"]), (rebased, 0))
+                for later in (1, MIN, SLOT - 1):
+                    self.clock.value = rebased + later
+                    self.tick(hub)
+                    self.assertEqual(len(hub.calls), 1)
+                self.clock.value = rebased + SLOT
+                self.tick(hub)
+                self.assertEqual(len(hub.calls), 2)
 
     def test_slot_taken_false_is_a_quiet_no_op_not_an_error(self):
         hub = FakeHub(upload_ok(received_at=T0 + 7), heartbeat_ok(False))
@@ -260,6 +268,77 @@ class UploadThenHeartbeat(Fixture):
         self.assertEqual(self.tick(hub)["state"], "sharing")
         self.assertEqual(hub.paths(), ["/v1/upload", "/v1/upload"])
         self.assertNotEqual(header(hub.calls[0], "Kitguide-Timestamp"), header(hub.calls[1], "Kitguide-Timestamp"))
+
+
+class ClockSetBack(Fixture):
+    """A5/A6 (review round 4): a clock set back behind the last attempt, or far before next_allowed_ms, neither
+    bypasses the slot and Retry-After nor blocks ticks for the whole skew. That tick sends nothing and rebases the
+    slot to the clock as it is now (next_allowed_ms no later than 15 minutes from then); the normal rule follows."""
+
+    def assertNextSendAt(self, hub, rebased):
+        sent = len(hub.calls)
+        for later in (0, 1, MIN, SLOT - 1):
+            self.clock.value = rebased + later
+            self.tick(hub)
+            self.assertEqual(len(hub.calls), sent, later)
+        self.clock.value = rebased + SLOT
+        self.tick(hub)
+        self.assertEqual(len(hub.calls), sent + 1)
+
+    def test_a_clock_set_back_an_hour_after_upload_throttled_sends_nothing_and_waits_15_minutes(self):
+        hub = FakeHub(refusal(429, "upload_throttled", {"Retry-After": "900"}), upload_ok())
+        self.assertEqual(self.tick(hub)["reason"], "upload_throttled")
+        self.assertEqual(self.state()["next_allowed_ms"], T0 + 900_000)
+        self.clock.value = T0 - HOUR
+        status = self.tick(hub)
+        self.assertEqual((status["state"], status["reason"]), ("waiting", "upload_throttled"))
+        self.assertEqual(len(hub.calls), 1)
+        self.assertEqual((self.state()["last_attempt_ms"], self.state()["next_allowed_ms"]),
+                         (T0 - HOUR, T0 - HOUR + SLOT))
+        self.assertNextSendAt(hub, T0 - HOUR)
+        self.assertEqual(self.state()["status"]["state"], "sharing")
+
+    def test_a_retry_after_far_ahead_of_the_clock_is_rebased_down_to_15_minutes(self):
+        """next_allowed_ms more than 15 minutes ahead (a clock set back from after the attempt) is not waited out."""
+        hub = FakeHub(refusal(429, "upload_throttled", {"Retry-After": "900"}), upload_ok(), upload_ok())
+        self.tick(hub)
+        self.clock.value = T0 + SLOT  # the slot is over: the normal rule would send here
+        sharing_state.StateStore(self.home).update(lambda s: s.update(next_allowed_ms=T0 + SLOT + 2 * HOUR))
+        self.tick(hub)
+        self.assertEqual(len(hub.calls), 1)
+        self.assertEqual(self.state()["next_allowed_ms"], T0 + 2 * SLOT)
+        self.assertNextSendAt(hub, T0 + SLOT)
+
+    def test_a_clock_set_back_30_days_blocks_no_longer_than_15_minutes(self):
+        for first in (upload_ok(), refusal(429, "upload_throttled", {"Retry-After": "900"})):
+            with self.subTest(first=first.status):
+                self.clock.value = T0 + 60 * DAY
+                hub = FakeHub(first, upload_ok())
+                self.tick(hub)
+                self.clock.value = T0 + 30 * DAY
+                self.tick(hub)
+                self.assertEqual(len(hub.calls), 1)
+                self.assertNextSendAt(hub, T0 + 30 * DAY)
+                self.assertEqual(self.state()["status"]["state"], "sharing")
+
+    def test_a_rebase_that_cannot_be_written_is_state_unreadable_and_sends_nothing(self):
+        real_update = sharing_state.StateStore.update
+        for error in (sharing_state.StateUnreadable("state_unreadable"), ValueError("malformed")):
+            with self.subTest(error=type(error).__name__):
+                self.clock.value = T0 + 10 * DAY
+                hub = FakeHub(upload_ok(), upload_ok())
+                self.tick(hub)
+                self.clock.value = T0 + 10 * DAY - HOUR
+
+                def refuse(store, change):
+                    raise error
+
+                with patch.object(sharing_state.StateStore, "update", refuse):
+                    status = self.tick(hub)
+                self.assertEqual((status["state"], status["reason"]), ("error", "state_unreadable"))
+                self.assertEqual(len(hub.calls), 1)
+                self.assertEqual(self.state()["last_attempt_ms"], T0 + 10 * DAY)
+                self.assertNextSendAt(hub, self.clock.value)  # the write works again: the rebase, then the rule
 
 
 class Responses(Fixture):
