@@ -350,8 +350,9 @@ class CleanLockHomeTests(LockHomeFixture, unittest.TestCase):
 
 
 def scan_exclusive_calls(source, filename="<source>"):
-    """(number of `exclusive(` calls, the calls whose first argument is not safe_path(...)). Allowed without it: the
-    one in _exclusive_all, whose `home` comes from `for home in _lock_homes(...)` (each is checked by _lock_home)."""
+    """(number of `exclusive(` calls, the calls whose first argument is not safe_path(...)). Allowed without it: a
+    direct installation_lock_home(...) call (sibling_guard; its path is checked by _lock_home), and the one in
+    _exclusive_all, whose `home` comes from `for home in _lock_homes(...)` (each is checked by _lock_home)."""
     tree = ast.parse(source, filename)
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
 
@@ -360,7 +361,7 @@ def scan_exclusive_calls(source, filename="<source>"):
 
     def checked(call):
         first = call.args[0] if call.args else None
-        if isinstance(first, ast.Call) and name_of(first.func) == "safe_path":
+        if isinstance(first, ast.Call) and name_of(first.func) in ("safe_path", "installation_lock_home"):
             return True
         node = call
         while node in parents and not isinstance(node, (ast.For, ast.FunctionDef)):
