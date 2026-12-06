@@ -17,7 +17,7 @@ ENGLISH_GEARQUEST = {
 }
 
 # The retained installed 1.1.1 archive also contains this optional folder,
-# which was intentionally omitted from Nathan's English-only installation.
+# which was intentionally omitted from the owner's English-only installation.
 ENGLISH_GEARQUEST_BASELINE = {
     "version": "1.1.1",
     "archive_sha256": "b486d4e23f890ef2cf05652c1404fb19fc92aa7e6cfe32a1c1f945cdcdd2aa36",
@@ -69,7 +69,7 @@ def gearquest_omission(row, record, job):
 
 
 def spoken_omission(audit, record, job):
-    # Nathan explicitly requested the complete Spoken bundle on 15 November.
+    # The owner explicitly requested the complete Spoken bundle on 15 November.
     # Keep historical omission constants only to reconstruct old baselines.
     return []
 

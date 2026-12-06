@@ -281,7 +281,7 @@ def clean_after(op, after):
             continue  # null is the same as leaving the flag out.
         if type(after[flag]) is not bool:
             raise ValueError(f"{flag} must be true or false.")
-        # Only Nathan opens a protected feature. Waypoint may protect or hide, never unprotect.
+        # Only the owner opens a protected feature. Waypoint may protect or hide, never unprotect.
         if after[flag] is True or flag == "hidden":
             cleaned[flag] = after[flag]
     return cleaned

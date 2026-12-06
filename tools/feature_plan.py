@@ -281,7 +281,7 @@ class FeaturePlan:
                     suggestion = dict(suggestion, notes="")
                 origin = "accepted Waypoint draft" if waypoint else "accepted AI draft"
                 hidden = bool(waypoint and (suggestion.get("hide") is True or suggestion.get("hidden") is True))
-                # Accepted rows are always protected. Only Nathan's own save can mark a feature open.
+                # Accepted rows are always protected. Only the owner's own save can mark a feature open.
                 row = self.validate(suggestion, ai=True) | {"hidden": hidden, "protected": True, "origin": origin}
                 if existing:
                     row["notes"] = existing["notes"]  # Private notes stay with the feature. Waypoint never supplies them.
