@@ -70,6 +70,10 @@ describe('skill history', () => {
     expect(render([{ ...ghost, history: month }])).toContain('1 older day is not shown.');
     expect(historyRows([...month, day(0), { date: '2025-12-31', skills: null }]).hidden).toBe(2);
     expect(render([{ ...ghost, history: month.slice(1) }])).not.toContain('not shown');
+    const nullNewest = historyRows([...month.slice(1), { date: '2026-02-01', skills: null }]); // 31 days, the newest with null skills
+    expect([nullNewest.rows.length, nullNewest.rows.at(-1)?.date, nullNewest.hidden]).toEqual([29, '2026-01-03', 1]); // 01-02 is outside the window
+    const quiet = [day(1), ...Array.from({ length: 30 }, (_, i) => ({ date: `2026-02-${String(i + 1).padStart(2, '0')}`, skills: null }))];
+    expect(render([{ ...ghost, history: quiet }])).toMatch(/No skills saved in the newest 30 days\.<\/p><p class="subtitle">1 older day is not shown\./);
   });
 });
 

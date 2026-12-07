@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatCt } from './cooldowns';
-import { historyRows, loadSkills } from './skills';
+import { HISTORY_DAYS, historyRows, loadSkills } from './skills';
 import type { SkillsCharacter, SkillsView } from './skills';
 
 // One character: the current skill of each profession (with its max when saved) and each day's first and last
@@ -15,7 +15,7 @@ function CharacterSkills({ person }: { person: SkillsCharacter }) {
       : <table className="cooldown-table"><thead><tr><th scope="col">Profession</th><th scope="col">Skill</th><th scope="col">Max</th></tr></thead>
         <tbody>{person.professions.map(item => <tr key={item.name}><td>{item.name}</td><td>{item.skill}</td><td>{item.max ?? ''}</td></tr>)}</tbody></table>}
     {rows.length === 0
-      ? <p>No skill history saved.</p>
+      ? <p>{hidden > 0 ? `No skills saved in the newest ${HISTORY_DAYS} days.` : 'No skill history saved.'}</p>
       : <table className="cooldown-table"><thead><tr><th scope="col">Date</th><th scope="col">Profession</th><th scope="col">First</th><th scope="col">Last</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.key}><td>{row.date}</td><td>{row.name}</td><td>{row.first}</td><td>{row.last}</td></tr>)}</tbody></table>}
     {hidden > 0 && <p className="subtitle">{hidden} older {hidden === 1 ? 'day is' : 'days are'} not shown.</p>}

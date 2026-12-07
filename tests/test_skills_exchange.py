@@ -152,6 +152,8 @@ class SkillsParseTests(unittest.TestCase):
             "401 days": lambda d: hide(d).update(history=calendar(401)),
             "generated_at before 1970": lambda d: d.update(generated_at="1969-12-31T23:59:59Z"),
             "generated_at past 2106-02-07T06:28:15Z": lambda d: d.update(generated_at="2106-02-07T06:28:16Z"),
+            "C1 in display_name": lambda d: hide(d).update(display_name="Skilla\u0085Hide"), "C1 in day skill name": lambda d: skill(d).update(name="L\u0090"),
+            "C1 in profession name": lambda d: prof(d).update(name="Leather\u0080"), "C1 in icon": lambda d: prof(d).update(icon="I\u009fX"),
         }
         for label, change in cases.items():
             with self.subTest(label):
@@ -168,6 +170,7 @@ class SkillsParseTests(unittest.TestCase):
         ok = mutate(lambda d: hide(d)["professions"][0].update(name="") or hide(d)["professions"][1].update(name="\U0001F600"))
         self.assertTrue(accepted(ok))  # code-point order, Python's default sort
         self.assertTrue(accepted(mutate(lambda d: hide(d).update(updated_ct="2000-01-01 00:00 CT"))))  # not checked against updated
+        self.assertTrue(accepted(mutate(lambda d: prof(d).update(name="Leather\u00a0\u00ff"))))  # past C1 is text, not control
 
     def test_a_newer_version_and_bad_json_have_their_own_plain_reason(self):
         with self.assertRaisesRegex(ValueError, "newer Kitguide"):
@@ -198,13 +201,12 @@ class SkillsInboxTests(unittest.TestCase):
     def test_it_reuses_the_inbox_and_parse_helpers_unchanged(self):
         for name in ("read_capped", "linked", "inbox_directory", "MAX_BYTES"):
             self.assertIs(getattr(skills_exchange, name), getattr(feature_exchange, name), name)
-        for name in ("_loads", "_text", "NO_CONTROL", "CT_TIME", "GENERATED_AT", "JSON_ERROR", "NEWER", "LARGE", "UNREADABLE", "LINKED_FOLDER"):
+        for name in ("_loads", "_text", "CT_TIME", "GENERATED_AT", "JSON_ERROR", "NEWER", "LARGE", "UNREADABLE", "LINKED_FOLDER"):
             self.assertIs(getattr(skills_exchange, name), getattr(cooldowns_exchange, name), name)
 
     def test_the_banner_reader_refuses_a_skills_file_and_ignores_it(self):
         self.assertFalse(feature_exchange.INBOX_NAME.match("profession-skills-2026-12-07.json"))
-        with self.assertRaises(ValueError):
-            feature_exchange.load_document(EXAMPLE.read_text(encoding="utf-8"))
+        self.assertRaises(ValueError, feature_exchange.load_document, EXAMPLE.read_text(encoding="utf-8"))
         self.put("profession-skills-2026-12-07.json", EXAMPLE.read_text(encoding="utf-8"))
         self.assertEqual(scan_inbox(self.inbox, set())["count"], 0)
 
@@ -213,8 +215,7 @@ class SkillsInboxTests(unittest.TestCase):
         self.assertFalse((self.root / "missing").exists())
         self.assertEqual(skills_view(self.inbox), {"found": False, "name": "", "generated_at": "", "characters": [], "error": ""})
         self.put("profession-skills.json", example() | {"characters": []})
-        self.assertEqual(skills_view(self.inbox)["characters"], [])
-        self.assertTrue(skills_view(self.inbox)["found"])
+        self.assertEqual((skills_view(self.inbox)["characters"], skills_view(self.inbox)["found"]), ([], True))
 
     def test_the_file_name_rule_keeps_skills_and_cooldowns_apart(self):
         self.put("PROFESSION-SKILLS-2026-12-07.JSON", EXAMPLE.read_text(encoding="utf-8"))
@@ -250,12 +251,10 @@ class SkillsInboxTests(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
     def test_a_linked_file_or_folder_is_not_read(self):
-        real = self.root / "real.json"
-        real.write_text(EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
+        (real := self.root / "real.json").write_text(EXAMPLE.read_text(encoding="utf-8"), encoding="utf-8")
         try:
             os.symlink(real, self.inbox / "profession-skills.json")
-            other = self.root / "linked-inbox"
-            os.symlink(self.inbox, other, target_is_directory=True)
+            os.symlink(self.inbox, other := self.root / "linked-inbox", target_is_directory=True)
         except OSError:
             self.skipTest("symlinks not allowed")
         self.assertEqual((skills_view(self.inbox)["characters"], skills_view(self.inbox)["error"]), ([], LINKED))
@@ -287,8 +286,7 @@ class SkillsInboxTests(unittest.TestCase):
 
     def test_the_module_writes_and_opens_nothing_itself(self):
         source = Path(skills_exchange.__file__).read_text(encoding="utf-8")
-        for word in ("open(", "write_", ".mkdir", "os.remove", "unlink", "subprocess", "socket", "urllib"):
-            self.assertNotIn(word, source)
+        self.assertEqual([w for w in ("open(", "write_", ".mkdir", "os.remove", "unlink", "subprocess", "socket", "urllib") if w in source], [])
 
 
 if __name__ == "__main__":

@@ -14,12 +14,13 @@ export const loadSkills = () => request<SkillsView>('skills_view');
 export const HISTORY_DAYS = 30;
 export type HistoryRow = { key: string; date: string; name: string; first: number; last: number };
 
-// Newest day first, days with no saved skills left out, at most the newest 30 days; hidden counts the older days left
-// out. First and last are passed through as saved: nothing is computed from them or from a max. Dates are ISO text,
-// so plain string order is date order.
+// Newest day first, the newest 30 days only, then days with no saved skills left out (the window is taken first, so a
+// null day never pulls an older day in); hidden counts the older days with skills left out. First and last are passed
+// through as saved: nothing is computed from them or from a max. Dates are ISO text, so string order is date order.
 export function historyRows(history: SkillDay[] | null): { rows: HistoryRow[]; hidden: number } {
-  const days = (history ?? []).filter(day => day.skills !== null).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-  const shown = days.slice(0, HISTORY_DAYS);
-  return { hidden: days.length - shown.length, rows: shown.flatMap(day => (day.skills ?? []).map(skill =>
+  const days = [...(history ?? [])].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const saved = (list: SkillDay[]) => list.filter(day => day.skills !== null);
+  const shown = saved(days.slice(0, HISTORY_DAYS));
+  return { hidden: saved(days.slice(HISTORY_DAYS)).length, rows: shown.flatMap(day => (day.skills ?? []).map(skill =>
     ({ key: `${day.date}|${skill.name}`, date: day.date, name: skill.name, first: skill.skill_first, last: skill.skill_last }))) };
 }

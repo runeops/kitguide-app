@@ -7,7 +7,8 @@ The contract is the vendored contract/waypoint-v1/profession-skills.schema.json 
 schema, parse_skills enforces the reader rules its description states: professions and each day's skills sorted by
 name (code-point order), names unique; history days ascending, unique, real calendar dates, at most 400; every number
 an integer written without a fraction or exponent (150.0 and 1e2 are refused, though the schema alone counts 150.0 as
-an integer); generated_at from 1970-01-01T00:00:00Z to 2106-02-07T06:28:15Z, compared as text, never parsed.
+an integer); no control character in any string, C1 (U+0080..U+009F) included, which the schema's name pattern lets
+through; generated_at from 1970-01-01T00:00:00Z to 2106-02-07T06:28:15Z, compared as text, never parsed.
 Not checked: that updated_ct is updated in CT. The app never reads updated_ct and Windows Python has no zone database.
 The view drops icon, updated_ct and gold_copper (validated, never returned) and returns skill_first, skill_last and
 max as saved, computing nothing from them. Error messages are fixed text and never include a character name.
@@ -19,8 +20,8 @@ import re
 from pathlib import Path
 
 from addon_files import is_link
-from cooldowns_exchange import (CT_TIME, GENERATED_AT, JSON_ERROR, LARGE, LINKED_FOLDER, NEWER, NO_CONTROL, UNREADABLE,
-                                _loads, _text)
+from cooldowns_exchange import (CT_TIME, GENERATED_AT, JSON_ERROR, LARGE, LINKED_FOLDER, NEWER, UNREADABLE, _loads,
+                                _text)
 from feature_exchange import MAX_BYTES, inbox_directory, linked, read_capped
 
 FORMAT = "profession-skills"
@@ -35,6 +36,7 @@ DAY_SKILL = {"name", "skill_first", "skill_last"}
 SKILL, EPOCH, SAFE, MAX_DAYS = 65535, 2 ** 32 - 1, 2 ** 53 - 1, 400
 EARLIEST, LATEST = "1970-01-01T00:00:00Z", "2106-02-07T06:28:15Z"
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+TEXT = re.compile(r"[^\u0000-\u001f\u007f-\u009f]+")  # no control character: C0, DEL and C1 (the contract's reader rule)
 INVALID = "This file is not a valid profession skills file."
 LINKED = "Kitguide does not read a skills file that is a link or shortcut."
 
@@ -44,7 +46,7 @@ def _int(value, low, high):
 
 
 def _name(value, limit=60):
-    return _text(value, NO_CONTROL) and len(value) <= limit
+    return _text(value, TEXT) and len(value) <= limit
 
 
 def _ascending(values):
