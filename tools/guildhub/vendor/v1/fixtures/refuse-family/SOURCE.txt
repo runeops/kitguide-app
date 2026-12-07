@@ -1,5 +1,5 @@
 Byte-for-byte copies of runeops/kitguide-data contract/v1/examples
-Source: kitguide-data@cdc2eca533e3d38d08d611d184395b08e7693964 (build/integration, 2026-12-07).
+Source: kitguide-data@b729afd3fa52a58e4cbb9caf003f6476163c74d6 (build/integration, 2026-12-07).
 Never edit these files. Re-copy only from a new pinned kitguide-data SHA, as a paired change.
 Every file here must be refused by the guildhub validator with wrong_family.
 
@@ -8,9 +8,11 @@ sha256 of the source files at that SHA (this folder holds the examples/ files, f
 2f984abe136be5bbb74b9b8293bcda58e1d07e5c64f606c2024636b4cf9cb42f  examples/feature-owner-map.json
 eba2dae382661e75e13dca82d9d2b41bc8b5e4810ba4b5387d40cf37227d2c55  examples/feature-plan-proposals.json
 125b847daf49eabe2db6138bcf93c12084058b17c068bb342363d42834f175ee  examples/profession-cooldowns.json
+b8cb9e035b3713c44458c0e06c2d9ded743ce570f0a9b32d47f5bb7b432a8c0d  examples/profession-skills.json
 8decefdf109276497f151d699ab1b0f788d39a178f12208524a72bc5f1030b84  examples/waypoint-suggestions.json
 7fec6a90503d81dbacfee0ceaaa8b7afef55f51563678574b660be3e751130d8  schemas/addon-checks.schema.json
 bfc454a124307ad4a1bcf9dcfea9e792bd42e9efe6fb01b11a4da712eff61260  schemas/feature-owner-map.schema.json
 6bd2b46b512cb688df8d1512420536018fe93c11edd792818f347f79d3ca20a1  schemas/feature-plan-proposals.schema.json
 33eef5ae227455f749f2a1d2f79f2a4f2931689d65f94a2366e40c35d0624473  schemas/profession-cooldowns.schema.json
+dd4f0d62904f80032d7d61cd2ee5701954bfea6e05a7b112e8f855456a715620  schemas/profession-skills.schema.json
 698edb936caec735af4ab74bb1be5888816abcf0e5cf5c68e842f50b7f388c23  schemas/waypoint-suggestions.schema.json

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/contract/v1/profession-skills.schema.json",
+  "title": "profession-skills",
+  "description": "skills/v1 (KGD-profession-history-exchange-v1): current profession skill and daily skill and gold history per tracked character for the App, one file per run, written by scripts/skills_export.py to exchange/outbox/<CT date>/profession-skills-<CT date>.json from a box copy of Mastercraft.lua (MastercraftDB.chars[GUID].professions and .updated, MastercraftDB.history[GUID]). Read-only display data. Null means unknown, never [] and never 0. Rules a schema cannot say (reader: waypoint/skills_exchange.py): professions and each day's skills sorted by name with unique names; history days ascending, unique, real calendar dates, at most 400 (the box validator has no maxItems keyword); updated_ct is updated in CT; no control character in any string; every number an integer 0..9007199254740991 written without a fraction or exponent. Readers reject any other schema_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "generated_by", "generated_at", "characters"],
+  "properties": {
+    "format": {"type": "string", "const": "profession-skills"},
+    "schema_version": {"type": "integer", "const": 1},
+    "generated_by": {"type": "string", "const": "waypoint"},
+    "generated_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "UTC time the file was built, 1970-01-01T00:00:00Z to 2106-02-07T06:28:15Z."},
+    "characters": {"type": "array", "items": {"$ref": "#/$defs/character"}, "description": "In tracked-roster order."}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"},
+    "skill": {"type": "integer", "minimum": 0, "maximum": 65535},
+    "character": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["display_name", "updated", "updated_ct", "professions", "history"],
+      "properties": {
+        "display_name": {"$ref": "#/$defs/text", "description": "The full name Mastercraft saved, else name and surname from the roster."},
+        "updated": {"type": ["integer", "null"], "minimum": 1, "maximum": 4294967295, "description": "Mastercraft's updated time for the character (its last snapshot): the freshness of professions. Null when not saved."},
+        "updated_ct": {"oneOf": [{"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} CT$"}, {"type": "null"}]},
+        "professions": {"oneOf": [{"$ref": "#/$defs/professions"}, {"type": "null"}], "description": "Null when Mastercraft saved no professions table, an empty one, or any entry unreadable."},
+        "history": {"oneOf": [{"$ref": "#/$defs/history"}, {"type": "null"}], "description": "Null when no history table, no readable day, or any history entry of the character is malformed (never partial)."}
+      },
+      "oneOf": [
+        {"properties": {"updated": {"type": "null"}, "updated_ct": {"type": "null"}}},
+        {"properties": {"updated": {"type": "integer"}, "updated_ct": {"type": "string"}}}
+      ]
+    },
+    "professions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/profession"}, "description": "Sorted by name, names unique."},
+    "profession": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "skill", "max", "icon"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "skill": {"$ref": "#/$defs/skill"},
+        "max": {"oneOf": [{"$ref": "#/$defs/skill"}, {"type": "null"}]},
+        "icon": {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 9007199254740991}, {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"}, {"type": "null"}], "description": "The saved icon as is: a file id or a texture path."}
+      }
+    },
+    "history": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/day"}, "description": "Ascending by date, dates unique and real. At most 400 days (the newest): a reader rule, because the box validator (waypoint/schema_check.py) has no maxItems keyword."},
+    "day": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["date", "gold_copper", "skills"],
+      "properties": {
+        "date": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "The day as Mastercraft saved it: the player's local calendar day."},
+        "gold_copper": {"type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991, "description": "The saved g: the character's money that day, in copper."},
+        "skills": {"oneOf": [{"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/day_skill"}}, {"type": "null"}], "description": "Sorted by name, names unique."}
+      },
+      "oneOf": [
+        {"properties": {"gold_copper": {"type": "integer"}}},
+        {"properties": {"gold_copper": {"type": "null"}, "skills": {"type": "array"}}}
+      ]
+    },
+    "day_skill": {
+      "type": "object",
+      "description": "The saved s[profession] = {first, last}: the first and last skill seen that day. No max.",
+      "additionalProperties": false,
+      "required": ["name", "skill_first", "skill_last"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "skill_first": {"$ref": "#/$defs/skill"},
+        "skill_last": {"$ref": "#/$defs/skill"}
+      }
+    }
+  }
+}

@@ -54,6 +54,20 @@ marked seen: the newest valid file is simply shown. A file that is a link, too l
 from a newer version is skipped with a plain reason and never hides a valid one. Kitguide does
 nothing in the game with it.
 
+## Professions: skills
+
+A profession skills file from Waypoint (`profession-skills*.json`) goes in the same inbox folder.
+Kitguide reads it, read-only, in the **Skills** section of the **Professions** page, after
+Cooldowns: for each character, its current skill in each profession (with the max when saved),
+when it was updated in Central Time (CT), and a daily history of each day's first and last skill,
+exactly as saved and newest day first (the newest 30 days are shown). The date is the player's
+own calendar day as saved. Nothing is worked out from the numbers, and gold is never shown. A
+value the file does not have shows as not saved, never as 0. As with cooldowns, the newest valid
+file is shown, nothing is marked seen, and a file that is a link, too large, not valid or from a
+newer version is skipped with a plain reason and never hides a valid one. Kitguide does not
+check `updated_ct` against `updated`, because it never reads `updated_ct`: it shows `updated`
+in CT itself.
+
 ## Reading the plan without Export
 
 Waypoint may read the saved plan directly from Kitguide's local data folder,
@@ -183,8 +197,8 @@ with control characters.
 
 The contract is vendored unaltered in `contract/waypoint-v1/`: the official
 kitguide-data vendor-set (exchange schemas, their examples, and the companion
-v2 and v3 schemas, and the profession cooldowns schema and example) plus the README, seed and schemas this repo already
-carried, copied from kitguide-data cdc2eca (see
+v2 and v3 schemas, and the profession cooldowns and profession skills schemas and examples) plus the README, seed and
+schemas this repo already carried, copied from kitguide-data b729afd (see
 `contract/waypoint-v1.SOURCE.md`). It is the only schema copy in this
 repository. Do not edit it here; copy a newer kitguide-data vendor-set over it
 instead. `tests/test_feature_exchange.py` checks the files' sha256 values and

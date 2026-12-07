@@ -31,7 +31,7 @@ MAX_MESSAGE = 400_000
 # Only actions that write nothing. Inbox review, dismiss and create write the plan, the seen
 # list or a folder, so they are tracked like feature_import.
 READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
-                "waypoint_inbox", "guild_sharing_status", "cooldowns_view"}
+                "waypoint_inbox", "guild_sharing_status", "cooldowns_view", "skills_view"}
 
 
 def now():
@@ -875,7 +875,7 @@ class Desktop:
         if action == "guild_sharing_status":
             return self.guild_sharing_status()
         if self.installation_state == "unavailable" and action not in {
-                "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "cooldowns_view", "browser_preference",
+                "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "cooldowns_view", "skills_view", "browser_preference",
                 "cancel_update", "guild_sharing_tick"}:  # Cancelling a waiting batch writes only Kitguide's own job record.
             self.require_connected()
         if action == "change_history":
@@ -906,6 +906,10 @@ class Desktop:
             # Reads only the Waypoint inbox folder, like the banner scan, so a running action never blocks it.
             from cooldowns_exchange import cooldowns_view
             return cooldowns_view()
+        if action == "skills_view":
+            # Read-only like cooldowns_view: a separate reader of the same inbox folder.
+            from skills_exchange import skills_view
+            return skills_view()
         if action == "cancel_update":
             return self.cancel_deferred(payload.get("job_id"))
         with self._job_lock:

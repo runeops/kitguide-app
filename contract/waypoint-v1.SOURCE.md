@@ -1,16 +1,16 @@
 # Source of contract/waypoint-v1
 
 `contract/waypoint-v1/` is vendored from `runeops/kitguide-data` at commit
-**cdc2eca** (`cdc2eca533e3d38d08d611d184395b08e7693964`, PR #79). Nothing in it is
+**b729afd** (`b729afd3fa52a58e4cbb9caf003f6476163c74d6`, PR #82). Nothing in it is
 edited here.
 
-The official vendor-set is the twelve files listed in kitguide-data
+The official vendor-set is the fourteen files listed in kitguide-data
 `contract/vendor-set.json` at that commit: the four exchange schemas and their
-examples from `contract/v1/`, the cooldowns/v1 schema and example
-(`profession-cooldowns`), plus `companion/schema/v2.json` and
+examples from `contract/v1/`, the cooldowns/v1 and skills/v1 schemas and examples
+(`profession-cooldowns`, `profession-skills`), plus `companion/schema/v2.json` and
 `companion/schema/v3.json`. Each is copied unaltered at its `vendor` path. The
 official digest of that set is
-`sha256:13c5b295ef674f00ce52ece20a4873bc8f5385ce63999ace44db835590fff77a`.
+`sha256:a388db1e5d9badbcd8e5a01f4dccd7514dfcb9ad0648fdbe9653269c406947e7`.
 It is checked non-strict until C2: the extras below may sit beside the set.
 
 The extras this folder already carried (`README.md`, `ah-prices.schema.json`,

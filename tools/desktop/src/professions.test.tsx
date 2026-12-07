@@ -95,20 +95,20 @@ describe('CooldownList', () => {
 });
 
 describe('Professions panel', () => {
-  it('renders with just the Cooldowns section', () => {
-    expect(PROFESSION_SECTIONS.map(section => section.id)).toEqual(['cooldowns']);
+  it('renders Cooldowns then Skills, each under its own heading with its own empty state', () => {
+    expect(PROFESSION_SECTIONS.map(section => [section.id, section.title])).toEqual([['cooldowns', 'Cooldowns'], ['skills', 'Skills']]);
     const markup = renderToStaticMarkup(<ProfessionsView sections={PROFESSION_SECTIONS} nowSeconds={NOW} />);
     expect(markup).toContain('<h1>Professions</h1>');
-    expect(markup.match(/<h2/g)).toHaveLength(1);
-    expect(markup).toContain('>Cooldowns</h2>');
-    expect(markup).toContain('aria-label="Profession cooldowns"');
-    expect(markup).toContain('No profession cooldowns yet');
+    expect(markup.match(/<h2/g)).toHaveLength(2);
+    const order = ['>Cooldowns</h2>', 'aria-label="Profession cooldowns"', 'No profession cooldowns yet', '>Skills</h2>',
+      'aria-label="Profession skills"', 'No profession skills yet'].map(text => markup.indexOf(text));
+    expect(order.every((index, i) => index > -1 && (i === 0 || index > order[i - 1]))).toBe(true);
   });
   it('shows each registered section under its own heading, in registry order', () => {
     const Other = ({ nowSeconds }: { nowSeconds: number }) => <p>other {nowSeconds}</p>;
     const markup = renderToStaticMarkup(<ProfessionsView nowSeconds={NOW} sections={[...PROFESSION_SECTIONS, { id: 'other', title: 'Other', Component: Other }]} />);
-    expect(markup.match(/<h2/g)).toHaveLength(2);
-    expect(markup.indexOf('>Cooldowns</h2>')).toBeLessThan(markup.indexOf('>Other</h2>'));
+    expect(markup.match(/<h2/g)).toHaveLength(3);
+    expect(markup.indexOf('>Skills</h2>')).toBeLessThan(markup.indexOf('>Other</h2>'));
     expect(markup).toContain(`other ${NOW}`);
   });
   it('opens the Professions page without a game installation: it is chosen before the welcome screen', () => {

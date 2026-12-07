@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { ComponentType } from 'react';
 import CooldownsSection from './CooldownList';
+import SkillsSection from './SkillsSection';
 
 // A section loads and shows its own data. nowSeconds is the panel's clock, shared so every section agrees.
 export type ProfessionSection = { id: string; title: string; Component: ComponentType<{ nowSeconds: number }> };
 
-// To add a section, add one entry here. Cooldowns is the only one for now.
-export const PROFESSION_SECTIONS: ProfessionSection[] = [{ id: 'cooldowns', title: 'Cooldowns', Component: CooldownsSection }];
+// To add a section, add one entry here. They show in this order.
+export const PROFESSION_SECTIONS: ProfessionSection[] = [{ id: 'cooldowns', title: 'Cooldowns', Component: CooldownsSection },
+  { id: 'skills', title: 'Skills', Component: SkillsSection }];
 
 export function ProfessionsView({ sections, nowSeconds }: { sections: ProfessionSection[]; nowSeconds: number }) {
   return <section><div className="eyebrow">PROFESSIONS</div><h1>Professions</h1>
