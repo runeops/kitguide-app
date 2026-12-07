@@ -38,6 +38,7 @@ describe('current skill', () => {
     expect(markup).not.toContain('<table');
     expect(markup).not.toMatch(/>0</);
     expect(render([{ ...ghost, history: [{ date: '2026-12-03', skills: null }] }])).toContain('No skill history saved.'); // no day with skills
+    expect(render([{ ...ghost, history: Array.from({ length: 31 }, (_, i) => ({ date: `2026-03-${String(i + 1).padStart(2, '0')}`, skills: null })) }])).toMatch(/No skill history saved\.<\/p><\/section>/);
   });
   it('shows the update time in CT on both sides of a clock change and the date as saved, whatever the machine zone', () => {
     for (const zone of ['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles']) {
@@ -65,10 +66,9 @@ describe('skill history', () => {
   it('shows only the newest 30 days with a plain note when more exist', () => {
     const day = (n: number): SkillDay => ({ date: `2026-01-${String(n).padStart(2, '0')}`, skills: [{ name: 'Mining', skill_first: n, skill_last: n }] });
     const month = Array.from({ length: 31 }, (_, i) => day(i + 1));
-    const { rows, hidden } = historyRows(month);
-    expect([rows.length, rows[0].date, rows[29].date, hidden]).toEqual([30, '2026-01-31', '2026-01-02', 1]);
-    expect(render([{ ...ghost, history: month }])).toContain('1 older day is not shown.');
-    expect(historyRows([...month, day(0), { date: '2025-12-31', skills: null }]).hidden).toBe(2);
+    const { rows, hidden } = historyRows([{ date: '2025-12-31', skills: null }, ...month]); // an older null day counts as not shown
+    expect([rows.length, rows[0].date, rows[29].date, hidden]).toEqual([30, '2026-01-31', '2026-01-02', 2]);
+    expect(render([{ ...ghost, history: [{ date: '2025-12-31', skills: null }, ...month.slice(1)] }])).toContain('</table><p class="subtitle">1 older day is not shown.');
     expect(render([{ ...ghost, history: month.slice(1) }])).not.toContain('not shown');
     const nullNewest = historyRows([...month.slice(1), { date: '2026-02-01', skills: null }]); // 31 days, the newest with null skills
     expect([nullNewest.rows.length, nullNewest.rows.at(-1)?.date, nullNewest.hidden]).toEqual([29, '2026-01-03', 1]); // 01-02 is outside the window

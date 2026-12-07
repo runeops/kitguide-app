@@ -60,7 +60,8 @@ A profession skills file from Waypoint (`profession-skills*.json`) goes in the s
 Kitguide reads it, read-only, in the **Skills** section of the **Professions** page, after
 Cooldowns: for each character, its current skill in each profession (with the max when saved),
 when it was updated in Central Time (CT), and a daily history of each day's first and last skill,
-exactly as saved and newest day first (the newest 30 days, less any with no saved skills). The date is the player's
+exactly as saved and newest day first (the newest 30 days, less any with no saved skills, and a note
+when the file has older days). The date is the player's
 own calendar day as saved. Nothing is worked out from the numbers, and gold is never shown. A
 value the file does not have shows as not saved, never as 0. As with cooldowns, the newest valid
 file is shown, nothing is marked seen, and a file that is a link, too large, not valid or from a
