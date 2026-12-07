@@ -30,13 +30,13 @@ ARROW_URL = "https://github.com/example/arrow"
 STAGED_URL = "https://github.com/example/staged"
 TOTEM_URL = "https://www.curseforge.com/wow/addons/forevertotems"
 MISSING_URL = "https://github.com/example/missing"
-VENDORED_COMMIT = "53f7627bc778b8c7a99d244c77e284c11a33077f"  # kitguide-data; see contract/waypoint-v1.SOURCE.md.
+VENDORED_COMMIT = "cdc2eca533e3d38d08d611d184395b08e7693964"  # kitguide-data; see contract/waypoint-v1.SOURCE.md.
 # Official vendor-set digest at VENDORED_COMMIT (kitguide-data contract/vendor-set.json), checked non-strict until C2.
-CONTRACT_DIGEST = "sha256:b4e0e9f86e90cbd4337baa28848b27e4a742285eb9e380d8c1350a26ca210e6e"
+CONTRACT_DIGEST = "sha256:13c5b295ef674f00ce52ece20a4873bc8f5385ce63999ace44db835590fff77a"
 VENDOR_SET = ("waypoint-suggestions.schema.json", "feature-owner-map.schema.json", "feature-plan-proposals.schema.json",
               "addon-checks.schema.json", "examples/waypoint-suggestions.json", "examples/feature-owner-map.json",
-              "examples/feature-plan-proposals.json", "examples/addon-checks.json", "companion/schema/v2.json",
-              "companion/schema/v3.json")
+              "examples/feature-plan-proposals.json", "examples/addon-checks.json", "profession-cooldowns.schema.json",
+              "examples/profession-cooldowns.json", "companion/schema/v2.json", "companion/schema/v3.json")
 CARRIED_EXTRAS = {"README.md", "ah-prices.schema.json", "daily-snapshot.schema.json", "seed/feature-catalog.json"}
 VENDORED = {  # sha256 of each file in contract/waypoint-v1, copied unaltered from kitguide-data at VENDORED_COMMIT.
     "README.md": "7ac43d0ca2ba907c8b9d81f1fcbef4901a83217de55cda515e5bd54e4cf4864d",
@@ -45,12 +45,14 @@ VENDORED = {  # sha256 of each file in contract/waypoint-v1, copied unaltered fr
     "companion/schema/v2.json": "f1edc3ab6f73d8b6e0a6ee0e29089026d2a4f4b59dcbbb1ff7b6f30063e539a0",
     "companion/schema/v3.json": "d38aebaebaaf3efceea29bf68a38c22c04ba8b5665fa69610395bee7e7aa1dc7",
     "daily-snapshot.schema.json": "b2f63f907c15e7da59e5cce61c8b6655f98c1cd1837c1162fd30c37af5ff9657",
+    "examples/profession-cooldowns.json": "125b847daf49eabe2db6138bcf93c12084058b17c068bb342363d42834f175ee",
     "examples/addon-checks.json": "501b480d21fdedd021fd6ad1db673a2a753462b9395aa5135740446f3d8b43c0",
     "examples/feature-owner-map.json": "2f984abe136be5bbb74b9b8293bcda58e1d07e5c64f606c2024636b4cf9cb42f",
     "examples/feature-plan-proposals.json": "eba2dae382661e75e13dca82d9d2b41bc8b5e4810ba4b5387d40cf37227d2c55",
     "examples/waypoint-suggestions.json": "8decefdf109276497f151d699ab1b0f788d39a178f12208524a72bc5f1030b84",
     "feature-owner-map.schema.json": "bfc454a124307ad4a1bcf9dcfea9e792bd42e9efe6fb01b11a4da712eff61260",
     "feature-plan-proposals.schema.json": "6bd2b46b512cb688df8d1512420536018fe93c11edd792818f347f79d3ca20a1",
+    "profession-cooldowns.schema.json": "33eef5ae227455f749f2a1d2f79f2a4f2931689d65f94a2366e40c35d0624473",
     "seed/feature-catalog.json": "57700212847698e32e8fadca0649ce7b4b327510a5d38b2b1415d6d7a727742e",
     "waypoint-suggestions.schema.json": "698edb936caec735af4ab74bb1be5888816abcf0e5cf5c68e842f50b7f388c23",
 }
@@ -172,13 +174,14 @@ class ExchangeTests(unittest.TestCase):
             self.assertEqual(official_contract_digest(copy), CONTRACT_DIGEST)  # non-strict: extras do not move it
 
     def test_official_digest_does_not_depend_on_listing_order(self):
-        self.assertEqual(len(set(VENDOR_SET)), 10)
+        self.assertEqual(len(set(VENDOR_SET)), 12)
         self.assertEqual(official_contract_digest(CONTRACT, tuple(reversed(VENDOR_SET))), CONTRACT_DIGEST)
 
     def test_vendored_schemas_and_examples_agree(self):
         self.assertEqual(set(self.schemas), {"feature-owner-map.schema.json", "feature-plan-proposals.schema.json",
                                              "waypoint-suggestions.schema.json", "addon-checks.schema.json",
-                                             "ah-prices.schema.json", "daily-snapshot.schema.json"})
+                                             "ah-prices.schema.json", "daily-snapshot.schema.json",
+                                             "profession-cooldowns.schema.json"})
         for name, schema in self.schemas.items():
             with self.subTest(name=name):
                 walk_schema(schema, name)

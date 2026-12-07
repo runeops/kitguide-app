@@ -1,0 +1,22 @@
+{
+  "format": "profession-cooldowns",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-07T15:00:00Z",
+  "characters": [
+    {
+      "display_name": "Alchemia",
+      "cooldowns": [
+        {"spell_id": 11479, "item_id": null, "name": "Transmute: Iron to Gold", "shared_group": null, "ready_at": 0, "ready_at_ct": null, "dur": 169200, "source": "Mastercraft", "scanned_at": "2026-12-06 20:00 CT", "time_basis": "character_updated"},
+        {"spell_id": 17187, "item_id": null, "name": "Transmute: Arcanite", "shared_group": "310", "ready_at": 1796760000, "ready_at_ct": "2026-12-08 14:00 CT", "dur": 169200, "source": "Mastercraft", "scanned_at": "2026-12-06 20:00 CT", "time_basis": "character_updated"}
+      ]
+    },
+    {
+      "display_name": "Saltwright",
+      "cooldowns": [
+        {"spell_id": null, "item_id": 15846, "name": "Salt Shaker", "shared_group": null, "ready_at": 1796700000, "ready_at_ct": "2026-12-07 21:20 CT", "dur": 259200, "source": "Mastercraft", "scanned_at": "2026-12-06 20:00 CT", "time_basis": "character_updated"}
+      ]
+    },
+    {"display_name": "Idleford", "cooldowns": null}
+  ]
+}

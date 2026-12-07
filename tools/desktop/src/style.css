@@ -87,3 +87,4 @@
 dialog h3{overflow-wrap:anywhere}
 @media(max-width:1080px){.addon-table.no-notes .table-head,.addon-table.no-notes .addon-row{grid-template-columns:minmax(155px,1fr) 105px minmax(160px,1fr)}.addon-table.no-notes .table-head>span:last-child{display:block}.addon-table.no-notes .addon-row .row-action{margin-top:0}}
 @media(max-width:800px){.addon-table.no-notes .addon-row{grid-template-columns:1fr 105px}.view-options summary{padding:7px 2px}}
+.cooldown-table{width:100%;border-collapse:collapse}.cooldown-table th,.cooldown-table td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border)}.cooldown-table th{color:var(--muted);font-weight:600;font-size:12px}.cooldown-table tr.ready td:last-child{color:var(--gold);font-weight:600}

@@ -43,6 +43,15 @@ listed again until it changes. A file that
 disappears while it is being read is listed as unreadable. If the inbox, or
 any folder above it, is a link or reparse point, Kitguide does not read it.
 
+## Professions: cooldowns
+
+A profession cooldowns file from Waypoint (`profession-cooldowns*.json`) goes in the same
+inbox folder. Kitguide reads it, read-only, and lists each character's cooldowns in the
+**Cooldowns** section of the **Professions** page, soonest first, with the time in Central Time
+(CT) or **Ready** once it has passed. The file never makes a banner, never changes your feature
+plan, and is not marked seen: the newest valid file is simply shown. Kitguide does nothing in
+the game with it.
+
 ## Reading the plan without Export
 
 Waypoint may read the saved plan directly from Kitguide's local data folder,
@@ -172,8 +181,8 @@ with control characters.
 
 The contract is vendored unaltered in `contract/waypoint-v1/`: the official
 kitguide-data vendor-set (exchange schemas, their examples, and the companion
-v2 and v3 schemas) plus the README, seed and schemas this repo already
-carried, copied from kitguide-data 53f7627 (see
+v2 and v3 schemas, and the profession cooldowns schema and example) plus the README, seed and schemas this repo already
+carried, copied from kitguide-data cdc2eca (see
 `contract/waypoint-v1.SOURCE.md`). It is the only schema copy in this
 repository. Do not edit it here; copy a newer kitguide-data vendor-set over it
 instead. `tests/test_feature_exchange.py` checks the files' sha256 values and

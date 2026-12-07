@@ -454,6 +454,15 @@
         }
       ]
     },
+    "refuse-family/profession-cooldowns.json": {
+      "ok": false,
+      "reasons": [
+        {
+          "code": "wrong_family",
+          "path": "/format"
+        }
+      ]
+    },
     "refuse-family/waypoint-suggestions.json": {
       "ok": false,
       "reasons": [
