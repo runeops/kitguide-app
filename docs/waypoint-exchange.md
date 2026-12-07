@@ -47,10 +47,12 @@ any folder above it, is a link or reparse point, Kitguide does not read it.
 
 A profession cooldowns file from Waypoint (`profession-cooldowns*.json`) goes in the same
 inbox folder. Kitguide reads it, read-only, and lists each character's cooldowns in the
-**Cooldowns** section of the **Professions** page, soonest first, with the time in Central Time
-(CT) or **Ready** once it has passed. The file never makes a banner, never changes your feature
-plan, and is not marked seen: the newest valid file is simply shown. Kitguide does nothing in
-the game with it.
+**Cooldowns** section of the **Professions** page, soonest first (ties by cooldown name, then
+character), with the time in Central Time (CT) or **Ready** once it has passed. The page needs
+no game installation. The file never makes a banner, never changes your feature plan, and is not
+marked seen: the newest valid file is simply shown. A file that is a link, too large, not valid or
+from a newer version is skipped with a plain reason and never hides a valid one. Kitguide does
+nothing in the game with it.
 
 ## Reading the plan without Export
 

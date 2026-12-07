@@ -1,5 +1,4 @@
 """Profession cooldowns (cooldowns/v1) read from the Waypoint inbox folder: read-only. Synthetic names only."""
-import copy
 import json
 import os
 import sys
@@ -12,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cooldowns_exchange
 import feature_exchange
-from cooldowns_exchange import INVALID, NEWER, cooldowns_view, parse_cooldowns
+from cooldowns_exchange import INVALID, LARGE, LINKED, LINKED_FOLDER, NEWER, cooldowns_view, parse_cooldowns
+from addon_files import StewardError
 from desktop_bridge import READ_ACTIONS, Desktop
 from feature_exchange import INBOX_PARTS, MAX_BYTES, scan_inbox
 from schema_check import CONTRACT, assert_schema
@@ -20,6 +20,7 @@ from schema_check import CONTRACT, assert_schema
 EXAMPLE = CONTRACT / "examples" / "profession-cooldowns.json"  # the vendored cooldowns/v1 example is the fixture
 SCHEMA = json.loads((CONTRACT / "profession-cooldowns.schema.json").read_text(encoding="utf-8"))
 GENERATED = "2026-12-07T15:00:00Z"  # epoch 1796655600
+example = lambda: json.loads(EXAMPLE.read_text(encoding="utf-8"))  # a fresh copy to mutate
 
 
 def entry(name, ready, **extra):
@@ -34,24 +35,17 @@ def document(characters, stamp=GENERATED):
             "characters": characters}
 
 
-def example():
-    return json.loads(EXAMPLE.read_text(encoding="utf-8"))
+def passes(check, error):
+    def run(doc):
+        try:
+            return check(doc) is not False
+        except error:
+            return False
+    return run
 
 
-def accepted(doc):
-    try:
-        parse_cooldowns(json.dumps(doc))
-    except ValueError:
-        return False
-    return True
-
-
-def schema_accepts(doc):
-    try:
-        assert_schema(doc, SCHEMA)
-    except AssertionError:
-        return False
-    return True
+accepted = passes(lambda doc: parse_cooldowns(json.dumps(doc)), ValueError)
+schema_accepts = passes(lambda doc: assert_schema(doc, SCHEMA), AssertionError)
 
 
 class CooldownsParseTests(unittest.TestCase):
@@ -65,13 +59,13 @@ class CooldownsParseTests(unittest.TestCase):
         self.assertEqual(parsed["rows"][1]["item_id"], 15846)
         self.assertEqual(parsed["rows"][2]["shared_group"], "310")
 
-    def test_rows_are_sorted_by_ready_at_name_ids_then_character_whatever_the_file_order(self):
+    def test_rows_are_sorted_by_ready_at_name_then_character_whatever_the_file_order_or_ids(self):
         rows = parse_cooldowns(document([
-            {"display_name": "Zed", "cooldowns": [entry("B", 1796700000)]},
-            {"display_name": "Amy", "cooldowns": [entry("B", 1796700000, spell_id=7), entry("B", 1796700000, spell_id=3),
+            {"display_name": "Zed", "cooldowns": [entry("B", 1796700000, spell_id=3)]},
+            {"display_name": "Amy", "cooldowns": [entry("B", 1796700000, spell_id=107), entry("B", 1796700000, spell_id=100),
                                                   entry("A", 1796700000), entry("Early", 1796660000)]}]))["rows"]
-        self.assertEqual([(row["name"], row["spell_id"], row["character"]) for row in rows],
-                         [("Early", 100, "Amy"), ("A", 100, "Amy"), ("B", 3, "Amy"), ("B", 7, "Amy"), ("B", 100, "Zed")])
+        self.assertEqual([(row["name"], row["character"], row["spell_id"]) for row in rows],
+                         [("Early", "Amy", 100), ("A", "Amy", 100), ("B", "Amy", 100), ("B", "Amy", 107), ("B", "Zed", 3)])
 
     def test_the_reader_and_the_vendored_schema_agree_on_every_shape_rule(self):
         self.assertTrue(schema_accepts(example()) and accepted(example()))
@@ -129,10 +123,22 @@ class CooldownsParseTests(unittest.TestCase):
                 doc = mutate(change)
                 self.assertTrue(schema_accepts(doc) and accepted(doc))
 
-    def test_the_reader_is_stricter_only_for_a_whole_number_written_as_a_float(self):
-        doc = example()
-        doc["characters"][0]["cooldowns"][1]["ready_at"] = 1796760000.0  # the schema's integer type allows 1.0
-        self.assertFalse(accepted(doc))
+    def test_a_whole_number_written_as_a_float_is_accepted_like_the_schema_does(self):
+        doc = example() | {"schema_version": 1.0}
+        (zero, timed), item = doc["characters"][0]["cooldowns"], doc["characters"][1]["cooldowns"][0]
+        zero["ready_at"], item["item_id"], timed["ready_at"], timed["spell_id"], timed["dur"] = 0.0, 15846.0, 1796760000.0, 17187.0, 169200.0
+        self.assertTrue(schema_accepts(doc))
+        rows = parse_cooldowns(json.dumps(doc))["rows"]
+        self.assertEqual([(row["ready_at"], row["spell_id"], row["item_id"], row["dur"]) for row in rows],
+                         [(0, 11479, None, 169200), (1796700000, None, 15846, 259200), (1796760000, 17187, None, 169200)])
+        self.assertFalse(any(type(row[key]) is float for row in rows for key in row))  # handed on as plain integers
+        for change in ({"ready_at": 1796760000.5}, {"spell_id": 1.5}, {"ready_at": 4294967296.0}):
+            bad = example()
+            bad["characters"][0]["cooldowns"][1].update(change)
+            self.assertFalse(schema_accepts(bad) or accepted(bad), change)
+        self.assertFalse(schema_accepts(example() | {"schema_version": 1.5}) or accepted(example() | {"schema_version": 1.5}))
+        with self.assertRaisesRegex(ValueError, "newer Kitguide"):
+            parse_cooldowns(json.dumps(document([]) | {"schema_version": 2.0}))
 
     def test_a_time_at_or_before_generated_at_must_be_zero(self):  # the rule a schema cannot say
         epoch = 1796655600
@@ -198,6 +204,8 @@ class CooldownsInboxTests(unittest.TestCase):
         self.put("profession-cooldowns-2026-12-06.json", document([{"display_name": "Amy", "cooldowns": [entry("Old", 1796700000)]}], "2026-12-06T10:00:00Z"))
         self.put("profession-cooldowns-2026-12-07.json", document([{"display_name": "Amy", "cooldowns": [entry("New", 1796700000)]}]))
         self.put("profession-cooldowns-broken.json", "{not json")
+        (self.inbox / "profession-cooldowns-big.json").write_bytes(b" " * (MAX_BYTES + 1))  # a too large and a newer (later) file too
+        self.put("profession-cooldowns-next.json", document([]) | {"schema_version": 2, "generated_at": "2026-12-08T15:00:00Z"})
         view = cooldowns_view(self.inbox)
         self.assertEqual([row["name"] for row in view["rows"]], ["New"])
         self.assertEqual(view["name"], "profession-cooldowns-2026-12-07.json")
@@ -210,12 +218,9 @@ class CooldownsInboxTests(unittest.TestCase):
         self.put("profession-cooldowns.json", document([]) | {"schema_version": 3})
         self.assertEqual(cooldowns_view(self.inbox)["error"], NEWER)
         self.put("profession-cooldowns.json", document([{"display_name": "Secretname", "cooldowns": [entry("x", 5)]}]))
-        error = cooldowns_view(self.inbox)["error"]
-        self.assertEqual(error, INVALID)
-
-    def test_too_large_file_is_refused(self):
+        self.assertEqual(cooldowns_view(self.inbox)["error"], INVALID)
         (self.inbox / "profession-cooldowns.json").write_bytes(b" " * (MAX_BYTES + 1))
-        self.assertIn("256 KB", cooldowns_view(self.inbox)["error"])
+        self.assertEqual(cooldowns_view(self.inbox)["error"], LARGE)
 
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
     def test_a_linked_file_or_folder_is_not_read(self):
@@ -227,8 +232,11 @@ class CooldownsInboxTests(unittest.TestCase):
             os.symlink(self.inbox, other, target_is_directory=True)
         except OSError:
             self.skipTest("symlinks not allowed")
-        self.assertEqual(cooldowns_view(self.inbox)["rows"], [])
-        self.assertEqual(cooldowns_view(other)["rows"], [])
+        self.assertEqual((cooldowns_view(self.inbox)["rows"], cooldowns_view(self.inbox)["error"]), ([], LINKED))
+        self.assertEqual((cooldowns_view(other)["rows"], cooldowns_view(other)["error"]), ([], LINKED_FOLDER))
+        self.put("profession-cooldowns-2026-12-07.json", EXAMPLE.read_text(encoding="utf-8"))  # a link never hides a good file
+        view = cooldowns_view(self.inbox)
+        self.assertEqual((view["name"], len(view["rows"]), view["error"]), ("profession-cooldowns-2026-12-07.json", 3, ""))
 
     def test_reading_changes_nothing_in_the_folder(self):
         self.put("profession-cooldowns.json", EXAMPLE.read_text(encoding="utf-8"))
@@ -249,6 +257,16 @@ class CooldownsInboxTests(unittest.TestCase):
             view = app.request("cooldowns_view", {})
         self.assertEqual(len(view["rows"]), 3)
         self.assertFalse((self.root / "user" / "waypoint-inbox.json").exists())  # nothing marked seen
+
+    def test_bridge_action_works_while_a_job_waits_or_runs(self):
+        self.put("profession-cooldowns.json", EXAMPLE.read_text(encoding="utf-8"))
+        app = Desktop(self.root / "user")
+        busy = ({"id": "w", "action": "update", "state": "waiting"}, None), (None, type("Busy", (), {"is_alive": lambda _: True})())
+        for (job, worker), reason in zip(busy, ("waiting for WoW", "still running")):
+            app.job, app._worker = job, worker
+            with self.subTest(reason), patch.dict("os.environ", {"USERPROFILE": str(self.root)}):
+                self.assertRaisesRegex(StewardError, reason, app.request, "feature_snapshot", {})  # really blocked
+                self.assertEqual((len(app.request("cooldowns_view", {})["rows"]), app.job), (3, job))  # never recorded as the job
 
     def test_the_module_writes_and_opens_nothing_itself(self):
         source = Path(cooldowns_exchange.__file__).read_text(encoding="utf-8")

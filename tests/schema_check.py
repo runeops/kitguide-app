@@ -81,8 +81,10 @@ def passes(instance, schema, root, path):
     return True
 
 
-def canonical(value):
-    return json.dumps(value, sort_keys=True)
+def canonical(value):  # const, enum, uniqueItems: 2020-12 compares numbers by value, so 1.0 equals 1
+    plain = lambda v: int(v) if isinstance(v, float) and v.is_integer() else {k: plain(c) for k, c in v.items()} \
+        if isinstance(v, dict) else [plain(c) for c in v] if isinstance(v, list) else v
+    return json.dumps(plain(value), sort_keys=True)
 
 
 def assert_schema(instance, schema, root=None, path="$"):

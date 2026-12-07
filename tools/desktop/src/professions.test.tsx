@@ -9,6 +9,7 @@ import { PROFESSION_SECTIONS, ProfessionsView } from './ProfessionsPanel';
 import panelSource from './ProfessionsPanel.tsx?raw';
 import listSource from './CooldownList.tsx?raw';
 import logicSource from './cooldowns.ts?raw';
+import appSource from './App.tsx?raw';
 import { cooldownLines, formatCt, loadCooldowns } from './cooldowns';
 import type { CooldownRow, CooldownsView } from './cooldowns';
 
@@ -40,9 +41,11 @@ describe('formatCt', () => {
 });
 
 describe('cooldownLines', () => {
-  it('sorts soonest first, even when the input is out of time order, and keeps the engine order for equal times', () => {
-    const lines = cooldownLines([row('Zed', 'B', NOW + 50), row('Amy', 'B', NOW + 50), row('Amy', 'A', NOW + 50), row('Amy', 'Late', NOW + 900), row('Amy', 'Soon', NOW + 10)], NOW);
-    expect(lines.map(line => `${line.character}:${line.name}`)).toEqual(['Amy:Soon', 'Zed:B', 'Amy:B', 'Amy:A', 'Amy:Late']);
+  it('sorts soonest first, ties by name then character, whatever the input order or ids', () => {
+    const lines = cooldownLines([row('Zed', 'B', NOW + 50, { spell_id: 3 }), row('Amy', 'B', NOW + 50, { spell_id: 107 }),
+      row('Amy', 'B', NOW + 50, { spell_id: 100 }), row('Amy', 'A', NOW + 50), row('Amy', 'Late', NOW + 900), row('Amy', 'Soon', NOW + 10)], NOW);
+    expect(lines.map(line => `${line.character}:${line.name}`)).toEqual(['Amy:Soon', 'Amy:A', 'Amy:B', 'Amy:B', 'Zed:B', 'Amy:Late']);
+    expect(lines.slice(2, 4).map(line => line.key)).toEqual(['Amy|107', 'Amy|100']); // equal on all three keys: engine order kept
   });
   it('shows Ready for zero, for a past time and for exactly now, and a time for the future', () => {
     const lines = cooldownLines([row('Amy', 'Zero', 0), row('Amy', 'Past', NOW - 1), row('Amy', 'Now', NOW), row('Amy', 'Later', NOW + 1)], NOW);
@@ -106,6 +109,11 @@ describe('Professions panel', () => {
     expect(markup.match(/<h2/g)).toHaveLength(2);
     expect(markup.indexOf('>Cooldowns</h2>')).toBeLessThan(markup.indexOf('>Other</h2>'));
     expect(markup).toContain(`other ${NOW}`);
+  });
+  it('opens the Professions page without a game installation: it is chosen before the welcome screen', () => {
+    const at = (text: string) => appSource.indexOf(text);
+    expect([at('Opening the saved collection'), at(": page === 'professions' ? <ProfessionsPanel />")].every(index => index > -1
+      && index < at(': !data?.game ? <section className="welcome">'))).toBe(true);
   });
 });
 

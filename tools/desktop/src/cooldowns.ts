@@ -19,11 +19,13 @@ export const isReady = (row: Pick<CooldownRow, 'ready_at'>, nowSeconds: number) 
 
 export type CooldownLine = { key: string; character: string; name: string; ready: boolean; readyAt: string };
 
-// Soonest first. The engine already sorts by (ready_at, name, id, character); this sort is stable, so equal
-// times keep the engine's order, and it only guards against a list that arrives out of time order.
+const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order, like the engine's sort
+
+// Soonest first, ties by cooldown name then character: the engine's order (tools/cooldowns_exchange.py). The
+// sort is stable, so rows equal on all three keep the engine's id order.
 export function cooldownLines(rows: CooldownRow[], nowSeconds: number): CooldownLine[] {
   return [...rows]
-    .sort((a, b) => a.ready_at - b.ready_at)
+    .sort((a, b) => a.ready_at - b.ready_at || order(a.name, b.name) || order(a.character, b.character))
     .map(row => {
       const ready = isReady(row, nowSeconds);
       return { key: `${row.character}|${row.spell_id ?? `item${row.item_id}`}`, character: row.character, name: row.name, ready,
