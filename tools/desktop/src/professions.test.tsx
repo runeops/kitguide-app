@@ -46,6 +46,8 @@ describe('cooldownLines', () => {
       row('Amy', 'B', NOW + 50, { spell_id: 100 }), row('Amy', 'A', NOW + 50), row('Amy', 'Late', NOW + 900), row('Amy', 'Soon', NOW + 10)], NOW);
     expect(lines.map(line => `${line.character}:${line.name}`)).toEqual(['Amy:Soon', 'Amy:A', 'Amy:B', 'Amy:B', 'Zed:B', 'Amy:Late']);
     expect(lines.slice(2, 4).map(line => line.key)).toEqual(['Amy|107', 'Amy|100']); // equal on all three keys: engine order kept
+    const odd = cooldownLines([row('Amy', '\u{1F600}', NOW), row('Amy', '\uE000', NOW), row('\u{1F600}', 'A', NOW), row('\uE000', 'A', NOW)], NOW);
+    expect(odd.map(line => `${line.character}:${line.name}`)).toEqual(['\uE000:A', '\u{1F600}:A', 'Amy:\uE000', 'Amy:\u{1F600}']); // code points, as Python sorts
   });
   it('shows Ready for zero, for a past time and for exactly now, and a time for the future', () => {
     const lines = cooldownLines([row('Amy', 'Zero', 0), row('Amy', 'Past', NOW - 1), row('Amy', 'Now', NOW), row('Amy', 'Later', NOW + 1)], NOW);
@@ -54,8 +56,7 @@ describe('cooldownLines', () => {
     expect(lines[3].readyAt).toMatch(/ CT$/);
   });
   it('keeps a spell and an item with the same id apart', () => {
-    const lines = cooldownLines([row('Amy', 'Spell', NOW + 1, { spell_id: 5 }), row('Amy', 'Item', NOW + 2, { spell_id: null, item_id: 5 })], NOW);
-    expect(new Set(lines.map(line => line.key)).size).toBe(2);
+    expect(new Set(cooldownLines([row('Amy', 'S', NOW + 1, { spell_id: 5 }), row('Amy', 'I', NOW + 2, { spell_id: null, item_id: 5 })], NOW).map(l => l.key)).size).toBe(2);
   });
 });
 

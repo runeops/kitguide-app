@@ -9,7 +9,7 @@ Error messages are fixed text and never include a character name.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import re
 from pathlib import Path
@@ -26,6 +26,7 @@ CHARACTER = {"display_name", "cooldowns"}
 ENTRY = {"spell_id", "item_id", "name", "shared_group", "ready_at", "ready_at_ct", "dur", "source", "scanned_at",
          "time_basis"}
 MAX_EPOCH = 2 ** 32 - 1
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 GENERATED_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 CT_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2} CT")
 GROUP = re.compile(r"[0-9]+")
@@ -75,16 +76,10 @@ def _text(value, pattern):
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
-def _generated(value):
-    if not _text(value, GENERATED_AT):
-        raise ValueError(INVALID)
-    try:
-        stamp = int(datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
-    except (ValueError, OverflowError, OSError):
-        raise ValueError(INVALID) from None
-    if not 0 <= stamp <= MAX_EPOCH:
-        raise ValueError(INVALID)
-    return stamp
+def _utc(seconds):
+    """ready_at in generated_at's fixed-width UTC form. The schema bounds generated_at only by its pattern, so it is
+    never parsed or range-checked: the two are compared as text, which for this form is time order."""
+    return (EPOCH + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _entry(item, character, generated):
@@ -99,7 +94,7 @@ def _entry(item, character, generated):
             and item["source"] == "Mastercraft" and item["time_basis"] == "character_updated"
             and (item["scanned_at"] is None or _text(item["scanned_at"], CT_TIME))):
         raise ValueError(INVALID)
-    if 0 < ready <= generated:
+    if ready > 0 and _utc(ready) <= generated:
         raise ValueError(INVALID)  # a cooldown already ready when the file was built must say ready_at 0
     return {"character": character, "name": item["name"], "spell_id": spell, "item_id": item_id,
             "shared_group": item["shared_group"], "ready_at": ready, "dur": dur}
@@ -114,7 +109,9 @@ def parse_cooldowns(raw):
     if not (isinstance(value, dict) and set(value) == ENVELOPE and value["format"] == FORMAT and version == VERSION
             and value["generated_by"] == "waypoint" and isinstance(value["characters"], list)):
         raise ValueError(INVALID)
-    generated = _generated(value["generated_at"])
+    generated = value["generated_at"]
+    if not _text(generated, GENERATED_AT):
+        raise ValueError(INVALID)
     rows = []
     for person in value["characters"]:
         if not (isinstance(person, dict) and set(person) == CHARACTER and _text(person["display_name"], NO_CONTROL)

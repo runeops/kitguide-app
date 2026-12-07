@@ -19,7 +19,13 @@ export const isReady = (row: Pick<CooldownRow, 'ready_at'>, nowSeconds: number) 
 
 export type CooldownLine = { key: string; character: string; name: string; ready: boolean; readyAt: string };
 
-const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order, like the engine's sort
+// Code-point order, like the engine's Python sort. JS `<` compares UTF-16 units, which puts '😀' before ''.
+const points = (text: string) => Array.from(text, char => char.codePointAt(0)!);
+const order = (a: string, b: string) => {
+  const [x, y] = [points(a), points(b)];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return x[i] - y[i];
+  return x.length - y.length;
+};
 
 // Soonest first, ties by cooldown name then character: the engine's order (tools/cooldowns_exchange.py). The
 // sort is stable, so rows equal on all three keep the engine's id order.

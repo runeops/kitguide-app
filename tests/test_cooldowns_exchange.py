@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cooldowns_exchange
 import feature_exchange
-from cooldowns_exchange import INVALID, LARGE, LINKED, LINKED_FOLDER, NEWER, cooldowns_view, parse_cooldowns
+from cooldowns_exchange import INVALID, JSON_ERROR, LARGE, LINKED, LINKED_FOLDER, NEWER, cooldowns_view, parse_cooldowns
 from addon_files import StewardError
 from desktop_bridge import READ_ACTIONS, Desktop
 from feature_exchange import INBOX_PARTS, MAX_BYTES, scan_inbox
@@ -33,6 +33,9 @@ def entry(name, ready, **extra):
 def document(characters, stamp=GENERATED):
     return {"format": "profession-cooldowns", "schema_version": 1, "generated_by": "waypoint", "generated_at": stamp,
             "characters": characters}
+
+
+one = lambda ready, stamp=GENERATED, who="Amy": document([{"display_name": who, "cooldowns": [entry("x", ready)]}], stamp)
 
 
 def passes(check, error):
@@ -143,12 +146,14 @@ class CooldownsParseTests(unittest.TestCase):
     def test_a_time_at_or_before_generated_at_must_be_zero(self):  # the rule a schema cannot say
         epoch = 1796655600
         for ready in (epoch, epoch - 1, 1):
-            with self.subTest(ready=ready):
-                doc = document([{"display_name": "Amy", "cooldowns": [entry("x", ready)]}])
-                self.assertTrue(schema_accepts(doc))
-                with self.assertRaises(ValueError):
-                    parse_cooldowns(json.dumps(doc))
-        self.assertTrue(accepted(document([{"display_name": "Amy", "cooldowns": [entry("x", epoch + 1)]}])))
+            self.assertTrue(schema_accepts(one(ready)) and not accepted(one(ready)), ready)
+        self.assertTrue(accepted(one(epoch + 1)))
+
+    def test_generated_at_is_bounded_only_by_its_pattern_like_the_schema(self):  # no date range, no calendar check
+        for stamp in ("2107-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "1960-01-01T00:00:00Z", "0000-00-00T00:00:00Z", "2026-13-45T99:99:99Z"):
+            with self.subTest(stamp):
+                self.assertTrue(schema_accepts(one(0, stamp)) and accepted(one(0, stamp)) and schema_accepts(one(2 ** 32 - 1, stamp)))
+                self.assertEqual(accepted(one(2 ** 32 - 1, stamp)), stamp < "2106")  # a ready_at must still come after it
 
     def test_a_newer_version_and_bad_json_have_their_own_plain_reason(self):
         with self.assertRaisesRegex(ValueError, "newer Kitguide"):
@@ -158,12 +163,9 @@ class CooldownsParseTests(unittest.TestCase):
                 parse_cooldowns(raw)
         self.assertEqual(parse_cooldowns(document([]))["rows"], [])
 
-    def test_error_text_never_contains_a_character_name(self):
-        doc = document([{"display_name": "Secretname", "cooldowns": [entry("x", 5)]}])  # ready_at 5 is before generated_at
-        with self.assertRaises(ValueError) as caught:
-            parse_cooldowns(json.dumps(doc))
-        self.assertNotIn("Secretname", str(caught.exception))
-        self.assertEqual(str(caught.exception), INVALID)
+    def test_error_text_never_contains_a_character_name(self):  # ready_at 5 is before generated_at; the text is fixed
+        with self.assertRaisesRegex(ValueError, "^This file is not a valid profession cooldowns file\\.$"):
+            parse_cooldowns(json.dumps(one(5, who="Secretname")))
 
 
 class CooldownsInboxTests(unittest.TestCase):
@@ -191,8 +193,7 @@ class CooldownsInboxTests(unittest.TestCase):
     def test_no_folder_or_no_file_is_an_empty_view_and_creates_nothing(self):
         self.assertEqual(cooldowns_view(self.root / "missing")["rows"], [])
         self.assertFalse((self.root / "missing").exists())
-        view = cooldowns_view(self.inbox)
-        self.assertEqual((view["found"], view["rows"], view["error"]), (False, [], ""))
+        self.assertEqual(cooldowns_view(self.inbox), {"found": False, "name": "", "generated_at": "", "rows": [], "error": ""})
         self.assertEqual(list(self.inbox.iterdir()), [])
 
     def test_the_exporters_file_name_is_read(self):
@@ -207,14 +208,12 @@ class CooldownsInboxTests(unittest.TestCase):
         (self.inbox / "profession-cooldowns-big.json").write_bytes(b" " * (MAX_BYTES + 1))  # a too large and a newer (later) file too
         self.put("profession-cooldowns-next.json", document([]) | {"schema_version": 2, "generated_at": "2026-12-08T15:00:00Z"})
         view = cooldowns_view(self.inbox)
-        self.assertEqual([row["name"] for row in view["rows"]], ["New"])
-        self.assertEqual(view["name"], "profession-cooldowns-2026-12-07.json")
+        self.assertEqual(([row["name"] for row in view["rows"]], view["name"]), (["New"], "profession-cooldowns-2026-12-07.json"))
 
     def test_only_bad_files_report_a_fixed_reason_with_no_rows(self):
         self.put("profession-cooldowns.json", "{not json")
         view = cooldowns_view(self.inbox)
-        self.assertEqual((view["found"], view["rows"]), (False, []))
-        self.assertIn("not valid JSON", view["error"])
+        self.assertEqual((view["found"], view["rows"], view["error"]), (False, [], JSON_ERROR))
         self.put("profession-cooldowns.json", document([]) | {"schema_version": 3})
         self.assertEqual(cooldowns_view(self.inbox)["error"], NEWER)
         self.put("profession-cooldowns.json", document([{"display_name": "Secretname", "cooldowns": [entry("x", 5)]}]))
