@@ -32,19 +32,19 @@ describe('goldTrend', () => {
   });
   it('words each change against the next older gold day, also a hidden one, and the oldest is the first saved day', () => {
     const rows = (history: SkillDay[]) => cells(html([who('Testa Shaman', history)]));
-    expect(rows([day('2026-12-04', 1500000), day('2026-12-05', 1650000)])).toEqual([['2026-12-05', '165g 0s 0c', 'up 15g 0s 0c'], ['2026-12-04', '150g 0s 0c', 'First saved day']]);
+    expect(rows([day('2026-12-04', 1500000), day('2026-12-05', 1650000)])).toEqual([['2026-12-05', '165g', 'up 15g'], ['2026-12-04', '150g', 'First saved day']]);
     expect(rows([day('2026-12-04', 12345), day('2026-12-05', 12345)])[0][2]).toBe('no change');
-    expect(rows([day('2026-12-04', 220000), day('2026-12-05', 20000)])[0][2]).toBe('down 20g 0s 0c');
-    expect(rows([day('2026-12-04', 9007199254740991), day('2026-12-05', 0)])[0]).toEqual(['2026-12-05', '0g 0s 0c', 'down 900719925474g 9s 91c']);
+    expect(rows([day('2026-12-04', 220000), day('2026-12-05', 20000)])[0][2]).toBe('down 20g');
+    expect(rows([day('2026-12-04', 9007199254740991), day('2026-12-05', 0)])[0]).toEqual(['2026-12-05', '0g', 'down 900719925474g 9s 91c']);
     const fifteen = rows(dates(15));
-    expect([fifteen.length, fifteen[13]]).toEqual([14, ['2026-11-02', '0g 2s 0c', 'up 0g 1s 0c']]); // against the hidden 2026-11-01
+    expect([fifteen.length, fifteen[13]]).toEqual([14, ['2026-11-02', '2s', 'up 1s']]); // against the hidden 2026-11-01
     expect(goldTrend(dates(1)).rows[0].change).toEqual({ kind: 'first' });
   });
   it('skips a day without gold: not a row, not hidden, and the next newer day compares to the last day with gold', () => {
     expect(goldTrend([day('2026-12-03', 500000), day('2026-12-04', null), day('2026-12-05', 450000)])).toEqual({ hidden: 0,
       rows: [{ date: '2026-12-05', copper: 450000, change: { kind: 'down', copper: 50000 } }, { date: '2026-12-03', copper: 500000, change: { kind: 'first' } }] });
     expect(goldTrend([...dates(14), day('2026-12-01', null)]).hidden).toBe(0);
-    expect(cells(html([who('Testu Mage', [day('2026-12-06', 0)])]))).toEqual([['2026-12-06', '0g 0s 0c', 'First saved day']]);
+    expect(cells(html([who('Testu Mage', [day('2026-12-06', 0)])]))).toEqual([['2026-12-06', '0g', 'First saved day']]);
   });
   it('says No gold saved yet, with no table, for no history, an empty one or only days without gold, and leaves the others as they are', () => {
     for (const history of [null, [], [day('2026-12-04', null)]]) {

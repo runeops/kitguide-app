@@ -33,13 +33,13 @@ describe('sinceDay', () => {
     expect(panel(testa)[0]).toBe('Between 2026-12-04 and 2026-12-05'); // not adjacent to 12-01, never called yesterday
     expect(two(day('2026-12-01', 1, null), day('2026-12-05', 1, null))[0]).toBe('Between 2026-12-01 and 2026-12-05');
   });
-  it('shows gold as from, to and a worded change through formatGold, and Unknown across a null day', () => {
+  it('shows gold as from, to and a worded change through formatGoldShort, and Unknown across a null day', () => {
     const gold = (a: number | null, b: number | null) => two(day('2026-12-04', a, null), day('2026-12-05', b, null))[1];
-    expect(gold(1500000, 1650000)).toBe('Gold: 150g 0s 0c to 165g 0s 0c, up 15g 0s 0c');
-    expect(gold(1650000, 1500000)).toBe('Gold: 165g 0s 0c to 150g 0s 0c, down 15g 0s 0c');
+    expect(gold(1500000, 1650000)).toBe('Gold: 150g to 165g, up 15g');
+    expect(gold(1650000, 1500000)).toBe('Gold: 165g to 150g, down 15g');
     expect(gold(12345, 12345)).toBe('Gold: 1g 23s 45c to 1g 23s 45c, no change');
-    expect(gold(0, 0)).toBe('Gold: 0g 0s 0c to 0g 0s 0c, no change'); // a saved 0 is a value, not Unknown
-    expect(gold(9007199254740991, 0)).toBe('Gold: 900719925474g 9s 91c to 0g 0s 0c, down 900719925474g 9s 91c');
+    expect(gold(0, 0)).toBe('Gold: 0g to 0g, no change'); // a saved 0 is a value, not Unknown
+    expect(gold(9007199254740991, 0)).toBe('Gold: 900719925474g 9s 91c to 0g, down 900719925474g 9s 91c');
     expect(gold(1500000, null)).toBe('Gold: Unknown for 2026-12-05');
     expect(gold(null, 1500000)).toBe('Gold: Unknown for 2026-12-04'); // never taken from an older day
     expect(gold(null, null)).toBe('Gold: Unknown for 2026-12-05');
@@ -56,14 +56,14 @@ describe('sinceDay', () => {
   });
   it('says Unknown for a day with no skills, keeps gold, and says no changes when both match', () => {
     expect(two(day('2026-12-04', 1, [['Tailoring', 1, 5]]), day('2026-12-05', 2, null)))
-      .toEqual(['Between 2026-12-04 and 2026-12-05', 'Gold: 0g 0s 1c to 0g 0s 2c, up 0g 0s 1c', 'Profession skills: Unknown for 2026-12-05']);
+      .toEqual(['Between 2026-12-04 and 2026-12-05', 'Gold: 1c to 2c, up 1c', 'Profession skills: Unknown for 2026-12-05']);
     expect(two(day('2026-12-04', 1, null), day('2026-12-05', 2, [['Tailoring', 1, 5]]))[2]).toBe('Profession skills: Unknown for 2026-12-04');
     expect(panel(testo)).toEqual(['Between 2026-12-05 and 2026-12-06', 'Gold: Unknown for 2026-12-06', 'No profession skill changes.']);
   });
   it('says there is nothing to compare for fewer than two days, and leaves the other characters as they are', () => {
     for (const history of [null, [], [day('2026-12-06', 0, null)]]) { expect(sinceDay(history)).toBeNull(); expect(panel({ ...testu, history })).toEqual([NOTHING]); }
     expect(lines(html([testu, testa, testi]))).toEqual(['Since your previous saved day', GAP, 'Testu Mage', NOTHING, 'Testa Shaman',
-      'Between 2026-12-04 and 2026-12-05', 'Gold: 150g 0s 0c to 165g 0s 0c, up 15g 0s 0c', 'Leatherworking 255 to 300, up 45', 'Testi Ghost', NOTHING]);
+      'Between 2026-12-04 and 2026-12-05', 'Gold: 150g to 165g, up 15g', 'Leatherworking 255 to 300, up 45', 'Testi Ghost', NOTHING]);
   });
 });
 describe('SinceDaySection', () => {

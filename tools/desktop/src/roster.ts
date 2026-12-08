@@ -8,6 +8,13 @@ import type { Profession, SkillDay } from './skills';
 export const formatGold = (copper: number) =>
   `${Math.floor(copper / 10000)}g ${Math.floor((copper % 10000) / 100)}s ${copper % 100}c`;
 
+// The roster page's short form: only the non-zero parts of formatGold, in order ("165g", "1g 50s", "1s 50c", "99c"), and
+// "0g" when all three are zero, so a saved 0 is still a value. Same integer arithmetic as formatGold.
+export function formatGoldShort(copper: number) {
+  const parts = [[Math.floor(copper / 10000), 'g'], [Math.floor((copper % 10000) / 100), 's'], [copper % 100, 'c']] as const;
+  return parts.filter(([value]) => value !== 0).map(([value, unit]) => `${value}${unit}`).join(' ') || '0g';
+}
+
 // The newest saved day that has a gold value, with its date; null when no day has one (shown as Unknown). A saved 0
 // is a value. Dates are ISO text, so string order is date order; the input order does not matter.
 export function latestGold(history: SkillDay[] | null): { copper: number; date: string } | null {

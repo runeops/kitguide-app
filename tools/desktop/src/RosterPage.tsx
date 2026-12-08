@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { formatCt } from './cooldowns';
 import { loadSkills } from './skills';
 import type { SkillsCharacter, SkillsView } from './skills';
-import { formatGold, latestGold, professionText } from './roster';
+import { formatGoldShort, latestGold, professionText } from './roster';
 import { SinceDaySection } from './SinceDaySection';
 import { GoldTrendSection } from './GoldTrendSection';
 
@@ -13,11 +13,11 @@ type RosterState = { view: SkillsView | null; error: string };
 
 const cell = (text: string | null) => (text === null ? <td className="unknown">Unknown</td> : <td>{text}</td>);
 
-// One character: everything as saved in the skills file. Gold is the newest day with gold, dated.
+// One character: everything as saved in the skills file. Gold is the newest day with gold, its saved date muted beside it.
 function Row({ person }: { person: SkillsCharacter }) {
   const gold = latestGold(person.history);
   return <tr><td>{person.display_name}</td>
-    {cell(gold === null ? null : `${formatGold(gold.copper)}, ${gold.date}`)}
+    {gold === null ? cell(null) : <td>{`${formatGoldShort(gold.copper)} `}<small>{gold.date}</small></td>}
     {cell(person.updated === null ? null : formatCt(person.updated))}
     {cell(person.professions === null ? null : person.professions.map(professionText).join(', '))}</tr>;
 }

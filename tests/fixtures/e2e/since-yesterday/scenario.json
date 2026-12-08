@@ -11,7 +11,7 @@
        "contains": ["Since your previous saved day", "Levels, quests and kills aren't in your Waypoint files yet."],
        "absent": ["yesterday"]},
       {"block": ["Testa Shaman", "Testo Druid"],
-       "contains": ["Testa Shaman", "Between 2026-12-04 and 2026-12-05", "Gold: 150g 0s 0c to 165g 0s 0c, up 15g 0s 0c", "Leatherworking 255 to 300, up 45"],
+       "contains": ["Testa Shaman", "Between 2026-12-04 and 2026-12-05", "Gold: 150g to 165g, up 15g", "Leatherworking 255 to 300, up 45"],
        "absent": ["yesterday", "skinning", "2026-12-01", "240"],
        "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testa Shaman\"", "profession-skills-2026-12-07.json#/characters/0/history/0/date=\"2026-12-01\"", "profession-skills-2026-12-07.json#/characters/0/history/1/date=\"2026-12-04\"",
                  "profession-skills-2026-12-07.json#/characters/0/history/2/date=\"2026-12-05\"", "profession-skills-2026-12-07.json#/characters/0/history/1/gold_copper=1500000", "profession-skills-2026-12-07.json#/characters/0/history/2/gold_copper=1650000",

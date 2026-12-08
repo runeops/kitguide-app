@@ -9,7 +9,7 @@ const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ request }));
 
 import { NOTE, RosterList, loadRoster } from './RosterPage';
-import { formatGold, latestGold, professionText } from './roster';
+import { formatGold, formatGoldShort, latestGold, professionText } from './roster';
 import { PROFESSION_SECTIONS } from './ProfessionsPanel';
 import type { SkillsCharacter, SkillsView } from './skills';
 import pageSource from './RosterPage.tsx?raw';
@@ -48,6 +48,11 @@ describe('roster helpers', () => {
       [10000, '1g 0s 0c'], [15000, '1g 50s 0c'], [1650000, '165g 0s 0c'], [9007199254740991, '900719925474g 9s 91c']];
     for (const [copper, text] of cases) expect(formatGold(copper)).toBe(text);
   });
+  it('formats short gold with only the non-zero parts, 0 as 0g, with the same integer arithmetic', () => {
+    const cases: [number, string][] = [[0, '0g'], [1, '1c'], [99, '99c'], [100, '1s'], [150, '1s 50c'], [9999, '99s 99c'], [10000, '1g'],
+      [15000, '1g 50s'], [15050, '1g 50s 50c'], [1650000, '165g'], [9007199254740991, '900719925474g 9s 91c']];
+    for (const [copper, text] of cases) expect(formatGoldShort(copper)).toBe(text);
+  });
   it('takes the newest day that has gold, keeps 0 as a value and gives null when no day has gold', () => {
     expect(latestGold(hide.history)).toEqual({ copper: 1650000, date: '2026-12-04' }); // not the null 2026-12-05 day
     expect(latestGold([...hide.history!].reverse())).toEqual({ copper: 1650000, date: '2026-12-04' });
@@ -63,14 +68,17 @@ describe('roster helpers', () => {
 describe('RosterList', () => {
   beforeEach(() => { retry.mockReset(); request.mockReset(); });
   it('shows one row per character in file order with gold, last saved in CT and professions, and Unknown for the rest', () => {
-    expect(rows(markup(view([weave, hide, ghost])))).toEqual([['Character', 'Gold', 'Last saved', 'Professions'],
+    expect(rows(markup(view([weave, hide, ghost])).replace(/<\/?small>/g, ''))).toEqual([['Character', 'Gold', 'Last saved', 'Professions'],
       ['Skilla Weave', 'Unknown', 'Sat, Dec 5, 1:46 PM CT', 'Tailoring 150'],
-      ['Skilla Hide', '165g 0s 0c, 2026-12-04', 'Sun, Dec 6, 5:33 PM CT', 'Leatherworking 300/300, Skinning 280/300'],
+      ['Skilla Hide', '165g 2026-12-04', 'Sun, Dec 6, 5:33 PM CT', 'Leatherworking 300/300, Skinning 280/300'],
       ['Skilla Ghost', 'Unknown', 'Unknown', 'Unknown']]);
     const html = markup(view([ghost, { ...weave, professions: [{ name: 'Mining', skill: 0, max: 300 }] }]));
     expect(html.match(/<td class="unknown">Unknown<\/td>/g)).toHaveLength(4); // muted through a class, never 0 or blank
     expect(html).not.toMatch(/<td[^>]*><\/td>|>0<|N\/A/);
     expect(html).toContain('<td>Mining 0/300</td>'); // a saved 0 is a value
+    expect(markup(view([hide]))).toContain('<td>165g <small>2026-12-04</small></td>'); // the muted date after the amount
+    expect(markup(view([{ ...ghost, history: [{ date: '2026-12-06', gold_copper: 0, skills: null }] }]))).toContain('<td>0g <small>2026-12-06</small></td>');
+    expect(html).not.toContain('<small>'); // Unknown carries no date
   });
   it('shows last saved through formatCt on both sides of a clock change, whatever the machine zone', () => {
     for (const zone of ['UTC', 'Pacific/Kiritimati', 'America/Los_Angeles']) {

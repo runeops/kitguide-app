@@ -1,5 +1,5 @@
 import type { SkillsCharacter } from './skills';
-import { formatGold } from './roster';
+import { formatGoldShort } from './roster';
 import { changeText, sinceDay } from './sinceDay';
 
 // Levels, quests and kills are in no Waypoint file yet, so the section says so instead of leaving a silent gap.
@@ -12,7 +12,7 @@ function Since({ person }: { person: SkillsCharacter }) {
   if (since === null) return <div className="panel"><h3>{person.display_name}</h3><p>{NOTHING}</p></div>;
   const { gold, skills } = since;
   return <div className="panel"><h3>{person.display_name}</h3><p>{`Between ${since.from} and ${since.to}`}</p>
-    <p>{gold.kind === 'unknown' ? `Gold: Unknown for ${gold.date}` : `Gold: ${changeText(gold.from, gold.to, formatGold)}`}</p>
+    <p>{gold.kind === 'unknown' ? `Gold: Unknown for ${gold.date}` : `Gold: ${changeText(gold.from, gold.to, formatGoldShort)}`}</p>
     {skills.kind === 'unknown' ? <p>{`Profession skills: Unknown for ${skills.date}`}</p>
       : skills.changes.length === 0 ? <p>No profession skill changes.</p>
       : skills.changes.map(change => <p key={change.name}>{`${change.name} ${changeText(change.from, change.to)}`}</p>)}</div>;
