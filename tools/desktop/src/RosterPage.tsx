@@ -5,6 +5,7 @@ import { loadSkills } from './skills';
 import type { SkillsCharacter, SkillsView } from './skills';
 import { formatGold, latestGold, professionText } from './roster';
 import { SinceDaySection } from './SinceDaySection';
+import { GoldTrendSection } from './GoldTrendSection';
 
 // Level and a login time are in no Waypoint file yet, so the page says so instead of leaving a silent gap.
 export const NOTE = "Level and last seen aren't in your Waypoint files yet. Last saved is when Mastercraft last saved the character, not when you last played it.";
@@ -22,8 +23,8 @@ function Row({ person }: { person: SkillsCharacter }) {
 }
 
 // Read-only page. Characters stay in file order: nothing is sorted, filtered or capped. extra (the Since section) sits
-// after the note, above the table; without it the markup is as before.
-export function RosterList({ view, error, onRetry, extra }: { view: SkillsView | null; error: string; onRetry: () => void; extra?: ReactNode }) {
+// after the note, above the table; below (the Gold trend section) ends the page. Without them the markup is as before.
+export function RosterList({ view, error, onRetry, extra, below }: { view: SkillsView | null; error: string; onRetry: () => void; extra?: ReactNode; below?: ReactNode }) {
   const problem = error || view?.error || '';
   const empty = view !== null && view.characters.length === 0;
   return <section className="roster"><div className="eyebrow">Your alts</div><h1>Alt roster</h1>
@@ -36,13 +37,14 @@ export function RosterList({ view, error, onRetry, extra }: { view: SkillsView |
         <p>{view.found ? 'Your profession skills file lists no characters.' : 'The roster comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
         <button onClick={onRetry}>Check again</button></div>
       : <table className="cooldown-table roster-table"><thead><tr><th scope="col">Character</th><th scope="col">Gold</th><th scope="col">Last saved</th>
-        <th scope="col">Professions</th></tr></thead><tbody>{view.characters.map((person, index) => <Row key={`${index}|${person.display_name}`} person={person} />)}</tbody></table>}
+        <th scope="col">Professions</th></tr></thead><tbody>{view.characters.map((person, index) => <Row key={`${index}|${person.display_name}`} person={person} />)}</tbody></table>}{below}
   </section>;
 }
 
-// The Since section only for a loaded view with characters and no error; the page's own states cover the rest.
-export const sinceSection = ({ view, error }: RosterState) =>
-  (view !== null && !error && !view.error && view.characters.length > 0 ? <SinceDaySection characters={view.characters} /> : undefined);
+// The Since and Gold trend sections only for a loaded view with characters and no error; the page's own states cover the rest.
+const loaded = (view: SkillsView | null, error: string): view is SkillsView => view !== null && !error && !view.error && view.characters.length > 0;
+export const sinceSection = ({ view, error }: RosterState) => (loaded(view, error) ? <SinceDaySection characters={view.characters} /> : undefined);
+export const goldSection = ({ view, error }: RosterState) => (loaded(view, error) ? <GoldTrendSection characters={view.characters} /> : undefined);
 
 export function loadRoster(show: (patch: Partial<RosterState>) => void) {
   return loadSkills().then(view => show({ view, error: '' }), reason => show({ error: reason instanceof Error ? reason.message : String(reason) }));
@@ -59,5 +61,5 @@ export default function RosterPage() {
     window.addEventListener('focus', load);
     return () => { alive.current = false; window.removeEventListener('focus', load); };
   }, [load]);
-  return <RosterList view={state.view} error={state.error} onRetry={load} extra={sinceSection(state)} />;
+  return <RosterList view={state.view} error={state.error} onRetry={load} extra={sinceSection(state)} below={goldSection(state)} />;
 }

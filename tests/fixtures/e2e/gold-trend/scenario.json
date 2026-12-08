@@ -1,0 +1,26 @@
+{
+  "id": "gold-trend",
+  "description": "The Gold trend section below the Alt roster table: per character the newest 14 saved days with gold, newest first, the change in words against the next older day with gold (a null day skipped, the 14th row against a hidden day), the exact count of older days not shown, No gold saved yet, and the sentence that played time is not in the files.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [{"file": "inbox/profession-skills-2026-12-07.json"}],
+  "pages": [{
+    "id": "roster", "nav": "Alt roster", "wait_for": "Testa Shaman", "forbid_selectors": ["progress", "meter", "[role=progressbar]", "svg", "canvas"],
+    "expect": [
+      {"block": ["Gold trend", "Testa Shaman"], "from": "Gold trend", "contains": ["Gold trend", "Played time isn't in your Waypoint files yet."]},
+      {"block": ["Testa Shaman", "Testo Druid"], "from": "Gold trend", "contains": ["Testa Shaman", "Dates are the days Mastercraft saved.", "2 older days are not shown."],
+       "rows": [["Date", "Gold", "Change"], ["2026-12-06", "220g 0s 0c", "up 10g 0s 0c"], ["2026-12-05", "210g 0s 0c", "up 10g 0s 0c"],
+                ["2026-11-28", "140g 0s 0c", "down 10g 0s 0c"], ["2026-11-27", "150g 0s 0c", "up 10g 0s 0c"],
+                ["2026-11-25", "130g 0s 0c", "no change"], ["2026-11-24", "130g 0s 0c", "up 10g 0s 0c"], ["2026-11-23", "120g 0s 0c", "up 10g 0s 0c"]], "absent": ["played", "2026-11-22", "2026-11-21", "First saved day"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testa Shaman\"", "profession-skills-2026-12-07.json#/characters/0/history/15/date=\"2026-12-06\"", "profession-skills-2026-12-07.json#/characters/0/history/14/date=\"2026-12-05\"", "profession-skills-2026-12-07.json#/characters/0/history/7/date=\"2026-11-28\"", "profession-skills-2026-12-07.json#/characters/0/history/6/date=\"2026-11-27\"", "profession-skills-2026-12-07.json#/characters/0/history/4/date=\"2026-11-25\"", "profession-skills-2026-12-07.json#/characters/0/history/3/date=\"2026-11-24\"", "profession-skills-2026-12-07.json#/characters/0/history/2/date=\"2026-11-23\"", "profession-skills-2026-12-07.json#/characters/0/history/1/date=\"2026-11-22\"", "profession-skills-2026-12-07.json#/characters/0/history/0/date=\"2026-11-21\"",
+                 "profession-skills-2026-12-07.json#/characters/0/history/15/gold_copper=2200000", "profession-skills-2026-12-07.json#/characters/0/history/14/gold_copper=2100000", "profession-skills-2026-12-07.json#/characters/0/history/13/gold_copper=2000000", "profession-skills-2026-12-07.json#/characters/0/history/8/gold_copper=1500000", "profession-skills-2026-12-07.json#/characters/0/history/7/gold_copper=1400000", "profession-skills-2026-12-07.json#/characters/0/history/6/gold_copper=1500000", "profession-skills-2026-12-07.json#/characters/0/history/5/gold_copper=1400000", "profession-skills-2026-12-07.json#/characters/0/history/4/gold_copper=1300000", "profession-skills-2026-12-07.json#/characters/0/history/3/gold_copper=1300000", "profession-skills-2026-12-07.json#/characters/0/history/2/gold_copper=1200000", "profession-skills-2026-12-07.json#/characters/0/history/1/gold_copper=1100000"]},
+      {"block": ["Testo Druid", "Testu Mage"], "from": "Gold trend", "contains": ["Testo Druid"],
+       "rows": [["Date", "Gold", "Change"], ["2026-12-05", "45g 0s 0c", "down 5g 0s 0c"], ["2026-12-03", "50g 0s 0c", "First saved day"]], "absent": ["played", "2026-12-04", "older day", "Unknown"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/1/display_name=\"Testo Druid\"", "profession-skills-2026-12-07.json#/characters/1/history/2/date=\"2026-12-05\"", "profession-skills-2026-12-07.json#/characters/1/history/2/gold_copper=450000", "profession-skills-2026-12-07.json#/characters/1/history/1/date=\"2026-12-04\"", "profession-skills-2026-12-07.json#/characters/1/history/1/gold_copper=null", "profession-skills-2026-12-07.json#/characters/1/history/0/date=\"2026-12-03\"", "profession-skills-2026-12-07.json#/characters/1/history/0/gold_copper=500000"]},
+      {"block": ["Testu Mage", "Testi Ghost"], "from": "Gold trend", "contains": ["Testu Mage"],
+       "rows": [["Date", "Gold", "Change"], ["2026-12-06", "0g 0s 0c", "First saved day"]], "absent": ["played", "older day", "Unknown"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/2/display_name=\"Testu Mage\"", "profession-skills-2026-12-07.json#/characters/2/history/0/date=\"2026-12-06\"", "profession-skills-2026-12-07.json#/characters/2/history/0/gold_copper=0"]},
+      {"block": ["Testi Ghost", null], "from": "Gold trend", "contains": ["Testi Ghost", "No gold saved yet."], "absent": ["played", "0g 0s 0c", "Date", "Change"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/3/display_name=\"Testi Ghost\"", "profession-skills-2026-12-07.json#/characters/3/history=null"]}
+    ]
+  }]
+}
