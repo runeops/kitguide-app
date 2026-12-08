@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { cooldownLines, formatCt, loadCooldowns } from './cooldowns';
 import type { CooldownsView } from './cooldowns';
-import { durabilityPercent, loadRaidReadiness, notChecked, warningSentence, warnings } from './raidReadiness';
+import { durabilityPercent, loadRaidReadiness, notChecked, uncheckedCount, uncheckedText, warningSentence, warnings } from './raidReadiness';
 import type { RaidCharacter, RaidReadinessView } from './raidReadiness';
 
 export type PageState = { view: RaidReadinessView | null; cooldowns: CooldownsView | null; error: string; cooldownsError: string };
@@ -48,13 +48,15 @@ export function RaidReadinessList({ state, nowSeconds }: { state: PageState; now
   const people = state.view?.characters ?? [];
   const problem = state.error || state.view?.error || '';
   const cooldownProblem = state.cooldownsError || state.cooldowns?.error || '';
-  const alerts = warnings(people), unchecked = notChecked(people);
+  const alerts = warnings(people), unchecked = notChecked(people), count = uncheckedText(uncheckedCount(people));
   return <section><div className="eyebrow">RAID READINESS</div><h1>Raid readiness</h1>
     <p className="subtitle">Read from your Waypoint files. Kitguide only reads them and never acts in the game.</p>
     {problem && <div className="notice error" role="alert">{problem}</div>}
     {cooldownProblem && <div className="notice error" role="alert">{cooldownProblem}</div>}
-    {alerts.length > 0 && <div className="notice" role="status" tabIndex={0}><div><p>Check these characters before the raid.</p>
-      {alerts.map((alert, index) => <p key={`${index}|${alert.display_name}`}>{warningSentence(alert)}</p>)}</div></div>}
+    {(alerts.length > 0 || count !== null) && <div className="notice" role="status" tabIndex={0}><div>
+      {alerts.length > 0 && <p>Check these characters before the raid.</p>}
+      {alerts.map((alert, index) => <p key={`${index}|${alert.display_name}`}>{warningSentence(alert)}</p>)}
+      {count !== null && <><p>{count}</p><p>Some durability or bag values are Unknown. The note under the last card names the characters.</p></>}</div></div>}
     {people.length === 0
       ? <p role="status">{state.view?.found || problem ? 'No raid readiness is listed in this file.' : 'No raid readiness yet. Put the raid-readiness file from Waypoint in your Waypoint inbox folder.'}</p>
       : people.map((person, index) => <Character key={`${index}|${person.display_name}`} person={person} cooldowns={state.cooldowns} nowSeconds={nowSeconds} />)}

@@ -48,8 +48,14 @@ export function warningSentence(w: Warning) {
 }
 
 // Characters whose durability or bags were not saved were not checked for them: named in saved order, never as OK.
+// One rule for the note under the last card and the banner's count.
+const isUnchecked = ({ durability_min, bags }: RaidCharacter) => durability_min === null || bags === null;
 export function notChecked(characters: RaidCharacter[]) {
-  const names = characters.flatMap(({ display_name, durability_min, bags }) => (durability_min === null || bags === null
-    ? [`${display_name} (${durability_min === null && bags === null ? 'durability and bags are' : durability_min === null ? 'durability is' : 'bags are'} Unknown)`] : []));
+  const names = characters.filter(isUnchecked).map(({ display_name, durability_min, bags }) =>
+    `${display_name} (${durability_min === null && bags === null ? 'durability and bags are' : durability_min === null ? 'durability is' : 'bags are'} Unknown)`);
   return names.length === 0 ? null : `Not checked: ${names.join(', ')}.`;
 }
+
+// The banner's count of those characters, never their names. Nothing to say when every character was checked.
+export const uncheckedCount = (characters: RaidCharacter[]) => characters.filter(isUnchecked).length;
+export const uncheckedText = (count: number) => (count > 0 ? `${count} ${count === 1 ? 'character' : 'characters'} not checked.` : null);

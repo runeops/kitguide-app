@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 vi.mock('./api', () => ({ request: vi.fn() }));
 
 import { RaidReadinessList } from './RaidReadinessPage';
-import { LOW_BAG_FREE, LOW_DURABILITY_PERCENT, durabilityPercent, notChecked, warnings } from './raidReadiness';
+import { LOW_BAG_FREE, LOW_DURABILITY_PERCENT, durabilityPercent, notChecked, uncheckedCount, uncheckedText, warnings } from './raidReadiness';
 import type { RaidCharacter } from './raidReadiness';
 import pageSource from './RaidReadinessPage.tsx?raw';
 import logicSource from './raidReadiness.ts?raw';
@@ -21,6 +21,7 @@ const para = (markup: string, start: string) => { const at = markup.indexOf(`<p>
 const banner = (markup: string) => { const at = markup.indexOf('<div class="notice"'); return at < 0 ? '' : markup.slice(at, markup.indexOf('</div></div>', at)); };
 const text = (markup: string) => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 const none = { durability: null, bagsFree: null, bagsTotal: null, durabilitySaved: null, bagsSaved: null };
+const HINT = 'Some durability or bag values are Unknown. The note under the last card names the characters.';
 
 describe('durability warning', () => {
   it('is a named constant of 50 and warns from the same whole percent the card shows, at both sides of the edge', () => {
@@ -59,11 +60,13 @@ describe('the banner', () => {
       + '2 bag slots are free, so make room. (Saved 2026-11-23 02:53 CT.) Testu Mage needs attention before the raid. Lowest durability is 30%, so repair before you go. (Saved 2026-11-23 02:53 CT.)');
     expect(notice).not.toMatch(/Testo Druid|<button|error|alert/);
   });
-  it('is not rendered at all when nothing warns, including when every block is Unknown', () => {
-    for (const people of [[person('Testu Mage', 0.5, 5)], [person('Testi Ghost', null, null)], []]) {
+  it('is not rendered at all when nothing warns and every block is saved, and holds only the count when blocks are Unknown', () => {
+    for (const people of [[person('Testu Mage', 0.5, 5)], []]) {
       expect(warnings(people)).toEqual([]);
       expect(render(people)).not.toContain('class="notice');
     }
+    expect(warnings([person('Testi Ghost', null, null)])).toEqual([]);
+    expect(text(banner(render([person('Testi Ghost', null, null)])))).toBe(`1 character not checked. ${HINT}`);
   });
   it('carries each saved time as written, and says Unknown for a missing one', () => {
     expect(text(banner(render([person('Testa Shaman', 0.2, 3, 68, null, null)])))).toContain('so make room. (Save time Unknown.)');
@@ -95,6 +98,33 @@ describe('Unknown', () => {
   });
 });
 
+describe('the not-checked count', () => {
+  it('counts each character once when durability or bags is Unknown, by the same rule as the note, in words', () => {
+    expect([0, 1, 2, 10].map(uncheckedText)).toEqual([null, '1 character not checked.', '2 characters not checked.', '10 characters not checked.']);
+    const mixed = [person('Testa Shaman', null, 20), person('Testo Druid', 0.9, null), person('Testu Mage', null, null), person('Testi Ghost', 0.9, 20)];
+    expect([uncheckedCount(mixed), notChecked(mixed)?.split('(').length]).toEqual([3, 4]);
+    expect([uncheckedCount([]), uncheckedCount([person('Testi Ghost', 0.9, 20)])]).toEqual([0, 0]);
+    expect(uncheckedCount(Array.from({ length: 10 }, () => person('Testu Mage', null, null)))).toBe(10);
+    expect([warnings([person('Testa Shaman', 0.3, null)]).length, uncheckedCount([person('Testa Shaman', 0.3, null)])]).toEqual([1, 1]);
+  });
+  it('is the last part of the one banner above the cards, names nobody, and leaves the warnings and the note as they were', () => {
+    const warnedOnly = banner(render([person('Testa Shaman', 0.3, 20)]));
+    expect(text(warnedOnly)).toBe('Check these characters before the raid. Testa Shaman needs attention before the raid. Lowest durability is 30%, so repair before you go. (Saved 2026-11-23 02:53 CT.)');
+    const both = render([person('Testa Shaman', 0.3, null), person('Testo Druid', 0.9, null), person('Testi Ghost', 0.9, 20)]);
+    const countOnly = render([person('Testo Druid', 0.9, null), person('Testi Ghost', 0.9, 20)]);
+    expect(banner(both)).toBe(`${warnedOnly}<p>2 characters not checked.</p><p>${HINT}</p>`);
+    expect(banner(countOnly)).toBe(`<div class="notice" role="status" tabindex="0"><div><p>1 character not checked.</p><p>${HINT}</p>`);
+    for (const markup of [both, countOnly]) {
+      expect(markup.match(/class="notice/g)).toHaveLength(1);
+      expect(markup.indexOf('<div class="notice" role="status" tabindex="0">')).toBeLessThan(markup.indexOf('<article'));
+      const added = banner(markup).slice(banner(markup).search(/<p>\d+ characters? not checked/));
+      expect(added).not.toMatch(/<button|<strong|class=/);
+      expect(text(added).replace(/^\d+ /, '')).not.toMatch(/\d|Test[a-z]|\b[A-Z]{2,}\b|!/); // no name, digit, all caps or exclamation
+    }
+    expect(both).toContain('<p>Not checked: Testa Shaman (bags are Unknown), Testo Druid (bags are Unknown).</p></section>');
+  });
+});
+
 describe('the vendored example', () => {
   const [testa, testo] = JSON.parse(exampleText).characters as RaidCharacter[];
   it('keeps the clean cards byte for byte as before this slice and names the second character as not checked', () => {
@@ -104,7 +134,9 @@ describe('the vendored example', () => {
       + '<p>Instance runs not saved.</p><h3>Cooldowns</h3><p>No cooldowns listed.</p></article><p>Not checked: Testo Druid (durability and bags are Unknown).</p></section>');
     expect(markup).toContain('<h2>Testa Shaman</h2><p>Lowest durability: 83% (lowest equipped slot)<small class="subtitle"> Saved 2026-11-23 02:53 CT</small></p>'
       + '<p>Bags: 29/68 free<small class="subtitle"> Saved 2026-11-23 02:53 CT</small></p><section class="raid-todo"');
-    expect(markup).not.toMatch(/class="notice|<strong/);
+    expect(markup).not.toContain('<strong');
+    expect(markup.match(/class="notice/g)).toHaveLength(1);
+    expect(markup.indexOf(`<div class="notice" role="status" tabindex="0"><div><p>1 character not checked.</p><p>${HINT}</p></div></div>`)).toBeLessThan(markup.indexOf('<article'));
   });
 });
 

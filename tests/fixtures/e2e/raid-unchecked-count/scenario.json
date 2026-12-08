@@ -1,0 +1,32 @@
+{
+  "id": "raid-unchecked-count",
+  "description": "The Raid readiness banner counts the characters not checked without naming them, at noon CT on Mon, Dec 7: one warning at 30%, two characters with Unknown blocks, one clean.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [{"file": "inbox/raid-readiness-2026-12-07.json"}],
+  "pages": [{
+    "id": "raid", "nav": "Raid readiness", "wait_for": "Testa Shaman",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+    "expect": [
+      {"block": ["Check these characters before the raid.", "Lowest durability: 30%"],
+       "contains": ["Check these characters before the raid.",
+                    "Testa Shaman needs attention before the raid. Lowest durability is 30%, so repair before you go. (Saved 2026-12-06 21:14 CT.)",
+                    "2 characters not checked.",
+                    "Some durability or bag values are Unknown. The note under the last card names the characters."],
+       "absent": ["testo druid", "testu mage", "testi ghost"],
+       "trace": ["raid-readiness-2026-12-07.json#/characters/0/durability_min/fraction=0.3",
+                 "raid-readiness-2026-12-07.json#/characters/0/durability_min/scanned_at=\"2026-12-06 21:14 CT\""]},
+      {"block": ["Testi Ghost", "Not checked:"],
+       "contains": ["Testi Ghost", "Lowest durability: 80% (lowest equipped slot) Saved 2026-12-04 22:05 CT", "Bags: 20/68 free Saved 2026-12-04 22:05 CT"],
+       "absent": ["low durability", "low bag space", "needs attention", "unknown"],
+       "trace": ["raid-readiness-2026-12-07.json#/characters/3/durability_min/fraction=0.8",
+                 "raid-readiness-2026-12-07.json#/characters/3/bags/free=20",
+                 "raid-readiness-2026-12-07.json#/characters/3/bags/total=68",
+                 "raid-readiness-2026-12-07.json#/characters/3/bags/scanned_at=\"2026-12-04 22:05 CT\""]},
+      {"block": ["Not checked:", null],
+       "contains": ["Not checked: Testo Druid (bags are Unknown), Testu Mage (durability and bags are Unknown)."],
+       "trace": ["raid-readiness-2026-12-07.json#/characters/1/bags=null",
+                 "raid-readiness-2026-12-07.json#/characters/2/durability_min=null",
+                 "raid-readiness-2026-12-07.json#/characters/2/bags=null"]}
+    ]
+  }]
+}
