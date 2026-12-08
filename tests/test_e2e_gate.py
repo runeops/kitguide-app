@@ -1,4 +1,5 @@
 """Real-data end-to-end gate: fixtures, engine parity, hygiene and wiring. The browser run is `npm run e2e --prefix tools/desktop`."""
+import hashlib
 import json
 import os
 import re
@@ -150,7 +151,7 @@ def scenario_copy(tmp, folder="baseline", **changes):
 
 class E2EFixtureTests(unittest.TestCase):
     def test_every_scenario_folder_passes_the_schema_and_the_allowlist(self):
-        self.assertLessEqual({"baseline", "empty"}, {path.parent.name for path in SCENARIOS})
+        self.assertLessEqual({"baseline", "empty", "goldens"}, {path.parent.name for path in SCENARIOS})
         for path in SCENARIOS:  # any folder, synthetic or real-anonymized, is accepted only by validate()
             self.assertEqual(validate(path), [], path.parent.name)
 
@@ -199,6 +200,17 @@ class E2EFixtureTests(unittest.TestCase):
                 inbox = engine.prepare_profile(path, Path(tmp) / "p")["inbox"]
                 for name, source in (engine.source_path(path, item) for item in engine.load_scenario(path)["inbox"]):
                     self.assertEqual((inbox / name).read_bytes(), source.read_bytes())
+
+    def test_the_goldens_inbox_is_the_vendored_golden_bytes(self):
+        # kitguide-data tests/fixtures/golden, sha256 as its MANIFEST.json records them; an edited byte fails
+        goldens = FIXTURES / "goldens"
+        files = json.loads((goldens / "SOURCE.json").read_text(encoding="utf-8"))["files"]
+        self.assertEqual({name: entry["sha256"][:8] for name, entry in files.items()},
+                         {"profession-cooldowns-2026-12-07.json": "281c607d", "profession-skills-2026-12-07.json": "1ba3da23", "raid-readiness-2026-12-08.json": "76bdb7e7"})
+        self.assertEqual(sorted(p.name for p in (goldens / "inbox").iterdir()), sorted(files))
+        self.assertEqual(sorted(item["file"] for item in engine.load_scenario(goldens / "scenario.json")["inbox"]), [f"inbox/{name}" for name in sorted(files)])
+        for name, entry in files.items():
+            self.assertEqual(hashlib.sha256((goldens / "inbox" / name).read_bytes()).hexdigest(), entry["sha256"], name)
 
     def test_validate_refuses_an_inbox_file_its_own_reader_does_not_accept_alone(self):
         valid = json.loads((FIXTURES / "baseline" / "inbox" / "profession-skills-2026-12-07.json").read_text(encoding="utf-8"))

@@ -1,0 +1,293 @@
+{
+  "format": "raid-readiness",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-08T12:00:00Z",
+  "characters": [
+    {
+      "display_name": "Goldfix Alpha",
+      "durability_min": {
+        "fraction": 0.9866666666666667,
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated"
+      },
+      "bags": {
+        "free": 28,
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated",
+        "total": 90
+      },
+      "attune_guide_steps_raw": {
+        "entries": [
+          {
+            "attunement": "blackrock-depths:prison-cell-key",
+            "stops": []
+          },
+          {
+            "attunement": "blackrock-depths:shadowforge-key",
+            "stops": [
+              "q3801",
+              "q3802"
+            ]
+          },
+          {
+            "attunement": "dire-maul:crescent-key",
+            "stops": []
+          },
+          {
+            "attunement": "onyxias-lair:drakefire-a",
+            "stops": [
+              "q6402",
+              "q6403",
+              "q6501",
+              "q6502"
+            ]
+          }
+        ],
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Polestar",
+        "status": "unverified",
+        "time_basis": "file_mtime"
+      },
+      "instance_runs": {
+        "runs": [
+          {
+            "entered": 1794189943,
+            "entered_ct": "2026-11-08 20:05 CT",
+            "left": 1794196316,
+            "left_ct": "2026-11-08 21:51 CT",
+            "level": 20,
+            "name": "The Hall of Thanes",
+            "xp": 5943
+          },
+          {
+            "entered": 1794375101,
+            "entered_ct": "2026-11-10 23:31 CT",
+            "left": 1794380046,
+            "left_ct": "2026-11-11 00:54 CT",
+            "level": 23,
+            "name": "Wailing Caverns",
+            "xp": 9219
+          },
+          {
+            "entered": 1794540844,
+            "entered_ct": "2026-11-12 21:34 CT",
+            "left": 1794547758,
+            "left_ct": "2026-11-12 23:29 CT",
+            "level": 32,
+            "name": "Excavation Site: Wetlands",
+            "xp": 18629
+          },
+          {
+            "entered": 1794548938,
+            "entered_ct": "2026-11-12 23:48 CT",
+            "left": 1794553945,
+            "left_ct": "2026-11-13 01:12 CT",
+            "level": 32,
+            "name": "Stormwind Stockade",
+            "xp": 2066
+          },
+          {
+            "entered": 1794630132,
+            "entered_ct": "2026-11-13 22:22 CT",
+            "left": 1794631270,
+            "left_ct": "2026-11-13 22:41 CT",
+            "level": 34,
+            "name": "Ruins of Lordaeron",
+            "xp": 0
+          },
+          {
+            "entered": 1794632564,
+            "entered_ct": "2026-11-13 23:02 CT",
+            "left": 1794634190,
+            "left_ct": "2026-11-13 23:29 CT",
+            "level": 34,
+            "name": "Shadowfang Keep",
+            "xp": 0
+          },
+          {
+            "entered": 1794636843,
+            "entered_ct": "2026-11-14 00:14 CT",
+            "left": 1794643129,
+            "left_ct": "2026-11-14 01:58 CT",
+            "level": 34,
+            "name": "City of Dalaran",
+            "xp": 11032
+          },
+          {
+            "entered": 1794687366,
+            "entered_ct": "2026-11-14 14:16 CT",
+            "left": 1794687586,
+            "left_ct": "2026-11-14 14:19 CT",
+            "level": 35,
+            "name": "City of Dalaran",
+            "xp": 0
+          },
+          {
+            "entered": 1794714963,
+            "entered_ct": "2026-11-14 21:56 CT",
+            "left": 1794717455,
+            "left_ct": "2026-11-14 22:37 CT",
+            "level": 36,
+            "name": "Gnomeregan",
+            "xp": 6305
+          },
+          {
+            "entered": 1794720058,
+            "entered_ct": "2026-11-14 23:20 CT",
+            "left": 1794723202,
+            "left_ct": "2026-11-15 00:13 CT",
+            "level": 36,
+            "name": "Razorfen Kraul",
+            "xp": 11857
+          },
+          {
+            "entered": 1794971247,
+            "entered_ct": "2026-11-17 21:07 CT",
+            "left": 1794983120,
+            "left_ct": "2026-11-18 00:25 CT",
+            "level": 40,
+            "name": "The Drowned City",
+            "xp": 33230
+          },
+          {
+            "entered": 1795061233,
+            "entered_ct": "2026-11-18 22:07 CT",
+            "left": 1795066620,
+            "left_ct": "2026-11-18 23:37 CT",
+            "level": 42,
+            "name": "Scarlet Monastery",
+            "xp": 11832
+          },
+          {
+            "entered": 1795335163,
+            "entered_ct": "2026-11-22 02:12 CT",
+            "left": 1795337898,
+            "left_ct": "2026-11-22 02:58 CT",
+            "level": 46,
+            "name": "Razorfen Downs",
+            "xp": 13026
+          },
+          {
+            "entered": 1795382777,
+            "entered_ct": "2026-11-22 15:26 CT",
+            "left": 1795385705,
+            "left_ct": "2026-11-22 16:15 CT",
+            "level": 46,
+            "name": "Krol'dok Stronghold",
+            "xp": 11729
+          },
+          {
+            "entered": 1795918656,
+            "entered_ct": "2026-11-28 20:17 CT",
+            "left": 1795923130,
+            "left_ct": "2026-11-28 21:32 CT",
+            "level": 50,
+            "name": "Zul'Farrak",
+            "xp": 31174
+          },
+          {
+            "entered": 1795925789,
+            "entered_ct": "2026-11-28 22:16 CT",
+            "left": 1795928454,
+            "left_ct": "2026-11-28 23:00 CT",
+            "level": 51,
+            "name": "Uldaman",
+            "xp": 15629
+          },
+          {
+            "entered": 1795934458,
+            "entered_ct": "2026-11-29 00:40 CT",
+            "left": 1795941849,
+            "left_ct": "2026-11-29 02:44 CT",
+            "level": 51,
+            "name": "Maraudon",
+            "xp": 47010
+          },
+          {
+            "entered": 1796009426,
+            "entered_ct": "2026-11-29 21:30 CT",
+            "left": 1796010872,
+            "left_ct": "2026-11-29 21:54 CT",
+            "level": 52,
+            "name": "Alcaz Prison",
+            "xp": 27196
+          },
+          {
+            "entered": 1796152577,
+            "entered_ct": "2026-12-01 13:16 CT",
+            "left": 1796157615,
+            "left_ct": "2026-12-01 14:40 CT",
+            "level": 53,
+            "name": "Sunken Temple",
+            "xp": 44280
+          },
+          {
+            "entered": 1796538396,
+            "entered_ct": "2026-12-06 00:26 CT",
+            "left": 1796550377,
+            "left_ct": "2026-12-06 03:46 CT",
+            "level": 58,
+            "name": "Blackrock Depths",
+            "xp": 83338
+          }
+        ],
+        "scanned_at": "2026-12-07 22:30 CT",
+        "source": "Polestar",
+        "time_basis": "file_mtime"
+      }
+    },
+    {
+      "display_name": "Goldfix Bravo",
+      "durability_min": {
+        "fraction": 1,
+        "scanned_at": "2026-11-23 20:39 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated"
+      },
+      "bags": {
+        "free": 39,
+        "scanned_at": "2026-11-23 20:39 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated",
+        "total": 68
+      },
+      "attune_guide_steps_raw": null,
+      "instance_runs": null
+    },
+    {
+      "display_name": "Goldfix Charlie",
+      "durability_min": {
+        "fraction": 0.8,
+        "scanned_at": "2026-11-25 23:02 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated"
+      },
+      "bags": {
+        "free": 46,
+        "scanned_at": "2026-11-25 23:02 CT",
+        "source": "Mastercraft",
+        "time_basis": "character_updated",
+        "total": 72
+      },
+      "attune_guide_steps_raw": null,
+      "instance_runs": null
+    },
+    {
+      "display_name": "Goldfix Delta",
+      "durability_min": null,
+      "bags": null,
+      "attune_guide_steps_raw": null,
+      "instance_runs": null
+    },
+    {
+      "display_name": "Goldfix Echo",
+      "durability_min": null,
+      "bags": null,
+      "attune_guide_steps_raw": null,
+      "instance_runs": null
+    }
+  ]
+}

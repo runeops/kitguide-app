@@ -1,0 +1,10 @@
+{
+  "repo": "kitguide-data",
+  "ref": "build/integration",
+  "path": "tests/fixtures/golden",
+  "files": {
+    "profession-cooldowns-2026-12-07.json": {"source": "profession-cooldowns.json", "commit": "ed26fcf", "sha256": "281c607ddc48d5e43a6166a317ab950ad1ef32a0b75a4878ec8fe57a69c983b1"},
+    "profession-skills-2026-12-07.json": {"source": "profession-skills.json", "commit": "ed26fcf", "sha256": "1ba3da23980b189a788235f93cf194d755dde18c83b7404ed5f4f9d205cf5d38"},
+    "raid-readiness-2026-12-08.json": {"source": "raid-readiness.json", "commit": "aab3a0d", "sha256": "76bdb7e72a54e11477c0c2a98634ca75f6c91d571b0019623a15c4fa35fbe9c6"}
+  }
+}

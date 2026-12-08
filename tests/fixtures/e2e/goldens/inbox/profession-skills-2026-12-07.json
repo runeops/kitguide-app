@@ -1,0 +1,118 @@
+{
+  "format": "profession-skills",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-07T19:00:00Z",
+  "characters": [
+    {
+      "display_name": "Goldfix Alpha",
+      "updated": null,
+      "updated_ct": null,
+      "professions": [
+        {
+          "name": "Alchemy",
+          "skill": 300,
+          "max": 300,
+          "icon": null
+        },
+        {
+          "name": "Cooking",
+          "skill": 300,
+          "max": 300,
+          "icon": null
+        },
+        {
+          "name": "First Aid",
+          "skill": 225,
+          "max": 225,
+          "icon": null
+        },
+        {
+          "name": "Fishing",
+          "skill": 264,
+          "max": 300,
+          "icon": null
+        },
+        {
+          "name": "Leatherworking",
+          "skill": 300,
+          "max": 300,
+          "icon": null
+        }
+      ],
+      "history": null
+    },
+    {
+      "display_name": "Goldfix Bravo",
+      "updated": null,
+      "updated_ct": null,
+      "professions": [
+        {
+          "name": "Cooking",
+          "skill": 4,
+          "max": 75,
+          "icon": null
+        },
+        {
+          "name": "Enchanting",
+          "skill": 150,
+          "max": 150,
+          "icon": null
+        },
+        {
+          "name": "First Aid",
+          "skill": 1,
+          "max": 75,
+          "icon": null
+        },
+        {
+          "name": "Tailoring",
+          "skill": 150,
+          "max": 150,
+          "icon": null
+        }
+      ],
+      "history": null
+    },
+    {
+      "display_name": "Goldfix Charlie",
+      "updated": null,
+      "updated_ct": null,
+      "professions": [
+        {
+          "name": "Cooking",
+          "skill": 1,
+          "max": 75,
+          "icon": null
+        },
+        {
+          "name": "Mining",
+          "skill": 2,
+          "max": 75,
+          "icon": null
+        },
+        {
+          "name": "Skinning",
+          "skill": 42,
+          "max": 75,
+          "icon": null
+        }
+      ],
+      "history": null
+    },
+    {
+      "display_name": "Goldfix Delta",
+      "updated": null,
+      "updated_ct": null,
+      "professions": null,
+      "history": null
+    },
+    {
+      "display_name": "Goldfix Echo",
+      "updated": null,
+      "updated_ct": null,
+      "professions": null,
+      "history": null
+    }
+  ]
+}

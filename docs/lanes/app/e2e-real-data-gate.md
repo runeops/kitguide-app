@@ -70,8 +70,8 @@ of its JSON `format` (a key of `FORMATS` in the test) returns found true and no 
 unsupported format, a name the reader ignores or listed twice, and a malformed file even beside a valid newer one, naming only the
 folder and the file.
 
-Shipped: `baseline` (the vendored raid-readiness example plus Test-named skills and cooldowns files that join it)
-and `empty` (the three empty-state sentences). The baseline skills file is the vendored skills example with its three
+Shipped: `baseline` (the vendored raid-readiness example plus Test-named skills and cooldowns files that join it),
+`empty` (the three empty-state sentences) and `goldens` (real anonymised data, below). The baseline skills file is the vendored skills example with its three
 names replaced by Testo Druid, Testa Shaman and Testi Ghost, because the allowlist refuses the vendored names; the
 Professions assertions cover those Test names, and the vendored names are asserted nowhere.
 
@@ -92,7 +92,14 @@ Update time not saved., No professions saved.).
 
 ## Real anonymised data
 
-None exists yet; the format is enforced so the slot is ready. A `real-anonymized` scenario adds `anonymized_by`,
+`goldens` holds Coach's golden exchange files from kitguide-data `build/integration` `tests/fixtures/golden/`, byte
+for byte: cooldowns and skills (commit ed26fcf, the 2026-12-07 day) and raid-readiness (aab3a0d, the 2026-12-08 day).
+`SOURCE.json` records each file's sha256, and a test fails if a byte differs; a `.gitattributes` keeps line endings.
+The clock is noon CT on Tue, Dec 8: after the raid-readiness file, so two transmutes show Ready and Salt Shaker a time.
+It asserts Goldfix Alpha to Echo on both pages, unknowns as the current "not saved" sentences; the all-unknown
+Delta and Echo blocks must show no digit and no N/A.
+
+A `real-anonymized` scenario adds `anonymized_by`,
 `source_snapshot_date` and `names`. Its files are exactly what the exporters write, with every display name replaced
 by a name on `names`, and each of those must be a Goldfix or Test placeholder. No SavedVariables, no Lua, no GUIDs.
 It arrives in an app-lane fixture slice under `tests/fixtures/e2e/`, never under `tests/fixtures/exchange/`

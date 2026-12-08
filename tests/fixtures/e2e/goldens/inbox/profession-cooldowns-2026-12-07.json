@@ -1,0 +1,65 @@
+{
+  "format": "profession-cooldowns",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-07T19:00:00Z",
+  "characters": [
+    {
+      "display_name": "Goldfix Alpha",
+      "cooldowns": [
+        {
+          "spell_id": 17187,
+          "item_id": null,
+          "name": "Transmute: Arcanite",
+          "shared_group": "310",
+          "ready_at": 1796703384,
+          "ready_at_ct": "2026-12-07 22:16 CT",
+          "dur": 169200,
+          "source": "Mastercraft",
+          "scanned_at": "2026-12-06 03:46 CT",
+          "time_basis": "character_updated"
+        },
+        {
+          "spell_id": 17560,
+          "item_id": null,
+          "name": "Transmute: Fire to Earth",
+          "shared_group": "310",
+          "ready_at": 1796703384,
+          "ready_at_ct": "2026-12-07 22:16 CT",
+          "dur": 169200,
+          "source": "Mastercraft",
+          "scanned_at": "2026-12-06 03:46 CT",
+          "time_basis": "character_updated"
+        },
+        {
+          "spell_id": null,
+          "item_id": 15846,
+          "name": "Salt Shaker",
+          "shared_group": null,
+          "ready_at": 1796792832,
+          "ready_at_ct": "2026-12-08 23:07 CT",
+          "dur": 255600,
+          "source": "Mastercraft",
+          "scanned_at": "2026-12-06 03:46 CT",
+          "time_basis": "character_updated"
+        }
+      ]
+    },
+    {
+      "display_name": "Goldfix Bravo",
+      "cooldowns": null
+    },
+    {
+      "display_name": "Goldfix Charlie",
+      "cooldowns": null
+    },
+    {
+      "display_name": "Goldfix Delta",
+      "cooldowns": null
+    },
+    {
+      "display_name": "Goldfix Echo",
+      "cooldowns": null
+    }
+  ]
+}

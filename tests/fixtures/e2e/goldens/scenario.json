@@ -1,0 +1,323 @@
+{
+  "id": "goldens",
+  "description": "Coach's golden exchange files from kitguide-data, byte for byte: cooldowns and skills from the 2026-12-07 day, raid-readiness from the 2026-12-08 day. Noon CT on Tue, Dec 8, after the raid-readiness file and before Salt Shaker is ready.",
+  "provenance": "real-anonymized",
+  "anonymized_by": "kitguide-data golden-exchange (box-only anonymizer)",
+  "source_snapshot_date": "2026-12-08",
+  "names": ["Goldfix Alpha", "Goldfix Bravo", "Goldfix Charlie", "Goldfix Delta", "Goldfix Echo"],
+  "clock": "2026-12-08T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"file": "inbox/raid-readiness-2026-12-08.json"},
+    {"file": "inbox/profession-skills-2026-12-07.json"},
+    {"file": "inbox/profession-cooldowns-2026-12-07.json"}
+  ],
+  "pages": [
+    {
+      "id": "raid",
+      "nav": "Raid readiness",
+      "wait_for": "Goldfix Alpha",
+      "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+      "expect": [
+        {
+          "block": ["Goldfix Alpha", "Goldfix Bravo"],
+          "contains": ["Lowest durability: 99% (lowest equipped slot) Saved 2026-12-07 22:30 CT", "Bags: 28/90 free Saved 2026-12-07 22:30 CT", "Polestar to-do, unverified", "blackrock-depths:prison-cell-key", "blackrock-depths:shadowforge-key q3801, q3802", "dire-maul:crescent-key", "onyxias-lair:drakefire-a q6402, q6403, q6501, q6502", "Saved 2026-12-07 22:30 CT", "Instance runs", "Saved 2026-12-07 22:30 CT", "Cooldowns"],
+          "rows": [
+            ["Run", "Entered", "Left", "Level", "XP"],
+            ["The Hall of Thanes", "Sun, Nov 8, 8:05 PM CT", "Sun, Nov 8, 9:51 PM CT", "20", "5943"],
+            ["Wailing Caverns", "Tue, Nov 10, 11:31 PM CT", "Wed, Nov 11, 12:54 AM CT", "23", "9219"],
+            ["Excavation Site: Wetlands", "Thu, Nov 12, 9:34 PM CT", "Thu, Nov 12, 11:29 PM CT", "32", "18629"],
+            ["Stormwind Stockade", "Thu, Nov 12, 11:48 PM CT", "Fri, Nov 13, 1:12 AM CT", "32", "2066"],
+            ["Ruins of Lordaeron", "Fri, Nov 13, 10:22 PM CT", "Fri, Nov 13, 10:41 PM CT", "34", "0"],
+            ["Shadowfang Keep", "Fri, Nov 13, 11:02 PM CT", "Fri, Nov 13, 11:29 PM CT", "34", "0"],
+            ["City of Dalaran", "Sat, Nov 14, 12:14 AM CT", "Sat, Nov 14, 1:58 AM CT", "34", "11032"],
+            ["City of Dalaran", "Sat, Nov 14, 2:16 PM CT", "Sat, Nov 14, 2:19 PM CT", "35", "0"],
+            ["Gnomeregan", "Sat, Nov 14, 9:56 PM CT", "Sat, Nov 14, 10:37 PM CT", "36", "6305"],
+            ["Razorfen Kraul", "Sat, Nov 14, 11:20 PM CT", "Sun, Nov 15, 12:13 AM CT", "36", "11857"],
+            ["The Drowned City", "Tue, Nov 17, 9:07 PM CT", "Wed, Nov 18, 12:25 AM CT", "40", "33230"],
+            ["Scarlet Monastery", "Wed, Nov 18, 10:07 PM CT", "Wed, Nov 18, 11:37 PM CT", "42", "11832"],
+            ["Razorfen Downs", "Sun, Nov 22, 2:12 AM CT", "Sun, Nov 22, 2:58 AM CT", "46", "13026"],
+            ["Krol'dok Stronghold", "Sun, Nov 22, 3:26 PM CT", "Sun, Nov 22, 4:15 PM CT", "46", "11729"],
+            ["Zul'Farrak", "Sat, Nov 28, 8:17 PM CT", "Sat, Nov 28, 9:32 PM CT", "50", "31174"],
+            ["Uldaman", "Sat, Nov 28, 10:16 PM CT", "Sat, Nov 28, 11:00 PM CT", "51", "15629"],
+            ["Maraudon", "Sun, Nov 29, 12:40 AM CT", "Sun, Nov 29, 2:44 AM CT", "51", "47010"],
+            ["Alcaz Prison", "Sun, Nov 29, 9:30 PM CT", "Sun, Nov 29, 9:54 PM CT", "52", "27196"],
+            ["Sunken Temple", "Tue, Dec 1, 1:16 PM CT", "Tue, Dec 1, 2:40 PM CT", "53", "44280"],
+            ["Blackrock Depths", "Sun, Dec 6, 12:26 AM CT", "Sun, Dec 6, 3:46 AM CT", "58", "83338"],
+            ["Cooldown", "Ready at"],
+            ["Transmute: Arcanite", "Ready"],
+            ["Transmute: Fire to Earth", "Ready"],
+            ["Salt Shaker", "Tue, Dec 8, 11:07 PM CT"]
+          ],
+          "trace": [
+            "raid-readiness-2026-12-08.json#/characters/0/durability_min/fraction=0.9866666666666667",
+            "raid-readiness-2026-12-08.json#/characters/0/durability_min/scanned_at=\"2026-12-07 22:30 CT\"",
+            "raid-readiness-2026-12-08.json#/characters/0/bags/free=28",
+            "raid-readiness-2026-12-08.json#/characters/0/bags/total=90",
+            "raid-readiness-2026-12-08.json#/characters/0/attune_guide_steps_raw/scanned_at=\"2026-12-07 22:30 CT\"",
+            "raid-readiness-2026-12-08.json#/characters/0/attune_guide_steps_raw/entries/0={\"attunement\": \"blackrock-depths:prison-cell-key\", \"stops\": []}",
+            "raid-readiness-2026-12-08.json#/characters/0/attune_guide_steps_raw/entries/1={\"attunement\": \"blackrock-depths:shadowforge-key\", \"stops\": [\"q3801\", \"q3802\"]}",
+            "raid-readiness-2026-12-08.json#/characters/0/attune_guide_steps_raw/entries/2={\"attunement\": \"dire-maul:crescent-key\", \"stops\": []}",
+            "raid-readiness-2026-12-08.json#/characters/0/attune_guide_steps_raw/entries/3={\"attunement\": \"onyxias-lair:drakefire-a\", \"stops\": [\"q6402\", \"q6403\", \"q6501\", \"q6502\"]}",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/scanned_at=\"2026-12-07 22:30 CT\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/0/name=\"The Hall of Thanes\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/0/level=20",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/0/xp=5943",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/1/name=\"Wailing Caverns\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/1/level=23",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/1/xp=9219",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/2/name=\"Excavation Site: Wetlands\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/2/level=32",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/2/xp=18629",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/3/name=\"Stormwind Stockade\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/3/level=32",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/3/xp=2066",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/4/name=\"Ruins of Lordaeron\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/4/level=34",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/4/xp=0",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/5/name=\"Shadowfang Keep\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/5/level=34",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/5/xp=0",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/6/name=\"City of Dalaran\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/6/level=34",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/6/xp=11032",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/7/name=\"City of Dalaran\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/7/level=35",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/7/xp=0",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/8/name=\"Gnomeregan\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/8/level=36",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/8/xp=6305",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/9/name=\"Razorfen Kraul\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/9/level=36",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/9/xp=11857",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/10/name=\"The Drowned City\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/10/level=40",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/10/xp=33230",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/11/name=\"Scarlet Monastery\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/11/level=42",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/11/xp=11832",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/12/name=\"Razorfen Downs\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/12/level=46",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/12/xp=13026",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/13/name=\"Krol'dok Stronghold\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/13/level=46",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/13/xp=11729",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/14/name=\"Zul'Farrak\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/14/level=50",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/14/xp=31174",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/15/name=\"Uldaman\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/15/level=51",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/15/xp=15629",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/16/name=\"Maraudon\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/16/level=51",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/16/xp=47010",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/17/name=\"Alcaz Prison\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/17/level=52",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/17/xp=27196",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/18/name=\"Sunken Temple\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/18/level=53",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/18/xp=44280",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/19/name=\"Blackrock Depths\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/19/level=58",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/19/xp=83338",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/0/entered_ct=\"2026-11-08 20:05 CT\"",
+            "raid-readiness-2026-12-08.json#/characters/0/instance_runs/runs/19/left_ct=\"2026-12-06 03:46 CT\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/0/name=\"Transmute: Arcanite\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/1/name=\"Transmute: Fire to Earth\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/2/name=\"Salt Shaker\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/0/ready_at_ct=\"2026-12-07 22:16 CT\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/1/ready_at_ct=\"2026-12-07 22:16 CT\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/2/ready_at_ct=\"2026-12-08 23:07 CT\""
+          ]
+        },
+        {
+          "block": ["Polestar to-do, unverified", "Instance runs"],
+          "from": "Goldfix Alpha",
+          "absent": ["%", "\u2713", "\u2714", "\u2705", "done", "remaining", "progress"],
+          "absent_regex": ["\\d+\\s*/\\s*\\d+", "\\d+\\s+of\\s+\\d+"]
+        },
+        {
+          "block": ["Goldfix Bravo", "Goldfix Charlie"],
+          "contains": ["Lowest durability: 100% (lowest equipped slot) Saved 2026-11-23 20:39 CT", "Bags: 39/68 free Saved 2026-11-23 20:39 CT", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "trace": [
+            "raid-readiness-2026-12-08.json#/characters/1/durability_min/fraction=1",
+            "raid-readiness-2026-12-08.json#/characters/1/durability_min/scanned_at=\"2026-11-23 20:39 CT\"",
+            "raid-readiness-2026-12-08.json#/characters/1/bags/free=39",
+            "raid-readiness-2026-12-08.json#/characters/1/bags/total=68",
+            "raid-readiness-2026-12-08.json#/characters/1/attune_guide_steps_raw=null",
+            "raid-readiness-2026-12-08.json#/characters/1/instance_runs=null",
+            "profession-cooldowns-2026-12-07.json#/characters/1/cooldowns=null"
+          ]
+        },
+        {
+          "block": ["Goldfix Charlie", "Goldfix Delta"],
+          "contains": ["Lowest durability: 80% (lowest equipped slot) Saved 2026-11-25 23:02 CT", "Bags: 46/72 free Saved 2026-11-25 23:02 CT", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "trace": [
+            "raid-readiness-2026-12-08.json#/characters/2/durability_min/fraction=0.8",
+            "raid-readiness-2026-12-08.json#/characters/2/durability_min/scanned_at=\"2026-11-25 23:02 CT\"",
+            "raid-readiness-2026-12-08.json#/characters/2/bags/free=46",
+            "raid-readiness-2026-12-08.json#/characters/2/bags/total=72",
+            "raid-readiness-2026-12-08.json#/characters/2/attune_guide_steps_raw=null",
+            "raid-readiness-2026-12-08.json#/characters/2/instance_runs=null",
+            "profession-cooldowns-2026-12-07.json#/characters/2/cooldowns=null"
+          ]
+        },
+        {
+          "block": ["Goldfix Delta", "Goldfix Echo"],
+          "contains": ["Durability not saved.", "Bags not saved.", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "trace": [
+            "raid-readiness-2026-12-08.json#/characters/3/durability_min=null",
+            "raid-readiness-2026-12-08.json#/characters/3/bags=null",
+            "raid-readiness-2026-12-08.json#/characters/3/attune_guide_steps_raw=null",
+            "raid-readiness-2026-12-08.json#/characters/3/instance_runs=null",
+            "profession-cooldowns-2026-12-07.json#/characters/3/cooldowns=null"
+          ],
+          "absent": ["n/a"],
+          "absent_regex": ["\\d"]
+        },
+        {
+          "block": ["Goldfix Echo", null],
+          "contains": ["Durability not saved.", "Bags not saved.", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "trace": [
+            "raid-readiness-2026-12-08.json#/characters/4/durability_min=null",
+            "raid-readiness-2026-12-08.json#/characters/4/bags=null",
+            "raid-readiness-2026-12-08.json#/characters/4/attune_guide_steps_raw=null",
+            "raid-readiness-2026-12-08.json#/characters/4/instance_runs=null",
+            "profession-cooldowns-2026-12-07.json#/characters/4/cooldowns=null"
+          ],
+          "absent": ["n/a"],
+          "absent_regex": ["\\d"]
+        }
+      ]
+    },
+    {
+      "id": "professions",
+      "nav": "Professions",
+      "wait_for": "Goldfix Alpha",
+      "expect": [
+        {
+          "block": ["Cooldowns", "Skills"],
+          "rows": [
+            ["Character", "Cooldown", "Ready at"],
+            ["Goldfix Alpha", "Transmute: Arcanite", "Ready"],
+            ["Goldfix Alpha", "Transmute: Fire to Earth", "Ready"],
+            ["Goldfix Alpha", "Salt Shaker", "Tue, Dec 8, 11:07 PM CT"]
+          ],
+          "trace": [
+            "profession-cooldowns-2026-12-07.json#/characters/0/display_name=\"Goldfix Alpha\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/2/name=\"Salt Shaker\"",
+            "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/2/ready_at_ct=\"2026-12-08 23:07 CT\""
+          ]
+        },
+        {
+          "block": ["Goldfix Alpha", "Goldfix Bravo"],
+          "from": "Skills",
+          "contains": ["Update time not saved.", "No skill history saved."],
+          "rows": [
+            ["Profession", "Skill", "Max"],
+            ["Alchemy", "300", "300"],
+            ["Cooking", "300", "300"],
+            ["First Aid", "225", "225"],
+            ["Fishing", "264", "300"],
+            ["Leatherworking", "300", "300"]
+          ],
+          "trace": [
+            "profession-skills-2026-12-07.json#/characters/0/updated_ct=null",
+            "profession-skills-2026-12-07.json#/characters/0/history=null",
+            "profession-skills-2026-12-07.json#/characters/0/professions/0/name=\"Alchemy\"",
+            "profession-skills-2026-12-07.json#/characters/0/professions/0/skill=300",
+            "profession-skills-2026-12-07.json#/characters/0/professions/0/max=300",
+            "profession-skills-2026-12-07.json#/characters/0/professions/1/name=\"Cooking\"",
+            "profession-skills-2026-12-07.json#/characters/0/professions/1/skill=300",
+            "profession-skills-2026-12-07.json#/characters/0/professions/1/max=300",
+            "profession-skills-2026-12-07.json#/characters/0/professions/2/name=\"First Aid\"",
+            "profession-skills-2026-12-07.json#/characters/0/professions/2/skill=225",
+            "profession-skills-2026-12-07.json#/characters/0/professions/2/max=225",
+            "profession-skills-2026-12-07.json#/characters/0/professions/3/name=\"Fishing\"",
+            "profession-skills-2026-12-07.json#/characters/0/professions/3/skill=264",
+            "profession-skills-2026-12-07.json#/characters/0/professions/3/max=300",
+            "profession-skills-2026-12-07.json#/characters/0/professions/4/name=\"Leatherworking\"",
+            "profession-skills-2026-12-07.json#/characters/0/professions/4/skill=300",
+            "profession-skills-2026-12-07.json#/characters/0/professions/4/max=300"
+          ]
+        },
+        {
+          "block": ["Goldfix Bravo", "Goldfix Charlie"],
+          "from": "Skills",
+          "contains": ["Update time not saved.", "No skill history saved."],
+          "rows": [
+            ["Profession", "Skill", "Max"],
+            ["Cooking", "4", "75"],
+            ["Enchanting", "150", "150"],
+            ["First Aid", "1", "75"],
+            ["Tailoring", "150", "150"]
+          ],
+          "trace": [
+            "profession-skills-2026-12-07.json#/characters/1/updated_ct=null",
+            "profession-skills-2026-12-07.json#/characters/1/history=null",
+            "profession-skills-2026-12-07.json#/characters/1/professions/0/name=\"Cooking\"",
+            "profession-skills-2026-12-07.json#/characters/1/professions/0/skill=4",
+            "profession-skills-2026-12-07.json#/characters/1/professions/0/max=75",
+            "profession-skills-2026-12-07.json#/characters/1/professions/1/name=\"Enchanting\"",
+            "profession-skills-2026-12-07.json#/characters/1/professions/1/skill=150",
+            "profession-skills-2026-12-07.json#/characters/1/professions/1/max=150",
+            "profession-skills-2026-12-07.json#/characters/1/professions/2/name=\"First Aid\"",
+            "profession-skills-2026-12-07.json#/characters/1/professions/2/skill=1",
+            "profession-skills-2026-12-07.json#/characters/1/professions/2/max=75",
+            "profession-skills-2026-12-07.json#/characters/1/professions/3/name=\"Tailoring\"",
+            "profession-skills-2026-12-07.json#/characters/1/professions/3/skill=150",
+            "profession-skills-2026-12-07.json#/characters/1/professions/3/max=150"
+          ]
+        },
+        {
+          "block": ["Goldfix Charlie", "Goldfix Delta"],
+          "from": "Skills",
+          "contains": ["Update time not saved.", "No skill history saved."],
+          "rows": [
+            ["Profession", "Skill", "Max"],
+            ["Cooking", "1", "75"],
+            ["Mining", "2", "75"],
+            ["Skinning", "42", "75"]
+          ],
+          "trace": [
+            "profession-skills-2026-12-07.json#/characters/2/updated_ct=null",
+            "profession-skills-2026-12-07.json#/characters/2/history=null",
+            "profession-skills-2026-12-07.json#/characters/2/professions/0/name=\"Cooking\"",
+            "profession-skills-2026-12-07.json#/characters/2/professions/0/skill=1",
+            "profession-skills-2026-12-07.json#/characters/2/professions/0/max=75",
+            "profession-skills-2026-12-07.json#/characters/2/professions/1/name=\"Mining\"",
+            "profession-skills-2026-12-07.json#/characters/2/professions/1/skill=2",
+            "profession-skills-2026-12-07.json#/characters/2/professions/1/max=75",
+            "profession-skills-2026-12-07.json#/characters/2/professions/2/name=\"Skinning\"",
+            "profession-skills-2026-12-07.json#/characters/2/professions/2/skill=42",
+            "profession-skills-2026-12-07.json#/characters/2/professions/2/max=75"
+          ]
+        },
+        {
+          "block": ["Goldfix Delta", "Goldfix Echo"],
+          "from": "Skills",
+          "contains": ["Update time not saved.", "No professions saved.", "No skill history saved."],
+          "trace": [
+            "profession-skills-2026-12-07.json#/characters/3/updated_ct=null",
+            "profession-skills-2026-12-07.json#/characters/3/history=null",
+            "profession-skills-2026-12-07.json#/characters/3/professions=null"
+          ],
+          "absent": ["n/a"],
+          "absent_regex": ["\\d"]
+        },
+        {
+          "block": ["Goldfix Echo", null],
+          "from": "Skills",
+          "contains": ["Update time not saved.", "No professions saved.", "No skill history saved."],
+          "trace": [
+            "profession-skills-2026-12-07.json#/characters/4/updated_ct=null",
+            "profession-skills-2026-12-07.json#/characters/4/history=null",
+            "profession-skills-2026-12-07.json#/characters/4/professions=null"
+          ],
+          "absent": ["n/a"],
+          "absent_regex": ["\\d"]
+        }
+      ]
+    }
+  ]
+}

@@ -14,5 +14,7 @@ Each inbox file must be accepted on its own, alone in an empty folder, by the re
 (found, no error). In an `expect` entry, `absent` (lower-cased substrings) and `absent_regex` (patterns, `i` flag) are
 wording its block must not show, case-insensitive; the baseline uses them on the Polestar block.
 
+`goldens` is real-anonymized: kitguide-data's golden exchange files, byte for byte (sha256 in its `SOURCE.json`).
+
 Exchange fixtures owned by the exporters live elsewhere; this folder belongs to the App lane.
 tests/test_e2e_gate.py checks every rule above.
