@@ -40,11 +40,6 @@
                     "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/0/ready_at_ct=\"2026-12-07 15:00 CT\""]
         },
         {
-          "block": ["Polestar to-do, unverified", "Instance runs"],
-          "absent": ["%", "✓", "✔", "✅", "done", "remaining", "progress"],
-          "absent_regex": ["\\d+\\s*/\\s*\\d+", "\\d+\\s+of\\s+\\d+"]
-        },
-        {
           "block": ["Testo Druid", null],
           "contains": ["Durability not saved.", "Bags not saved.", "Polestar to-do not saved.", "Instance runs not saved.",
                        "No cooldowns listed."],

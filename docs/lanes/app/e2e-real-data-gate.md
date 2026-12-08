@@ -49,7 +49,7 @@ Slice APP-e2e-real-data-gate-v1. Every App slice passes this gate before it land
 An `expect` entry checks one block of the page text (`block: [start, end or null]`: the whole lines from the first
 line holding `start` up to the next line holding `end`). Optional keys: `from` (look for `start` only after this
 marker, for a name that shows twice), `contains` (lines), `rows` (a table row is a line of its cells joined by a tab),
-`absent`, `absent_regex`, and `trace` (`<inbox file>#<JSON pointer>=<JSON literal>`, resolved against the fixture by
+and `trace` (`<inbox file>#<JSON pointer>=<JSON literal>`, resolved against the fixture by
 the Python test so an asserted value cannot drift from the data). Each `contains` string and each row must equal a
 whole line, never part of one, and each list must appear in the listed (saved) order. Example:
 

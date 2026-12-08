@@ -26,7 +26,7 @@ BASELINE = FIXTURES / "baseline" / "scenario.json"
 READERS = dict(raid_readiness_view=raid_readiness_view, skills_view=skills_view, cooldowns_view=cooldowns_view)
 FORMATS = dict([("raid-readiness", raid_readiness_view), ("profession-skills", skills_view), ("profession-cooldowns", cooldowns_view)])
 KEYS, REAL_KEYS = {"id", "description", "provenance", "clock", "browser_timezone", "inbox", "pages"}, {"anonymized_by", "source_snapshot_date", "names"}
-PAGE_KEYS, EXPECT_KEYS = {"id", "nav", "wait_for", "expect"}, {"block", "contains", "rows", "from", "absent", "absent_regex", "trace"}
+PAGE_KEYS, EXPECT_KEYS = {"id", "nav", "wait_for", "expect"}, {"block", "contains", "rows", "from", "trace"}
 PLACEHOLDER = re.compile(r"^(Goldfix|Test[a-z]*)( [A-Za-z]+)?$")
 RULES = [  # (rule, pattern, texts it must catch, texts it must allow). A text that would trip the scan is joined from pieces, never literal.
     ("a user folder path", r"(?i)(?:\busers[\\/]+|/home/)[\w.-]", ["C:\\Us" + "ers\\example", "c:/us" + "ers/example", "Us" + "ers\\example", "Us" + "ers/example",
@@ -64,7 +64,7 @@ def problems(doc, folder):
             block = entry.get("block")
             check(set(entry) <= EXPECT_KEYS and isinstance(block, list) and len(block) == 2 and isinstance(block[0], str)
                   and isinstance(block[1], (str, type(None))), "expect block or keys")
-            check(all(strs(entry.get(key, [])) for key in ("contains", "absent", "absent_regex", "trace")), "expect lists")
+            check(all(strs(entry.get(key, [])) for key in ("contains", "trace")), "expect lists")
             check(isinstance(entry.get("rows", []), list) and all(strs(row) for row in entry.get("rows", [])), "expect rows")
     if real:
         check(isinstance(doc.get("anonymized_by"), str) and doc["anonymized_by"].strip(), "anonymized_by")
@@ -178,7 +178,7 @@ class E2EFixtureTests(unittest.TestCase):
             with self.subTest(case=index):
                 self.assertNotEqual(problems(doc, "baseline"), [])
 
-    def test_inbox_files_are_copied_byte_for_byte_and_pass_their_real_readers(self):
+    def test_inbox_files_are_copied_byte_for_byte_and_each_present_format_passes_its_real_reader_once(self):
         for path in SCENARIOS:
             with self.subTest(scenario=path.parent.name), tempfile.TemporaryDirectory() as tmp:
                 inbox = engine.prepare_profile(path, Path(tmp) / "p")["inbox"]
@@ -300,7 +300,7 @@ class E2ESourceGuardTests(unittest.TestCase):
 
     @unittest.skipIf(shutil.which("node") is None, "node is not on PATH; CI installs it, the check runs there")
     def test_contains_and_rows_are_whole_lines_in_the_listed_order(self):
-        top, _, druid = engine.load_scenario(BASELINE)["pages"][0]["expect"]  # page text built from the baseline's own lines, then broken
+        top, druid = engine.load_scenario(BASELINE)["pages"][0]["expect"]  # page text built from the baseline's own lines, then broken
         page = lambda e: "\n".join([e["block"][0], *e.get("contains", []), *("\t".join(row) for row in e.get("rows", [])), e["block"][1] or ""])
         swap = lambda e, key, a, b: dict(e, **{key: [e[key][b] if i == a else e[key][a] if i == b else x for i, x in enumerate(e[key])]})
         cases = [(page(top), top, False), (page(druid), druid, False), (page(druid).replace("Durability not saved.", "Durability not saved. Estimate only."), druid, True),

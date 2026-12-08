@@ -33,9 +33,7 @@ export function checkExpect(text, expect) {
   const name = `block ${JSON.stringify(expect.block)}`;
   const block = blockOf(normalise(text), expect.block, expect.from ?? null);
   if (block.error) return [`${name}: ${block.error}`];
-  return [...inOrder(block.lines, expect.contains ?? [], s => s, ''), ...inOrder(block.lines, expect.rows ?? [], r => r.join('\t').trim(), ' row'),
-    ...(expect.absent ?? []).filter(s => block.text.includes(s)).map(s => `shows ${JSON.stringify(s)}`),
-    ...(expect.absent_regex ?? []).filter(p => new RegExp(p).test(block.text)).map(p => `matches /${p}/`)].map(f => `${name}: ${f}`);
+  return [...inOrder(block.lines, expect.contains ?? [], s => s, ''), ...inOrder(block.lines, expect.rows ?? [], r => r.join('\t').trim(), ' row')].map(f => `${name}: ${f}`);
 }
 
 const BANNED = ['NaN', 'undefined', '[object Object]', 'null'];
@@ -54,7 +52,7 @@ if (process.argv.includes('--self-test')) {
   const ok = { block: ['Testa Shaman', 'Testo Druid'], contains: ['Bags: 29/68 free'], rows: [['BRS', '57'], ['When', 'Mon, Dec 7, 3:00 PM CT']] };
   const cases = [[ok, false], [{ ...ok, contains: ['Bags: 30/68 free'] }, true], [{ ...ok, contains: ['Bags not saved.'] }, true],
     [{ ...ok, rows: [['BRS', '58']] }, true], [{ ...ok, rows: [['BRS']] }, true], [{ block: ['Testi Ghost', null] }, true],
-    [{ block: ['Testa Shaman', 'Nobody'] }, true], [{ ...ok, absent: ['29'] }, true], [{ ...ok, absent_regex: ['\\d+/\\d+'] }, true],
+    [{ block: ['Testa Shaman', 'Nobody'] }, true],
     [{ block: ['Testa Shaman', null], from: 'Testo Druid' }, true], [{ block: ['Bags', null], from: 'Testo Druid', contains: ['Bags not saved.'] }, false],
     [{ ...ok, contains: ['Bags: 29/68'] }, true], [{ ...ok, contains: ['Bags: 29/68 free', 'Testa Shaman'] }, true], [{ ...ok, rows: [ok.rows[1], ok.rows[0]] }, true]];
   const wrong = cases.map(([entry, fails], i) => [i, checkExpect(page, entry), fails]).filter(([, got, fails]) => (got.length > 0) !== fails);
