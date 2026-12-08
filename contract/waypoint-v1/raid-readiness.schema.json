@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waypoint.local/contract/v1/raid-readiness-exchange.schema.json",
+  "title": "raid-readiness",
+  "description": "raid-readiness/v1 (KGD-raid-readiness-exchange-v1): per character, the daily snapshot v6 fields durability_min, bags, attune_guide_steps_raw and instance_runs for the App's Raid readiness page, one file per run, written on the box by scripts/raid_readiness_export.py to exchange/outbox/<CT date>/raid-readiness-<CT date>.json from a stored v6 daily snapshot, each block copied unchanged (the $defs below equal contract/v6's). No cooldowns (the App joins its cooldowns/v1 file by display_name), no guild, GUID, slug or missing reasons. Read-only display data. Null means unknown, never [] and never 0. Rules a schema cannot say (reader: waypoint/raid_readiness_exchange.py; the box validator has no maxItems keyword): display_name values unique; bags free <= total; attunement entries sorted by attunement with unique keys, at most 32 entries and 64 stops each; at most 64 runs; entered_ct is entered in CT and left_ct is left in CT (both null together); scanned_at null or CT text; no control character (C0, DEL or C1) in any string; every integer exactly an integer 0..9007199254740991; fraction a number 0..1, never a bool. Readers reject any other schema_version.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schema_version", "generated_by", "generated_at", "characters"],
+  "properties": {
+    "format": {"type": "string", "const": "raid-readiness"},
+    "schema_version": {"type": "integer", "const": 1},
+    "generated_by": {"type": "string", "const": "waypoint"},
+    "generated_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "description": "UTC time the file was built, 1970-01-01T00:00:00Z to 2106-02-07T06:28:15Z."
+    },
+    "characters": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/character"},
+      "description": "In the snapshot's roster order."
+    }
+  },
+  "$defs": {
+    "character": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["display_name", "durability_min", "bags", "attune_guide_steps_raw", "instance_runs"],
+      "properties": {
+        "display_name": {"type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$", "description": "The v6 display_name, else the v6 name. Unique in the file."},
+        "durability_min": {"oneOf": [{"$ref": "#/$defs/durability_min"}, {"type": "null"}]},
+        "bags": {"oneOf": [{"$ref": "#/$defs/bags"}, {"type": "null"}]},
+        "attune_guide_steps_raw": {"oneOf": [{"$ref": "#/$defs/attune_guide_steps_raw"}, {"type": "null"}]},
+        "instance_runs": {"oneOf": [{"$ref": "#/$defs/instance_runs"}, {"type": "null"}]}
+      }
+    },
+    "durability_min": {
+      "type": "object",
+      "description": "Mastercraft Data.lua ReadDurability: the lowest cur/max over the equipped slots, as saved.",
+      "additionalProperties": false,
+      "required": ["fraction", "source", "scanned_at", "time_basis"],
+      "properties": {
+        "fraction": {"type": "number", "minimum": 0, "maximum": 1},
+        "source": {"type": "string", "const": "Mastercraft"},
+        "scanned_at": {
+          "oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}],
+          "description": "The character's Mastercraft updated time (its last save), not a durability or bag scan time."
+        },
+        "time_basis": {"type": "string", "const": "character_updated"}
+      }
+    },
+    "bags": {
+      "type": "object",
+      "description": "Mastercraft Data.lua ReadBags: free and total bag slots (the backpack's 16 included), as saved.",
+      "additionalProperties": false,
+      "required": ["free", "total", "source", "scanned_at", "time_basis"],
+      "properties": {
+        "free": {"type": "integer", "minimum": 0},
+        "total": {"type": "integer", "minimum": 1},
+        "source": {"type": "string", "const": "Mastercraft"},
+        "scanned_at": {
+          "oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}],
+          "description": "The character's Mastercraft updated time (its last save), not a durability or bag scan time."
+        },
+        "time_basis": {"type": "string", "const": "character_updated"}
+      }
+    },
+    "attune_guide_steps_raw": {
+      "type": "object",
+      "description": "Polestar's saved to-do list from its last guide build, not progress.",
+      "additionalProperties": false,
+      "required": ["status", "source", "scanned_at", "time_basis", "entries"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "const": "unverified",
+          "description": "Always unverified: Polestar writes the list when the attunement guide is built and does not update it as quests are done."
+        },
+        "source": {"type": "string", "const": "Polestar"},
+        "scanned_at": {
+          "oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}],
+          "description": "The per-character Polestar.lua file's modified time."
+        },
+        "time_basis": {"type": "string", "const": "file_mtime"},
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "description": "One per saved dungeonAttune key, sorted by attunement.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["attunement", "stops"],
+            "properties": {
+              "attunement": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:-]{1,80}$",
+                "description": "The saved key text (\"<dungeon>:<guide id>\")."
+              },
+              "stops": {
+                "type": "array",
+                "description": "The saved stop keys, raw, in saved order (an empty saved list is []).",
+                "items": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,40}$"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "instance_runs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "scanned_at", "time_basis", "runs"],
+      "properties": {
+        "source": {"type": "string", "const": "Polestar"},
+        "scanned_at": {
+          "oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}],
+          "description": "The per-character Polestar.lua file's modified time."
+        },
+        "time_basis": {"type": "string", "const": "file_mtime"},
+        "runs": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/instance_run"}}
+      }
+    },
+    "instance_run": {
+      "type": "object",
+      "description": "One run as Polestar saved it (Maps/Instances.lua); id, kind, since, time, zone, reset and resumed are not output.",
+      "additionalProperties": false,
+      "required": ["name", "entered", "entered_ct", "left", "left_ct", "level", "xp"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$",
+          "description": "No control character (C0, DEL or C1)."
+        },
+        "entered": {"type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Server epoch."},
+        "entered_ct": {"$ref": "#/$defs/ct_time"},
+        "left": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Server epoch; null while the run is open (no left saved)."
+        },
+        "left_ct": {"oneOf": [{"$ref": "#/$defs/ct_time"}, {"type": "null"}]},
+        "level": {"type": ["integer", "null"], "minimum": 1, "maximum": 255, "description": "Level at entry."},
+        "xp": {"type": ["integer", "null"], "minimum": 0, "description": "Experience gained during the run."}
+      }
+    },
+    "ct_time": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} CT$"}
+  }
+}

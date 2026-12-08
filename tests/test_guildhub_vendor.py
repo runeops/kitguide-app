@@ -23,9 +23,9 @@ VENDOR = ROOT / "tools" / "guildhub" / "vendor" / "v1"
 SOURCE = VENDOR.parent / "v1.SOURCE.md"
 REFUSE = VENDOR / "fixtures" / "refuse-family"
 EXAMPLES = ROOT / "contract" / "waypoint-v1" / "examples"
-KITGUIDE_DATA_SHA = "b729afd3fa52a58e4cbb9caf003f6476163c74d6"  # same pin as contract/waypoint-v1.SOURCE.md
+KITGUIDE_DATA_SHA = "38d7685b1ec2d17f86eeed4587f3985ba9c9127b"  # same pin as contract/waypoint-v1.SOURCE.md
 HUB_SHA = "cf07a4ded5b0ba8163c6168a02f07ef0d415468c"
-DIGESTS_SHA256 = "361ae040fc85a9455cfd35cf4d662024d253437092acde95bbf0189bb5655b1f"
+DIGESTS_SHA256 = "c46da635ebde008511ef01b60f293771a8e5d879e7b2da8d1ac34b4cfc8ad55b"
 DIGESTS = "DIGESTS.txt"
 # sha256sum format: 64 lowercase hex, two spaces, a relative POSIX path. LF only.
 DIGEST_LINE = re.compile(r"^([0-9a-f]{64})  ([^\s/][^\r\n]*)$")
@@ -101,9 +101,9 @@ class VendoredCopyTests(unittest.TestCase):
     def test_digests_txt_is_the_pinned_file(self):
         self.assertEqual(sha256((VENDOR / DIGESTS).read_bytes()), DIGESTS_SHA256)
 
-    def test_copy_has_the_61_files_the_hub_ships_and_the_refuse_family_copies(self):
+    def test_copy_has_the_62_files_the_hub_ships_and_the_refuse_family_copies(self):
         files = sorted(p.relative_to(VENDOR).as_posix() for p in VENDOR.rglob("*") if p.is_file() or p.is_symlink())
-        self.assertEqual(len(files), 61)
+        self.assertEqual(len(files), 62)
         for rel in (".gitattributes", DIGESTS, "README.md", "catalog.json", "envelope.schema.json", "fixtures/EXPECTED.json",
                     "fixtures/valid/share.json", "fixtures/refuse-family/SOURCE.txt"):
             self.assertIn(rel, files)

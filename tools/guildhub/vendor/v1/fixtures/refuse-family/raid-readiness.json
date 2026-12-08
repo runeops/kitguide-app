@@ -1,0 +1,29 @@
+{
+  "format": "raid-readiness",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-07T15:00:00Z",
+  "characters": [
+    {
+      "display_name": "Testa Shaman",
+      "durability_min": {"fraction": 0.83, "source": "Mastercraft", "scanned_at": "2026-11-23 02:53 CT", "time_basis": "character_updated"},
+      "bags": {"free": 29, "total": 68, "source": "Mastercraft", "scanned_at": "2026-11-23 02:53 CT", "time_basis": "character_updated"},
+      "attune_guide_steps_raw": {
+        "status": "unverified", "source": "Polestar", "scanned_at": "2026-11-23 03:09 CT", "time_basis": "file_mtime",
+        "entries": [
+          {"attunement": "blackrock-spire:seal-a", "stops": ["q4903", "i12344", "q4903"]},
+          {"attunement": "molten-core:core-a", "stops": []},
+          {"attunement": "onyxias-lair:drakefire-a", "stops": ["q6402", "q6403", "q6501", "q6502"]}
+        ]
+      },
+      "instance_runs": {
+        "source": "Polestar", "scanned_at": "2026-11-23 03:09 CT", "time_basis": "file_mtime",
+        "runs": [
+          {"name": "Blackrock Spire", "entered": 1795390000, "entered_ct": "2026-11-22 17:26 CT", "left": 1795395400, "left_ct": "2026-11-22 18:56 CT", "level": 57, "xp": 48210},
+          {"name": "Blackrock Depths", "entered": 1795410000, "entered_ct": "2026-11-22 23:00 CT", "left": null, "left_ct": null, "level": 58, "xp": 0}
+        ]
+      }
+    },
+    {"display_name": "Testo Druid", "durability_min": null, "bags": null, "attune_guide_steps_raw": null, "instance_runs": null}
+  ]
+}

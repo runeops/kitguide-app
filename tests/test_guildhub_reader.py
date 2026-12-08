@@ -66,9 +66,9 @@ def catalog_names():
 
 
 class ExpectedFixtureTests(unittest.TestCase):
-    def test_expected_lists_exactly_the_54_fixture_files(self):
+    def test_expected_lists_exactly_the_55_fixture_files(self):
         files = [rel for kind in (*GUILDHUB_KINDS, "refuse-family") for rel in fixture_files(kind)]
-        self.assertEqual(len(files), 54)
+        self.assertEqual(len(files), 55)
         self.assertEqual(sorted(EXPECTED), sorted(files))
 
     def test_every_fixture_gives_exactly_its_expected_result(self):

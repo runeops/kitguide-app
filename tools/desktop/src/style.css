@@ -89,3 +89,4 @@ dialog h3{overflow-wrap:anywhere}
 @media(max-width:800px){.addon-table.no-notes .addon-row{grid-template-columns:1fr 105px}.view-options summary{padding:7px 2px}}
 .cooldown-table{width:100%;border-collapse:collapse}.cooldown-table th,.cooldown-table td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border)}.cooldown-table th{color:var(--muted);font-weight:600;font-size:12px}.cooldown-table tr.ready td:last-child{color:var(--gold);font-weight:600}
 .skills-character+.skills-character{margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}.skills-character h3{margin:0 0 4px;color:var(--text)}
+.raid-todo ul{list-style:none;margin:0 0 6px;padding:0}.raid-todo li{overflow-wrap:anywhere;color:var(--text)}.raid-todo li span{color:var(--muted)}

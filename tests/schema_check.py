@@ -11,7 +11,7 @@ CONTRACT = Path(__file__).resolve().parents[1] / "contract" / "waypoint-v1"
 SCHEMAS = ("feature-owner-map.schema.json", "feature-plan-proposals.schema.json",
            "waypoint-suggestions.schema.json", "addon-checks.schema.json",
            "ah-prices.schema.json", "daily-snapshot.schema.json", "profession-cooldowns.schema.json",
-           "profession-skills.schema.json")
+           "profession-skills.schema.json", "raid-readiness.schema.json")
 KEYWORDS = {
     "$schema", "$id", "$defs", "$ref", "title", "description", "type", "properties", "required",
     "additionalProperties", "items", "enum", "const", "minLength", "maxLength", "minItems", "maxItems",

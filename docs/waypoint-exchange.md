@@ -70,6 +70,20 @@ character, C1 (U+0080 to U+009F) included, makes a file not valid. Kitguide does
 check `updated_ct` against `updated`, because it never reads `updated_ct`: it shows `updated`
 in CT itself.
 
+## Raid readiness
+
+A raid readiness file from Waypoint (`raid-readiness*.json`) goes in the same inbox folder.
+Kitguide reads it, read-only, on its own **Raid readiness** page (no game installation needed):
+for each character, the lowest equipped durability as a whole percent, bags as free/total, the
+instance runs with their entered and left times in Central Time (CT) or **still in**, and that
+character's cooldowns, taken from the cooldowns file above by display name. Polestar's saved
+attunement list is shown as saved text, in saved order, under **Polestar to-do, unverified**: it is
+never shown as progress and nothing is counted from it. A value the file does not have shows as
+not saved, never as 0. As with skills, the newest valid file is shown, nothing is marked seen, and
+a file that is a link, too large, not valid or from a newer version is skipped with a plain reason.
+Kitguide does not check `entered_ct` or `left_ct` against `entered` and `left`, because it never
+reads them: it shows the epochs in CT itself.
+
 ## Reading the plan without Export
 
 Waypoint may read the saved plan directly from Kitguide's local data folder,
@@ -199,8 +213,8 @@ with control characters.
 
 The contract is vendored unaltered in `contract/waypoint-v1/`: the official
 kitguide-data vendor-set (exchange schemas, their examples, and the companion
-v2 and v3 schemas, and the profession cooldowns and profession skills schemas and examples) plus the README, seed and
-schemas this repo already carried, copied from kitguide-data b729afd (see
+v2 and v3 schemas, and the profession cooldowns, profession skills and raid readiness schemas and examples) plus the README, seed and
+schemas this repo already carried, copied from kitguide-data 38d7685 (see
 `contract/waypoint-v1.SOURCE.md`). It is the only schema copy in this
 repository. Do not edit it here; copy a newer kitguide-data vendor-set over it
 instead. `tests/test_feature_exchange.py` checks the files' sha256 values and
