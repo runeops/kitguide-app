@@ -152,6 +152,10 @@ describe('page, nav and design rules', () => {
     const roster = css.split('\n').filter(line => line.includes('.roster'));
     expect(roster.length).toBeGreaterThan(0);
     expect(css).toContain('.roster .empty-symbol{color:var(--gold-text);font-family:var(--font-serif)}');
+    // PATTERNS guild table: rows on --surface, sticky header on --surface-raised, row hover on --surface-raised, 1 px --border lines.
+    expect(css).toContain('.roster-table{background:var(--surface);border:1px solid var(--border)}');
+    expect(css).toContain('.roster-table thead th{position:sticky;top:0;background:var(--surface-raised);');
+    expect(css).toContain('.roster-table tbody tr:hover{background:var(--surface-raised)}');
     for (const source of [pageSource, logicSource, roster.join('\n')]) {
       for (const word of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'localStorage', 'setInterval', 'setTimeout', 'start_job', 'waypoint_inbox_', 'tailwind', 'shadcn', '@base-ui', 'recharts', '@tanstack', 'sonner', 'number-flow']) expect(source).not.toContain(word);
       expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
