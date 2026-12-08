@@ -1,0 +1,41 @@
+{
+  "id": "alt-roster",
+  "description": "The Alt roster page at noon CT on Mon, Dec 7: four characters in file order, gold from the newest day that has gold (a saved 0 is 0g 0s 0c), Last saved in CT, a max only when saved, Unknown for the rest, and the note that level and last seen are not in the files.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [{"file": "inbox/profession-skills-2026-12-07.json"}],
+  "pages": [{
+    "id": "roster", "nav": "Alt roster", "wait_for": "Testa Shaman",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+    "expect": [
+      {"block": ["Level and last seen", "Character"],
+       "contains": ["Level and last seen aren't in your Waypoint files yet. Last saved is when Mastercraft last saved the character, not when you last played it."]},
+      {"block": ["Character", null],
+       "rows": [["Character", "Gold", "Last saved", "Professions"],
+                ["Testo Druid", "Unknown", "Sat, Dec 5, 1:46 PM CT", "Tailoring 150"],
+                ["Testa Shaman", "165g 0s 0c, 2026-12-04", "Sun, Dec 6, 5:33 PM CT", "Leatherworking 300/300, Skinning 280/300"],
+                ["Testu Mage", "0g 0s 0c, 2026-12-06", "Mon, Dec 7, 7:26 AM CT", "Mining 75/300"],
+                ["Testi Ghost", "Unknown", "Unknown", "Unknown"]],
+       "absent": ["level", "last seen"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testo Druid\"",
+                 "profession-skills-2026-12-07.json#/characters/0/updated_ct=\"2026-12-05 13:46 CT\"",
+                 "profession-skills-2026-12-07.json#/characters/0/professions/0/skill=150",
+                 "profession-skills-2026-12-07.json#/characters/0/professions/0/max=null",
+                 "profession-skills-2026-12-07.json#/characters/0/history=null",
+                 "profession-skills-2026-12-07.json#/characters/1/display_name=\"Testa Shaman\"",
+                 "profession-skills-2026-12-07.json#/characters/1/updated_ct=\"2026-12-06 17:33 CT\"",
+                 "profession-skills-2026-12-07.json#/characters/1/professions/0/max=300",
+                 "profession-skills-2026-12-07.json#/characters/1/professions/1/skill=280",
+                 "profession-skills-2026-12-07.json#/characters/1/history/1/date=\"2026-12-04\"",
+                 "profession-skills-2026-12-07.json#/characters/1/history/1/gold_copper=1650000",
+                 "profession-skills-2026-12-07.json#/characters/1/history/2/gold_copper=null",
+                 "profession-skills-2026-12-07.json#/characters/2/display_name=\"Testu Mage\"",
+                 "profession-skills-2026-12-07.json#/characters/2/updated_ct=\"2026-12-07 07:26 CT\"",
+                 "profession-skills-2026-12-07.json#/characters/2/professions/0/skill=75",
+                 "profession-skills-2026-12-07.json#/characters/2/history/0/date=\"2026-12-06\"",
+                 "profession-skills-2026-12-07.json#/characters/2/history/0/gold_copper=0",
+                 "profession-skills-2026-12-07.json#/characters/3/display_name=\"Testi Ghost\"",
+                 "profession-skills-2026-12-07.json#/characters/3/updated=null",
+                 "profession-skills-2026-12-07.json#/characters/3/professions=null"]}
+    ]
+  }]
+}

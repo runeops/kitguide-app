@@ -10,7 +10,7 @@ an integer written without a fraction or exponent (150.0 and 1e2 are refused, th
 an integer); no control character in any string, C1 (U+0080..U+009F) included, which the schema's name pattern lets
 through; generated_at from 1970-01-01T00:00:00Z to 2106-02-07T06:28:15Z, compared as text, never parsed.
 Not checked: that updated_ct is updated in CT. The app never reads updated_ct and Windows Python has no zone database.
-The view drops icon, updated_ct and gold_copper (validated, never returned) and returns skill_first, skill_last and
+The view drops icon and updated_ct (validated, never returned) and returns gold_copper, skill_first, skill_last and
 max as saved, computing nothing from them. Error messages are fixed text and never include a character name.
 """
 from __future__ import annotations
@@ -95,7 +95,7 @@ def _character(person):
             "professions": None if professions is None else
             [{"name": item["name"], "skill": item["skill"], "max": item["max"]} for item in professions],
             "history": None if history is None else
-            [{"date": day["date"], "skills": None if day["skills"] is None else
+            [{"date": day["date"], "gold_copper": day["gold_copper"], "skills": None if day["skills"] is None else
               [{"name": row["name"], "skill_first": row["skill_first"], "skill_last": row["skill_last"]} for row in day["skills"]]}
              for day in history]}
 

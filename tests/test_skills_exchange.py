@@ -44,10 +44,11 @@ skill = lambda d: day(d)["skills"][0]
 calendar = lambda n: [{"date": (date(2025, 1, 1) + timedelta(i)).isoformat(), "gold_copper": 1, "skills": None} for i in range(n)]
 
 
-def stripped(doc):  # the example as the view must return it: icon, updated_ct and gold_copper dropped, nothing else
+def stripped(doc):  # the example as the view must return it: icon and updated_ct dropped, gold_copper kept as saved
     return [{"display_name": c["display_name"], "updated": c["updated"],
              "professions": None if c["professions"] is None else [{k: p[k] for k in ("name", "skill", "max")} for p in c["professions"]],
-             "history": None if c["history"] is None else [{"date": h["date"], "skills": h["skills"]} for h in c["history"]]}
+             "history": None if c["history"] is None else
+             [{"date": h["date"], "gold_copper": h["gold_copper"], "skills": h["skills"]} for h in c["history"]]}
             for c in doc["characters"]]
 
 
@@ -58,7 +59,7 @@ class SkillsParseTests(unittest.TestCase):
         self.assertEqual(parsed["characters"], stripped(example()))
         weave, hide_, ghost = parsed["characters"]
         self.assertEqual((weave["professions"][0]["max"], weave["history"]), (None, None))
-        self.assertEqual(hide_["history"][0], {"date": "2026-12-03", "skills": None})
+        self.assertEqual(hide_["history"][0], {"date": "2026-12-03", "gold_copper": 1500000, "skills": None})
         self.assertEqual(ghost, {"display_name": "Skilla Ghost", "updated": None, "professions": None, "history": None})
 
     def test_first_and_last_come_back_as_saved_and_no_history_row_has_a_max(self):
@@ -171,6 +172,20 @@ class SkillsParseTests(unittest.TestCase):
         self.assertTrue(accepted(ok))  # code-point order, Python's default sort
         self.assertTrue(accepted(mutate(lambda d: hide(d).update(updated_ct="2000-01-01 00:00 CT"))))  # not checked against updated
         self.assertTrue(accepted(mutate(lambda d: prof(d).update(name="Leather\u00a0\u00ff"))))  # past C1 is text, not control
+
+    def test_each_day_returns_gold_copper_exactly_as_saved_and_its_rules_are_unchanged(self):
+        days = parse_skills(EXAMPLE.read_bytes())["characters"][1]["history"]
+        self.assertEqual([d["gold_copper"] for d in days], [1500000, 1650000, None])  # null stays null, never 0
+        gold_of = lambda value: json.dumps(mutate(lambda d: day(d).update(gold_copper=value)))
+        refused = "^" + INVALID.replace(".", "\\.") + "$"
+        for gold in (0, 2 ** 53 - 1):
+            kept = parse_skills(gold_of(gold))["characters"][1]["history"][1]["gold_copper"]
+            self.assertEqual((type(kept), kept), (int, gold))
+        for bad in (1.0, 1500000.0, True, False, -1, 2 ** 53, "1"):  # refused exactly as before this view change
+            with self.subTest(gold=bad):
+                self.assertRaisesRegex(ValueError, refused, parse_skills, gold_of(bad))
+        raw = EXAMPLE.read_text(encoding="utf-8").replace('"gold_copper": 1650000', '"gold_copper": 1.65e6')
+        self.assertRaisesRegex(ValueError, refused, parse_skills, raw)  # an exponent, as before
 
     def test_a_newer_version_and_bad_json_have_their_own_plain_reason(self):
         with self.assertRaisesRegex(ValueError, "newer Kitguide"):

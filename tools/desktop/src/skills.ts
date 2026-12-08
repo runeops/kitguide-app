@@ -5,7 +5,9 @@ import { request } from './api';
 // no max. updated is a unix epoch in seconds; date is the player's local calendar day as saved.
 export type Profession = { name: string; skill: number; max: number | null };
 export type DaySkill = { name: string; skill_first: number; skill_last: number };
-export type SkillDay = { date: string; skills: DaySkill[] | null };
+// gold_copper is the day's gold in copper as saved (an integer the engine checked), null when not saved: never 0 for
+// unknown. The Skills section ignores it; the Alt roster shows the newest saved value.
+export type SkillDay = { date: string; gold_copper: number | null; skills: DaySkill[] | null };
 export type SkillsCharacter = { display_name: string; updated: number | null; professions: Profession[] | null; history: SkillDay[] | null };
 export type SkillsView = { found: boolean; name: string; generated_at: string; characters: SkillsCharacter[]; error: string };
 

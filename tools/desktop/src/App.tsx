@@ -4,6 +4,7 @@ import ErrorNotice from './ErrorNotice';
 import ProfessionsPanel from './ProfessionsPanel';
 import ReadyBadge from './ReadyBadge.tsx'; // explicit: './ReadyBadge' would find readyBadge.ts first on Windows
 import RaidReadinessPage from './RaidReadinessPage';
+import RosterPage from './RosterPage';
 import FeatureEditor from './FeatureEditor';
 import GuildSharingStatus, { useGuildSharing } from './GuildSharingStatus';
 import InboxBanner, { discardStaleDraft, dismissInbox, watchInbox } from './InboxBanner';
@@ -90,7 +91,7 @@ function StoragePanel({disabled}: {disabled: boolean}) {
 
 export default function App() {
   const [data, setData] = useState<Snapshot | null>(null);
-  const [page, setPage] = useState<Page>('updates');
+  const [page, setPage] = useState<Page | 'roster'>('updates'); // 'roster' sits here: the Page line above is pinned by readyBadge.test
   const [foreground, setForeground] = useState(false);
   const [starting, setStarting] = useState(false);
   const [connected, setConnected] = useState(false);
@@ -477,6 +478,7 @@ export default function App() {
         <button className={page === 'collection' ? 'active' : ''} onClick={() => setPage('collection')}><span>▦</span> Collection <b>{packages.length || ''}</b></button>
         <button className={page === 'professions' ? 'active' : ''} onClick={() => setPage('professions')}><span>⚒</span> Professions <ReadyBadge /></button>
         <button className={page === 'raid' ? 'active' : ''} onClick={() => setPage('raid')}><span>⚔</span> Raid readiness</button>
+        <button className={page === 'roster' ? 'active' : ''} onClick={() => setPage('roster')}><span>☰</span> Alt roster</button>
         <button className={page === 'settings' || page === 'features' ? 'active' : ''} onClick={() => setPage('settings')}><span>⚙</span> Tools & settings</button>
       </nav>
       <footer><small>Kitguide{data?.version ? ` ${data.version}` : ''} · Windows preview</small></footer>
@@ -610,6 +612,7 @@ export default function App() {
       {!connected && !error ? <p role="status">Opening the saved collection…</p>
       : page === 'professions' ? <ProfessionsPanel /> // Reads only the Waypoint inbox folder, so it needs no game installation.
       : page === 'raid' ? <RaidReadinessPage /> // Read-only like Professions; it needs no game installation either.
+      : page === 'roster' ? <RosterPage /> // Reads only the skills file, so it needs no game installation.
       : !data?.game ? <section className="welcome"><div className="eyebrow">WELCOME TO KITGUIDE</div><h1>Your adventures.<br />Your addons.</h1><p>Bring your own collection. We’ll keep the changes clear and the updates simple.</p><button className="primary large" disabled={busy} onClick={() => void run(chooseGame)}>Choose WoW installation <span>→</span></button><div className="welcome-details"><div><b>1</b><strong>Choose your game</strong><span>Your WoW Forever folder.</span></div><div><b>2</b><strong>Add what you love</strong><span>Paste a GitHub or CurseForge link.</span></div><div><b>3</b><strong>Update & play</strong><span>Clear changes, settings kept.</span></div></div><small>No bundled addons. No account required. AI is optional.</small></section>
       : page === 'features' ? <section><button className="text-button" onClick={() => setPage('settings')}>Back to Tools & settings</button><h1>Feature owners</h1><p className="subtitle">One job, a clear owner. Pair addons when they have different roles. Export the plan, or import a Waypoint file you moved yourself.</p><FeatureEditor onBusy={featureBusy} onInstall={openSuggestedInstall} reloadToken={planReload} /></section>
       : page === 'settings' ? <section><div className="eyebrow">MAKE IT YOURS</div><h1>Tools & settings</h1><p className="subtitle">The details are here when you need them.</p><div className="settings-grid">

@@ -1,0 +1,56 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { formatCt } from './cooldowns';
+import { loadSkills } from './skills';
+import type { SkillsCharacter, SkillsView } from './skills';
+import { formatGold, latestGold, professionText } from './roster';
+
+// Level and a login time are in no Waypoint file yet, so the page says so instead of leaving a silent gap.
+export const NOTE = "Level and last seen aren't in your Waypoint files yet. Last saved is when Mastercraft last saved the character, not when you last played it.";
+type RosterState = { view: SkillsView | null; error: string };
+
+const cell = (text: string | null) => (text === null ? <td className="unknown">Unknown</td> : <td>{text}</td>);
+
+// One character: everything as saved in the skills file. Gold is the newest day with gold, dated.
+function Row({ person }: { person: SkillsCharacter }) {
+  const gold = latestGold(person.history);
+  return <tr><td>{person.display_name}</td>
+    {cell(gold === null ? null : `${formatGold(gold.copper)}, ${gold.date}`)}
+    {cell(person.updated === null ? null : formatCt(person.updated))}
+    {cell(person.professions === null ? null : person.professions.map(professionText).join(', '))}</tr>;
+}
+
+// Read-only page. Characters stay in file order: nothing is sorted, filtered or capped.
+export function RosterList({ view, error, onRetry }: { view: SkillsView | null; error: string; onRetry: () => void }) {
+  const problem = error || view?.error || '';
+  const empty = view !== null && view.characters.length === 0;
+  return <section className="roster"><div className="eyebrow">ALT ROSTER</div><h1>Alt roster</h1>
+    <p className="subtitle">Read from your profession skills file. Kitguide only reads your Waypoint files and never acts in the game.</p>
+    <p>{NOTE}</p>
+    {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The roster isn't shown. Try again.</p>
+      <details><summary>Details</summary>{problem}</details><button onClick={onRetry}>Try again</button></div>
+      : view === null ? <p role="status">Reading your profession skills file.</p>
+      : empty ? <div className="empty compact" role="status"><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
+        <p>{view.found ? 'Your profession skills file lists no characters.' : 'The roster comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
+        <button onClick={onRetry}>Check again</button></div>
+      : <table className="cooldown-table roster-table"><thead><tr><th scope="col">Character</th><th scope="col">Gold</th><th scope="col">Last saved</th>
+        <th scope="col">Professions</th></tr></thead><tbody>{view.characters.map((person, index) => <Row key={`${index}|${person.display_name}`} person={person} />)}</tbody></table>}
+  </section>;
+}
+
+export function loadRoster(show: (patch: Partial<RosterState>) => void) {
+  return loadSkills().then(view => show({ view, error: '' }), reason => show({ error: reason instanceof Error ? reason.message : String(reason) }));
+}
+
+// Loads when it opens, when the window regains focus and on Check again, like the Skills section. No timer.
+export default function RosterPage() {
+  const [state, setState] = useState<RosterState>({ view: null, error: '' });
+  const alive = useRef(true);
+  const load = useCallback(() => void loadRoster(patch => { if (alive.current) setState(old => ({ ...old, ...patch })); }), []);
+  useEffect(() => {
+    alive.current = true;
+    load();
+    window.addEventListener('focus', load);
+    return () => { alive.current = false; window.removeEventListener('focus', load); };
+  }, [load]);
+  return <RosterList view={state.view} error={state.error} onRetry={load} />;
+}
