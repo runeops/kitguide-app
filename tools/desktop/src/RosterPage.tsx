@@ -23,13 +23,13 @@ function Row({ person }: { person: SkillsCharacter }) {
 export function RosterList({ view, error, onRetry }: { view: SkillsView | null; error: string; onRetry: () => void }) {
   const problem = error || view?.error || '';
   const empty = view !== null && view.characters.length === 0;
-  return <section className="roster"><div className="eyebrow">ALT ROSTER</div><h1>Alt roster</h1>
+  return <section className="roster"><div className="eyebrow">Your alts</div><h1>Alt roster</h1>
     <p className="subtitle">Read from your profession skills file. Kitguide only reads your Waypoint files and never acts in the game.</p>
     <p>{NOTE}</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The roster isn't shown. Try again.</p>
       <details><summary>Details</summary>{problem}</details><button onClick={onRetry}>Try again</button></div>
       : view === null ? <p role="status">Reading your profession skills file.</p>
-      : empty ? <div className="empty compact" role="status"><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
+      : empty ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
         <p>{view.found ? 'Your profession skills file lists no characters.' : 'The roster comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
         <button onClick={onRetry}>Check again</button></div>
       : <table className="cooldown-table roster-table"><thead><tr><th scope="col">Character</th><th scope="col">Gold</th><th scope="col">Last saved</th>

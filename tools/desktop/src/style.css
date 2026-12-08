@@ -91,4 +91,4 @@ dialog h3{overflow-wrap:anywhere}
 .skills-character+.skills-character{margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}.skills-character h3{margin:0 0 4px;color:var(--text)}
 .raid-todo ul{list-style:none;margin:0 0 6px;padding:0}.raid-todo li{overflow-wrap:anywhere;color:var(--text)}.raid-todo li span{color:var(--muted)}
 .roster-table{background:var(--surface);border:1px solid var(--border)}.roster-table thead th{background:var(--surface-raised);font-size:var(--text-md)}
-.roster-table td{color:var(--text)}.roster-table td.unknown{color:var(--muted)}.roster .notice details{flex-basis:100%}
+.roster-table td{color:var(--text)}.roster-table td.unknown{color:var(--muted)}.roster .notice details{flex-basis:100%}.roster .empty-symbol{color:var(--gold-text);font-family:var(--font-serif)}

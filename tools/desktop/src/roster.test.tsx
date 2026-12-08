@@ -89,7 +89,10 @@ describe('RosterList', () => {
       expect(html.match(/level|last seen/gi), label).toEqual(['Level', 'last seen']); // only inside the note
       expect(html.indexOf(NOTE), label).toBeLessThan(html.indexOf('<details') >>> 0);
       expect(html, label).not.toMatch(/!|N\/A|Addonwell/);
+      const labels = [...html.matchAll(/<(?:div class="eyebrow"|h1|h2|button|th scope="col")>([^<]*)</g)].map(m => m[1]);
+      for (const text of labels) expect(text, label).toBe(text[0] + text.slice(1).toLowerCase()); // sentence case, never all caps
     }
+    expect(markup(null)).toContain('<div class="eyebrow">Your alts</div><h1>Alt roster</h1>');
   });
   it('has a header of exactly Character, Gold, Last saved and Professions, and no Level column', () => {
     const html = markup(view([hide]));
@@ -106,6 +109,9 @@ describe('RosterList', () => {
       found[0].props.onClick();
     }
     expect(retry).toHaveBeenCalledTimes(2);
+    for (const v of [view([], { found: false }), view([])]) { // PATTERNS empty state: a serif K glyph above the heading
+      expect(markup(v)).toContain('<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div><h2>');
+    }
     expect(markup(null)).toContain('<p role="status">Reading your profession skills file.</p>');
     expect(buttons(list(null))).toEqual([]);
   });
@@ -145,6 +151,7 @@ describe('page, nav and design rules', () => {
     const css: string = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
     const roster = css.split('\n').filter(line => line.includes('.roster'));
     expect(roster.length).toBeGreaterThan(0);
+    expect(css).toContain('.roster .empty-symbol{color:var(--gold-text);font-family:var(--font-serif)}');
     for (const source of [pageSource, logicSource, roster.join('\n')]) {
       for (const word of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'localStorage', 'setInterval', 'setTimeout', 'start_job', 'waypoint_inbox_', 'tailwind', 'shadcn', '@base-ui', 'recharts', '@tanstack', 'sonner', 'number-flow']) expect(source).not.toContain(word);
       expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
