@@ -44,7 +44,7 @@ describe('a character', () => {
     for (const text of ['<h2>Testa Shaman</h2>', 'Lowest durability: 83% (lowest equipped slot)', 'Saved 2026-11-23 02:53 CT', 'Bags: 29/68 free',
       'Polestar to-do, unverified', 'blackrock-spire:seal-a', 'Blackrock Depths', 'Saved 2026-11-23 03:09 CT', 'Mooncloth']) expect(markup).toContain(text);
     const second = markup.slice(markup.indexOf('<h2>Testo Druid</h2>'));
-    for (const text of ['Durability: Unknown.', 'Bags: Unknown.', 'Polestar to-do: Unknown.', 'Instance runs: Unknown.', 'No cooldowns listed.']) expect(second).toContain(text);
+    for (const text of ['Durability: Unknown.', 'Bags: Unknown.', '<h3>Polestar to-do, unverified</h3><p>Unknown.</p>', '<h3>Instance runs</h3><p>Unknown.</p>', 'No cooldowns listed.']) expect(second).toContain(text);
     expect(second).not.toMatch(/<table|<li/);
     expect(text(second)).not.toMatch(/\d/); // never 0, 0% or an empty list
   });
@@ -67,7 +67,11 @@ describe('Unknown is Unknown', () => {
     const card = text(render([ghost]).slice(render([ghost]).indexOf('<article')));
     const skills = text(renderToStaticMarkup(<SkillList view={{ found: true, name: 'profession-skills.json', generated_at: '2026-12-07T15:00:00Z', error: '',
       characters: [{ display_name: 'Skilla Ghost', updated: null, professions: null, history: null }] }} />));
-    for (const words of ['Durability: Unknown.', 'Bags: Unknown.', 'Polestar to-do: Unknown.', 'Instance runs: Unknown.']) expect(card).toContain(words);
+    for (const words of [/Durability: Unknown\./, /Bags: Unknown\./, /Polestar to-do, unverified\s+Unknown\./, /Instance runs\s+Unknown\./]) expect(card).toMatch(words);
+    const ghostCard = render([ghost]);
+    expect(todoBlock(ghostCard)).toBe('<section class="raid-todo" aria-label="Polestar to-do"><h3>Polestar to-do, unverified</h3><p>Unknown.</p>');
+    expect(between(ghostCard, '<h3>Instance runs</h3>', '<h3>Cooldowns</h3>')).toBe('<h3>Instance runs</h3><p>Unknown.</p>');
+    expect(ghostCard).not.toMatch(/Polestar to-do: Unknown|Instance runs: Unknown/); // the heading is not repeated in the body
     expect(raid.match(/Saved: Unknown\./g)).toHaveLength(4); // each saved time: durability, bags, to-do and runs
     for (const words of ['Updated: Unknown.', 'No professions saved.', 'No skill history saved.']) expect(skills).toContain(words);
     for (const page of [raid, skills]) expect(page).not.toMatch(/not saved|N\/A/i);
@@ -93,7 +97,7 @@ describe('Polestar to-do', () => {
     expect(order.every((index, i) => index > -1 && (i === 0 || index > order[i - 1]))).toBe(true);
     expect(block).toContain('<li><code>molten-core:core-a</code> <span></span></li>');
     expect(todoBlock(render([emptyOnly]))).toContain('<ul><li><code>molten-core:core-a</code> <span></span></li></ul><p class="subtitle">Saved 2026-11-23 03:09 CT</p>');
-    expect(todoBlock(render([testo]))).toContain('<p>Polestar to-do: Unknown.</p>');
+    expect(todoBlock(render([testo]))).toContain('<h3>Polestar to-do, unverified</h3><p>Unknown.</p>');
     expect(pageSource).not.toMatch(/entries\.length|stops\.length|\.reduce\(/);
   });
 });

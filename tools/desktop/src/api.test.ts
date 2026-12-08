@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ageLabel } from './age';
 import { updatable, progressPercent, itemProgressPercent, jobOutcome, jobContinuation, retryPlan, retryableItems, retryPayload, publisherProject, request, elapsedAge, updateCounts, mayAutoRefresh, heroCopy } from './api';
 import type { Addon, Continuation, Job, JobItem, Snapshot } from './api';
 const invoke = vi.hoisted(() => vi.fn());
@@ -24,10 +25,25 @@ describe('Visible update decisions', () => {
   });
   it('shows elapsed age for last-seen candidates, including unknown timestamps', () => {
     const now = Date.parse('2026-11-26T12:00:00Z');
-    expect(elapsedAge('2026-11-26T09:00:00Z', now)).toBe('3 hr ago');
-    expect(elapsedAge('2026-11-25T12:00:00Z', now)).toBe('1 day ago');
-    expect(elapsedAge('invalid', now)).toBe('age unknown');
-    expect(elapsedAge('2026-11-27T12:00:00Z', now)).toBe('age unknown');
+    expect(elapsedAge('2026-11-26T09:00:00Z', now)).toBe('3 h old');
+    expect(elapsedAge('2026-11-25T12:00:00Z', now)).toBe('1 day old');
+    expect(elapsedAge('invalid', now)).toBe('age Unknown');
+    expect(elapsedAge('2026-11-27T12:00:00Z', now)).toBe('age Unknown');
+  });
+  it('reads ages in the COPY wording at every boundary, the same as the ready badge, and never says ago', () => {
+    const now = Date.parse('2026-11-26T12:00:00Z');
+    const at = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+    const cases: [number, string][] = [[0, 'just now'], [59, 'just now'], [60, '1 min old'], [300, '5 min old'], [59 * 60, '59 min old'],
+      [3600, '1 h old'], [3 * 3600, '3 h old'], [23 * 3600, '23 h old'], [24 * 3600, '1 day old'], [47 * 3600, '1 day old'], [48 * 3600, '2 days old']];
+    for (const [seconds, words] of cases) {
+      expect(elapsedAge(at(seconds), now)).toBe(words);
+      expect(ageLabel(at(seconds), now)).toBe(words);
+    }
+    expect(elapsedAge(at(-300), now)).toBe('just now'); // up to 5 minutes ahead is still read
+    expect(elapsedAge(new Date(now + 300_001).toISOString(), now)).toBe('age Unknown');
+    expect(elapsedAge(undefined, now)).toBe('age Unknown');
+    const outputs = [...cases.map(([seconds]) => elapsedAge(at(seconds), now)), elapsedAge('invalid', now), elapsedAge(undefined, now)];
+    for (const words of outputs) expect(words).not.toMatch(/\bago\b|\bhr\b|\b[A-Z]{2,}\b|!/);
   });
   it('counts cached candidates separately from fresh available updates', () => {
     const candidate = {} as Addon['candidate'];

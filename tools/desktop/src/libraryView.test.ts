@@ -379,7 +379,7 @@ describe('AW-27 status in words, not colour alone', () => {
 
   it('maps every status value to text with a decorative glyph', () => {
     expect(status('alpha')).toEqual({ text: 'Available update', icon: '↑', tone: 'available' });
-    expect(status('bravo')).toEqual({ text: 'Last seen · 3 hr ago', icon: '◷', tone: 'last-seen' });
+    expect(status('bravo')).toEqual({ text: 'Last seen · 3 h old', icon: '◷', tone: 'last-seen' });
     expect(status('charlie')).toEqual({ text: 'Available update · Beta', icon: '↑', tone: 'available' });
     expect(status('delta')).toEqual({ text: 'Up to date', icon: '✓', tone: 'current' });
     expect(status('echo')).toEqual({ text: 'Choose manually', icon: '!', tone: 'attention' });
@@ -390,8 +390,8 @@ describe('AW-27 status in words, not colour alone', () => {
     expect(status('juliet')).toEqual({ text: 'Some future status', icon: '•', tone: 'neutral' });
     // A Last seen row with no recorded time falls back to the check time, then to an honest unknown.
     const lastSeen = { ...packages[1], last_seen_at: undefined };
-    expect(rowStatus(lastSeen, '2026-11-27T11:30:00Z', NOW).text).toBe('Last seen · 30 min ago');
-    expect(rowStatus(lastSeen, undefined, NOW).text).toBe('Last seen · age unknown');
+    expect(rowStatus(lastSeen, '2026-11-27T11:30:00Z', NOW).text).toBe('Last seen · 30 min old');
+    expect(rowStatus(lastSeen, undefined, NOW).text).toBe('Last seen · age Unknown');
   });
 
   it('every row in the fixture has readable status text, and tones that share a colour differ in words', () => {

@@ -26,12 +26,12 @@ function Character({ person, cooldowns, nowSeconds }: { person: RaidCharacter; c
       {warned !== undefined && warned.bagsFree !== null && <strong> Low bag space: make room before you go.</strong>}</p>
     <section className="raid-todo" aria-label="Polestar to-do">
       <h3>Polestar to-do, unverified</h3>
-      {todo === null ? <p>Polestar to-do: Unknown.</p> : <><ul>{todo.entries.map(entry =>
+      {todo === null ? <p>Unknown.</p> : <><ul>{todo.entries.map(entry =>
         <li key={entry.attunement}><code>{entry.attunement}</code> <span>{entry.stops.join(', ')}</span></li>)}</ul>
         <p className="subtitle">{saved(todo.scanned_at)}</p></>}
     </section>
     <h3>Instance runs</h3>
-    {runs === null ? <p>Instance runs: Unknown.</p> : <><table className="cooldown-table"><thead><tr><th scope="col">Run</th>
+    {runs === null ? <p>Unknown.</p> : <><table className="cooldown-table"><thead><tr><th scope="col">Run</th>
       <th scope="col">Entered</th><th scope="col">Left</th><th scope="col">Level</th><th scope="col">XP</th></tr></thead>
       <tbody>{runs.runs.map((run, index) => <tr key={`${index}|${run.name}`}><td>{run.name}</td><td>{formatCt(run.entered)}</td>
         <td>{run.left === null ? 'still in' : formatCt(run.left)}</td><td>{run.level ?? ''}</td><td>{run.xp ?? ''}</td></tr>)}</tbody></table>

@@ -86,7 +86,7 @@ function body(status: GuildSharing, now: number) {
   if (status.state !== 'sharing') return summary;
   // Every shown value carries its source and age; unknown is said, never blank or 0 (KITGUIDE hard rule 10).
   const source = status.source && SOURCES[status.source] ? SOURCES[status.source] : 'Unknown (not recorded)';
-  const age = status.observed_at && Number.isFinite(Date.parse(status.observed_at)) ? `Read ${elapsedAge(status.observed_at, now)}` : 'Read: Unknown (not recorded)';
+  const age = status.observed_at && Number.isFinite(Date.parse(status.observed_at)) ? elapsedAge(status.observed_at, now) : 'Read: Unknown (not recorded)';
   return <>{summary}<small>Source: {source} · {age}</small></>;
 }
 

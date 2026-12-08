@@ -130,8 +130,8 @@ describe('the vendored example', () => {
   it('keeps the clean cards byte for byte as before this slice and names the second character as not checked', () => {
     const markup = render([testa, testo]);
     expect(markup).toContain('<article class="panel" aria-label="Raid readiness of Testo Druid"><h2>Testo Druid</h2><p>Durability: Unknown.</p><p>Bags: Unknown.</p>'
-      + '<section class="raid-todo" aria-label="Polestar to-do"><h3>Polestar to-do, unverified</h3><p>Polestar to-do: Unknown.</p></section><h3>Instance runs</h3>'
-      + '<p>Instance runs: Unknown.</p><h3>Cooldowns</h3><p>No cooldowns listed.</p></article><p>Not checked: Testo Druid (durability and bags are Unknown).</p></section>');
+      + '<section class="raid-todo" aria-label="Polestar to-do"><h3>Polestar to-do, unverified</h3><p>Unknown.</p></section><h3>Instance runs</h3>'
+      + '<p>Unknown.</p><h3>Cooldowns</h3><p>No cooldowns listed.</p></article><p>Not checked: Testo Druid (durability and bags are Unknown).</p></section>');
     expect(markup).toContain('<h2>Testa Shaman</h2><p>Lowest durability: 83% (lowest equipped slot)<small class="subtitle"> Saved 2026-11-23 02:53 CT</small></p>'
       + '<p>Bags: 29/68 free<small class="subtitle"> Saved 2026-11-23 02:53 CT</small></p><section class="raid-todo"');
     expect(markup).not.toContain('<strong');

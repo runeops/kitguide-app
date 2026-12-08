@@ -41,7 +41,7 @@ describe('GuildSharingStatus states', () => {
     const html = render({ ...base, state: 'sharing', reason: null, source: 'addon_files', observed_at: '2027-01-15T07:55:00.000Z',
       received_at: NOW - 4 * 60_000, expires_at: NOW + 30 * 86_400_000 });
     expect(text(html)).toContain('On. Your installed addons are shared with your guild.');
-    expect(text(html)).toContain('Source: addon files · Read 5 min ago');
+    expect(text(html)).toContain('Source: addon files · 5 min old');
   });
 
   it('sharing with an unknown source or age says Unknown with a reason, never blank or 0', () => {

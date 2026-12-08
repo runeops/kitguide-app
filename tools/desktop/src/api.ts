@@ -137,12 +137,12 @@ export function heroCopy(state: {installation: Snapshot['installation_state'] | 
 }
 export function elapsedAge(value?: string, now = Date.now()): string {
   const observed = value ? Date.parse(value) : NaN;
-  if (!Number.isFinite(observed) || observed - now > 5 * 60 * 1000) return 'age unknown';
+  if (!Number.isFinite(observed) || observed - now > 5 * 60 * 1000) return 'age Unknown';
   const seconds = Math.max(0, Math.floor((now - observed) / 1000));
   if (seconds < 60) return 'just now';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} hr ago`;
-  return `${Math.floor(seconds / 86400)} ${seconds < 172800 ? 'day' : 'days'} ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min old`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h old`;
+  return `${Math.floor(seconds / 86400)} ${seconds < 172800 ? 'day' : 'days'} old`;
 }
 // A percentage only from a measured amount and a known positive total. Anything else is
 // indeterminate (undefined): never estimated from a publisher size, elapsed time or an ETA.
