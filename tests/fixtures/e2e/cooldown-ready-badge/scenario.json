@@ -1,0 +1,21 @@
+{
+  "id": "cooldown-ready-badge",
+  "description": "The baseline inbox at noon CT on Mon, Dec 7: Transmute: Arcanite is ready (11:30 CT) and Salt Shaker is not (15:00 CT), so the Professions nav count is 1.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "raid-readiness-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-skills-2026-12-07.json", "as": "profession-skills-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-cooldowns-2026-12-07.json", "as": "profession-cooldowns-2026-12-07.json"}
+  ],
+  "pages": [{
+    "id": "professions", "nav": "Professions", "wait_for": "Testi Ghost",
+    "expect": [
+      {"block": ["Professions", "Raid readiness"], "contains": ["Professions", "1"]},
+      {"block": ["Cooldowns", "Skills"],
+       "rows": [["Character", "Cooldown", "Ready at"], ["Testa Shaman", "Transmute: Arcanite", "Ready"], ["Testa Shaman", "Salt Shaker", "Mon, Dec 7, 3:00 PM CT"]],
+       "trace": ["profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/1/name=\"Transmute: Arcanite\"",
+                 "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/1/ready_at=1796664600",
+                 "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/0/name=\"Salt Shaker\""]}
+    ]
+  }]
+}

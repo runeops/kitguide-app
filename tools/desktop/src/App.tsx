@@ -2,6 +2,7 @@ import AdoptionEditor from './AdoptionEditor';
 import AddonModules, { countsText, recipeCountsText } from './AddonModules';
 import ErrorNotice from './ErrorNotice';
 import ProfessionsPanel from './ProfessionsPanel';
+import ReadyBadge from './ReadyBadge.tsx'; // explicit: './ReadyBadge' would find readyBadge.ts first on Windows
 import RaidReadinessPage from './RaidReadinessPage';
 import FeatureEditor from './FeatureEditor';
 import GuildSharingStatus, { useGuildSharing } from './GuildSharingStatus';
@@ -474,7 +475,7 @@ export default function App() {
       <nav aria-label="Main navigation">
         <button className={page === 'updates' ? 'active' : ''} onClick={() => setPage('updates')}><span>↻</span> Updates <b>{updates.length || ''}</b></button>
         <button className={page === 'collection' ? 'active' : ''} onClick={() => setPage('collection')}><span>▦</span> Collection <b>{packages.length || ''}</b></button>
-        <button className={page === 'professions' ? 'active' : ''} onClick={() => setPage('professions')}><span>⚒</span> Professions</button>
+        <button className={page === 'professions' ? 'active' : ''} onClick={() => setPage('professions')}><span>⚒</span> Professions <ReadyBadge /></button>
         <button className={page === 'raid' ? 'active' : ''} onClick={() => setPage('raid')}><span>⚔</span> Raid readiness</button>
         <button className={page === 'settings' || page === 'features' ? 'active' : ''} onClick={() => setPage('settings')}><span>⚙</span> Tools & settings</button>
       </nav>
