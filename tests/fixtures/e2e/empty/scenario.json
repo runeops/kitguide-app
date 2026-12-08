@@ -1,0 +1,31 @@
+{
+  "id": "empty",
+  "description": "An empty Waypoint inbox: every page shows its empty-state sentence.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [],
+  "pages": [
+    {
+      "id": "raid",
+      "nav": "Raid readiness",
+      "wait_for": "No raid readiness yet.",
+      "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+      "expect": [
+        {"block": ["RAID READINESS", null],
+         "contains": ["No raid readiness yet. Put the raid-readiness file from Waypoint in your Waypoint inbox folder."]}
+      ]
+    },
+    {
+      "id": "professions",
+      "nav": "Professions",
+      "wait_for": "No profession cooldowns yet.",
+      "expect": [
+        {"block": ["Cooldowns", "Skills"],
+         "contains": ["No profession cooldowns yet. Put the cooldowns file from Waypoint in your Waypoint inbox folder."]},
+        {"block": ["Skills", null],
+         "contains": ["No profession skills yet. Put the profession-skills file from Waypoint in your Waypoint inbox folder."]}
+      ]
+    }
+  ]
+}

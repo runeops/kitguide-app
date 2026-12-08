@@ -1,0 +1,92 @@
+{
+  "id": "baseline",
+  "description": "The vendored raid-readiness example plus Test-named skills and cooldowns files whose names join it. Noon CT on Mon, Dec 7.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "raid-readiness-2026-12-07.json"},
+    {"file": "inbox/profession-skills-2026-12-07.json"},
+    {"file": "inbox/profession-cooldowns-2026-12-07.json"}
+  ],
+  "pages": [
+    {
+      "id": "raid",
+      "nav": "Raid readiness",
+      "wait_for": "Testa Shaman",
+      "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+      "expect": [
+        {
+          "block": ["Testa Shaman", "Testo Druid"],
+          "contains": ["Lowest durability: 83% (lowest equipped slot)", "Bags: 29/68 free", "Saved 2026-11-23 02:53 CT",
+                       "Polestar to-do, unverified", "blackrock-spire:seal-a q4903, i12344, q4903", "molten-core:core-a",
+                       "onyxias-lair:drakefire-a q6402, q6403, q6501, q6502"],
+          "rows": [["Run", "Entered", "Left", "Level", "XP"],
+                   ["Blackrock Spire", "Sun, Nov 22, 5:26 PM CT", "Sun, Nov 22, 6:56 PM CT", "57", "48210"],
+                   ["Blackrock Depths", "Sun, Nov 22, 11:00 PM CT", "still in", "58", "0"],
+                   ["Cooldown", "Ready at"], ["Transmute: Arcanite", "Ready"], ["Salt Shaker", "Mon, Dec 7, 3:00 PM CT"]],
+          "trace": ["raid-readiness-2026-12-07.json#/characters/0/durability_min/fraction=0.83",
+                    "raid-readiness-2026-12-07.json#/characters/0/bags/free=29",
+                    "raid-readiness-2026-12-07.json#/characters/0/bags/total=68",
+                    "raid-readiness-2026-12-07.json#/characters/0/instance_runs/runs/0/level=57",
+                    "raid-readiness-2026-12-07.json#/characters/0/instance_runs/runs/0/xp=48210",
+                    "raid-readiness-2026-12-07.json#/characters/0/instance_runs/runs/1/level=58",
+                    "raid-readiness-2026-12-07.json#/characters/0/instance_runs/runs/1/left=null",
+                    "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/0/name=\"Salt Shaker\"",
+                    "profession-cooldowns-2026-12-07.json#/characters/0/cooldowns/0/ready_at_ct=\"2026-12-07 15:00 CT\""]
+        },
+        {
+          "block": ["Polestar to-do, unverified", "Instance runs"],
+          "absent": ["%", "✓", "✔", "✅", "done", "remaining", "progress"],
+          "absent_regex": ["\\d+\\s*/\\s*\\d+", "\\d+\\s+of\\s+\\d+"]
+        },
+        {
+          "block": ["Testo Druid", null],
+          "contains": ["Durability not saved.", "Bags not saved.", "Polestar to-do not saved.", "Instance runs not saved.",
+                       "No cooldowns listed."],
+          "trace": ["raid-readiness-2026-12-07.json#/characters/1/durability_min=null",
+                    "raid-readiness-2026-12-07.json#/characters/1/instance_runs=null"]
+        }
+      ]
+    },
+    {
+      "id": "professions",
+      "nav": "Professions",
+      "wait_for": "Testi Ghost",
+      "expect": [
+        {
+          "block": ["Cooldowns", "Skills"],
+          "rows": [["Character", "Cooldown", "Ready at"], ["Testa Shaman", "Transmute: Arcanite", "Ready"],
+                   ["Testa Shaman", "Salt Shaker", "Mon, Dec 7, 3:00 PM CT"]]
+        },
+        {
+          "block": ["Testo Druid", "Testa Shaman"],
+          "from": "Skills",
+          "contains": ["Updated Sat, Dec 5, 1:46 PM CT", "No skill history saved."],
+          "rows": [["Profession", "Skill", "Max"], ["Tailoring", "150"]],
+          "trace": ["profession-skills-2026-12-07.json#/characters/0/professions/0/skill=150",
+                    "profession-skills-2026-12-07.json#/characters/0/professions/0/max=null"]
+        },
+        {
+          "block": ["Testa Shaman", "Testi Ghost"],
+          "from": "Skills",
+          "contains": ["Updated Sun, Dec 6, 5:33 PM CT"],
+          "rows": [["Leatherworking", "300", "300"], ["Skinning", "280", "300"],
+                   ["Date", "Profession", "First", "Last"],
+                   ["2026-12-05", "Leatherworking", "255", "300"], ["2026-12-04", "Leatherworking", "240", "255"],
+                   ["2026-12-04", "Skinning", "280", "280"]],
+          "trace": ["profession-skills-2026-12-07.json#/characters/1/professions/0/skill=300",
+                    "profession-skills-2026-12-07.json#/characters/1/professions/0/max=300",
+                    "profession-skills-2026-12-07.json#/characters/1/professions/1/skill=280",
+                    "profession-skills-2026-12-07.json#/characters/1/history/2/skills/0/skill_first=255"]
+        },
+        {
+          "block": ["Testi Ghost", null],
+          "from": "Skills",
+          "contains": ["Update time not saved.", "No professions saved.", "No skill history saved."],
+          "trace": ["profession-skills-2026-12-07.json#/characters/2/professions=null"]
+        }
+      ]
+    }
+  ]
+}

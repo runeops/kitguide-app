@@ -1,0 +1,16 @@
+{
+  "format": "profession-cooldowns",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-07T17:00:00Z",
+  "characters": [
+    {
+      "display_name": "Testa Shaman",
+      "cooldowns": [
+        {"spell_id": null, "item_id": 15846, "name": "Salt Shaker", "shared_group": null, "ready_at": 1796677200, "ready_at_ct": "2026-12-07 15:00 CT", "dur": 259200, "source": "Mastercraft", "scanned_at": "2026-12-07 10:00 CT", "time_basis": "character_updated"},
+        {"spell_id": 17187, "item_id": null, "name": "Transmute: Arcanite", "shared_group": "310", "ready_at": 1796664600, "ready_at_ct": "2026-12-07 11:30 CT", "dur": 169200, "source": "Mastercraft", "scanned_at": "2026-12-07 10:00 CT", "time_basis": "character_updated"}
+      ]
+    },
+    {"display_name": "Testa Shaman", "cooldowns": null}
+  ]
+}

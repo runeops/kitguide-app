@@ -53,6 +53,20 @@ jobs:
           }
           npm.cmd test --prefix tools/desktop
           if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed' }
+      - name: Real-data end-to-end gate
+        shell: pwsh
+        env:
+          E2E_PYTHON: python
+        run: |
+          npm.cmd run e2e --prefix tools/desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Real-data end-to-end gate failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Kitguide-e2e-screenshots
+          path: staging/e2e/shots/*.png
+          if-no-files-found: warn
+          retention-days: 14
       - name: Build Windows installer
         shell: pwsh
         run: tools/build_windows.ps1
