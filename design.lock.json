@@ -1,0 +1,19 @@
+{
+  "source": "runeops/kitguide",
+  "ref": "7d47f4d17793bb751fb6d31d7019707ad4e6fa68",
+  "files": {
+    "design/vendor/tokens.css": {
+      "from": "design/dist-tokens/tokens.css",
+      "sha256": "ec5f67ef312dac0495c9caf4da8ec8cae6090ac3311869b595a765dffc031fd5"
+    },
+    "design/vendor/check-consumer": {
+      "from": "design/scripts/check-consumer",
+      "sha256": "2c11e9e804aad22bd1534d20ab0f7cf27c9b94a283731dc9f54d0132fb581e69"
+    },
+    "tools/desktop/src/tokens.css": {
+      "from": "design/dist-tokens/tokens.css",
+      "sha256": "ec5f67ef312dac0495c9caf4da8ec8cae6090ac3311869b595a765dffc031fd5"
+    }
+  },
+  "hexIgnore": []
+}

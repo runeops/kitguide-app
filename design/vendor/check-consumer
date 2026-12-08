@@ -1,0 +1,413 @@
+#!/usr/bin/env python3
+"""Kitguide design check for consumer repos (app, hub, ...). Standard library only.
+
+Run from the consumer repo root (or pass --root):
+  python3 design/vendor/check-consumer --lock design.lock.json --base <git ref or SHA>
+
+Checks:
+  1. Pin: every vendored file listed in the lock still has the pinned sha256
+     (line endings normalised, so Windows checkouts pass).
+  2. Optional: --front-door DIR (a checkout of runeops/kitguide at the lock's ref)
+     confirms the pinned hashes are the real front-door files.
+  3. Raw hex colors: fails on NEW hex colors in .css and .svg files since --base: more
+     occurrences of a color in a file than the same file had at the merge-base. Existing ones
+     are reported as a baseline count and never fail. Put `kitguide-allow-hex` in a comment on
+     the same line to allow a deliberate exception.
+
+Scope is deliberate: stylesheets (.css) and SVG files only. SCSS/LESS, <style> blocks in markup and colors
+written in TS/JS/Lua code are out of scope; a regex cannot read them reliably and review covers them.
+
+Exit codes: 0 ok, 1 check failed, 2 usage or setup error.
+"""
+import argparse
+import bisect
+import hashlib
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import xml.parsers.expat
+from collections import Counter
+from pathlib import Path, PurePosixPath
+
+SCAN_EXT = {".css", ".svg"}
+HEX = re.compile(r"(?<![\w&\-./\[])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})\b(?![\-\w])")
+NOT_COLOR_BEFORE = re.compile(r"""url\(\s*["']?$""")
+SVG_SKIP_ATTR = re.compile(r"^(id|class|href|xlink:href|src|title|for|aria-.*|data-.*|d|points|transform|viewBox)$", re.I)
+REQUIRED_FROM = "design/dist-tokens/tokens.css"
+ALLOWED_FROM = {
+    "design/dist-tokens/tokens.css",
+    "design/dist-tokens/kitguide-colors.lua",
+    "design/dist-tokens/discord-embed-colors.json",
+    "design/tokens.json",
+    "design/scripts/check-consumer",
+}
+PRAGMA = "kitguide-allow-hex"
+DEFAULT_IGNORE = ["design/vendor/**", "**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/__snapshots__/**", "**/tests/**", "**/test/**", "**/node_modules/**", "**/dist/**", "**/build/**", "**/target/**"]
+VENDORED = set()  # literal paths pinned by the lock; never treated as globs
+
+
+# ---------- CSS ----------
+
+def _read_css(text):
+    """Return (masked, comment_pragma_lines). In `masked`, comments are blanked and string contents are
+    blanked (quotes kept), newlines preserved, so offsets and line numbers match the original."""
+    out, pragma, i, n, line = [], set(), 0, len(text), 1
+    while i < n:
+        c = text[i]
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            chunk = text[i:j]
+            for pm in re.finditer(re.escape(PRAGMA), chunk):
+                pragma.add(line + chunk.count("\n", 0, pm.start()))  # only the line the marker is on
+            out.append(re.sub(r"[^\n]", " ", chunk))
+            line += chunk.count("\n")
+            i = j
+        elif c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            j = min(j, n - 1)
+            chunk = text[i : j + 1]
+            out.append(c + re.sub(r"[^\n]", " ", chunk[1:-1]) + (chunk[-1] if len(chunk) > 1 else ""))
+            line += chunk.count("\n")
+            i = j + 1
+        else:
+            out.append(c)
+            if c == "\n":
+                line += 1
+            i += 1
+    return "".join(out), pragma
+
+
+def _css_statements(masked):
+    """Yield (start_offset, statement_text, terminator). '{' means a selector or at-rule header."""
+    start, paren = 0, 0
+    for i, ch in enumerate(masked):
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif paren == 0 and ch in "{;}":
+            yield start, masked[start:i], ch
+            start = i + 1
+    if start < len(masked):
+        yield start, masked[start:], ""
+
+
+def css_hex(text):
+    masked, pragma = _read_css(text)
+    newlines = [m.start() for m in re.finditer("\n", masked)]
+    found = []
+    for start, stmt, term in _css_statements(masked):
+        head = stmt.lstrip().lower()
+        if term == "{" and not head.startswith(("@supports", "@container")):
+            continue  # selectors and other at-rule headers hold no colors; @supports (color: #abc) can
+        if term == "{":
+            stmt = re.sub(r"\bselector\([^)]*\)", lambda m: " " * len(m.group(0)), stmt)  # @supports selector(#id)
+        for m in HEX.finditer(stmt):
+            if NOT_COLOR_BEFORE.search(stmt[: m.start()]):
+                continue
+            found.append((bisect.bisect_left(newlines, start + m.start()) + 1, m.group(0)))
+    return [(n, h) for n, h in found if n not in pragma]
+
+
+# ---------- SVG ----------
+
+class SvgParseError(Exception):
+    pass
+
+
+def _tag_end(raw, start):
+    """Offset just past the '>' that closes the start tag beginning at `start` (quotes respected)."""
+    quote = None
+    for i in range(start, len(raw)):
+        c = raw[i : i + 1]
+        if quote:
+            if c == quote:
+                quote = None
+        elif c in (b'"', b"'"):
+            quote = c
+        elif c == b">":
+            return i + 1
+    return len(raw)
+
+
+def svg_hex(text, strict=True):
+    """Colors in SVG attribute values and <style> text. Text nodes, ids, links and labels are not colors.
+
+    An exception comment exempts the colors on its line; for an element's attributes that means the
+    element's opening tag when the tag starts on that line. A file that is not well-formed XML raises
+    SvgParseError (strict) instead of silently passing."""
+    raw = text.encode("utf-8") if isinstance(text, str) else text
+    found, pragma, style_starts = [], set(), []
+    p = xml.parsers.expat.ParserCreate()
+
+    def line_at(offset):
+        return raw.count(b"\n", 0, offset) + 1
+
+    def start(name, attrs):
+        if name.lower() == "style" or name.lower().endswith(":style"):
+            style_starts.append(_tag_end(raw, p.CurrentByteIndex))
+        for k, v in attrs.items():
+            if SVG_SKIP_ATTR.match(k):
+                continue
+            for m in HEX.finditer(v):
+                if not NOT_COLOR_BEFORE.search(v[: m.start()]):  # fill="url(#grad)" is a reference, not a color
+                    found.append((p.CurrentLineNumber, m.group(0)))
+
+    def end(name):
+        if (name.lower() == "style" or name.lower().endswith(":style")) and style_starts:
+            begin = style_starts.pop()
+            content = raw[begin : p.CurrentByteIndex].decode("utf-8", errors="replace")
+            content = re.sub(r"<!\[CDATA\[(.*?)\]\]>", lambda m: m.group(1).replace("&", "\0"), content, flags=re.S)
+            # Decode entities (&#35;) as a parser would, but never let one add a newline: physical line numbers must stay true.
+            content = re.sub(r"&(?:#\d+|#[xX][0-9a-fA-F]+|\w+);", lambda m: html.unescape(m.group(0)).replace("\n", " ").replace("\r", " "), content).replace("\0", "&")
+            first = line_at(begin)
+            found.extend((first + n - 1, h) for n, h in css_hex(content))
+
+    def comment(data):
+        i = data.find(PRAGMA)
+        while i >= 0:
+            pragma.add(p.CurrentLineNumber + data.count("\n", 0, i))
+            i = data.find(PRAGMA, i + 1)
+
+    p.StartElementHandler, p.EndElementHandler, p.CommentHandler = start, end, comment
+    try:
+        p.Parse(raw, True)
+    except xml.parsers.expat.ExpatError as e:
+        if strict:
+            raise SvgParseError(str(e)) from e
+        return []
+    return sorted((n, h) for n, h in found if n not in pragma)
+
+
+def hex_matches(text, ext, strict=True):
+    """Raw hex colors in a whole file as (line_number, '#abc') pairs."""
+    if ext == ".css":
+        return css_hex(text)
+    if ext == ".svg":
+        return svg_hex(text, strict)
+    return []
+
+
+# ---------- paths, git ----------
+
+def glob_match(path, pattern):
+    # '**' matches any depth, '*' matches within one segment.
+    rx = re.escape(pattern).replace(r"\*\*/", "(?:.*/)?").replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+    return re.fullmatch(rx, path) is not None
+
+
+def norm_rel(p):
+    p = p.replace("\\", "/")
+    while p.startswith("./"):
+        p = p[2:]
+    return p
+
+
+def safe_rel(p):
+    """True for a plain relative path with no traversal."""
+    q = PurePosixPath(p.replace("\\", "/"))
+    return bool(p) and not q.is_absolute() and ".." not in q.parts and not re.match(r"^[A-Za-z]:", p)
+
+
+def sha256_norm(path):
+    return hashlib.sha256(Path(path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def scannable(path, ignore):
+    if path in VENDORED or PurePosixPath(path).suffix.lower() not in SCAN_EXT:
+        return False
+    return not any(glob_match(path, p) for p in ignore)
+
+
+def _trusted_git():
+    """Absolute path to git from PATH, skipping the current directory and relative PATH entries.
+
+    On Windows a bare "git" is looked up in the current directory first, which here is the
+    consumer checkout; this keeps a checked-in git.exe from running."""
+    cwd = os.path.normcase(os.path.abspath(os.getcwd()))
+    names = ["git.exe", "git.cmd", "git"] if os.name == "nt" else ["git"]
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d or not os.path.isabs(d) or os.path.normcase(os.path.abspath(d)) == cwd:
+            continue
+        for n in names:
+            c = os.path.join(d, n)
+            if os.path.isfile(c) and os.access(c, os.X_OK):
+                return c
+    raise RuntimeError("git not found on a trusted PATH entry")
+
+
+def git(root, *args, binary=False):
+    r = subprocess.run([_trusted_git(), "-C", str(root), *args], capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.decode('utf-8', errors='replace').strip()}")
+    return r.stdout if binary else r.stdout.decode("utf-8", errors="replace")
+
+
+def read_for_scan(ext, data):
+    """SVG goes to the XML parser as raw bytes (so invalid encodings are rejected, not repaired); CSS as text."""
+    return data if ext == ".svg" else data.decode("utf-8", errors="replace")
+
+
+def is_symlink_at(root, rev, rel):
+    out = git(root, "ls-tree", rev, "--", rel).split(None, 1)
+    return bool(out) and out[0] == "120000"
+
+
+def count_hex_in_tree(root, ignore):
+    total, files, uniq = 0, {}, set()
+    for rel in git(root, "ls-files", "-z").split("\0"):
+        if not rel or not scannable(rel, ignore):
+            continue
+        p = Path(root) / rel
+        if p.is_symlink() or not p.is_file():
+            continue  # a symlinked stylesheet is counted through its own target
+        found = [h.lower() for _, h in hex_matches(read_for_scan(PurePosixPath(rel).suffix.lower(), p.read_bytes()), PurePosixPath(rel).suffix.lower(), strict=False)]
+        uniq.update(found)
+        if found:
+            files[rel] = len(found)
+            total += len(found)
+    return total, files, len(uniq)
+
+
+def new_hex_in_diff(root, base, ignore):
+    """Raw hex colors that exist at HEAD but not in the merge-base version of the same file.
+
+    Compares active color occurrences per file (renames followed), so editing a line that already
+    held a color is not "new", and uncommenting a color is.
+    """
+    mb = git(root, "merge-base", base, "HEAD").strip()
+    parts = git(root, "diff", "-z", "-M", "--name-status", "--diff-filter=AMRT", "--no-ext-diff", mb, "HEAD", "--").split("\0")
+    entries, k = [], 0
+    while k < len(parts) and parts[k]:
+        status = parts[k]
+        if status.startswith("R"):
+            entries.append((parts[k + 1], parts[k + 2]))
+            k += 3
+        else:
+            entries.append((None if status == "A" else parts[k + 1], parts[k + 1]))
+            k += 2
+    found = []
+    for old, rel in sorted(entries, key=lambda e: e[1]):
+        if not scannable(rel, ignore) or is_symlink_at(root, "HEAD", rel):
+            continue
+        ext = PurePosixPath(rel).suffix.lower()
+        try:
+            head = hex_matches(read_for_scan(ext, git(root, "show", f"HEAD:{rel}", binary=True)), ext)
+        except SvgParseError as e:
+            raise RuntimeError(f"{rel} is not well-formed XML ({e}); fix it or add it to hexIgnore") from e
+        before = Counter()
+        if old and scannable(old, ignore) and not is_symlink_at(root, mb, old):
+            before = Counter(h.lower() for _, h in hex_matches(read_for_scan(PurePosixPath(old).suffix.lower(), git(root, "show", f"{mb}:{old}", binary=True)), PurePosixPath(old).suffix.lower(), strict=False))
+        seen = Counter()
+        for ln, h in head:
+            key = h.lower()
+            seen[key] += 1
+            if seen[key] > before[key]:
+                found.append((rel, ln, h))
+    return found
+
+
+def _warn_if_hex_ignore_changed(root, base, lock_rel, lock):
+    try:
+        mb = git(root, "merge-base", base, "HEAD").strip()
+        old = json.loads(git(root, "show", f"{mb}:{norm_rel(lock_rel)}")).get("hexIgnore", [])
+    except (RuntimeError, ValueError):
+        return
+    if sorted(old) != sorted(lock.get("hexIgnore", [])):
+        print("WARNING: hexIgnore in the lock changed in this PR; it controls which files the hex check skips. Review it.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--root", default=".")
+    ap.add_argument("--lock", default="design.lock.json")
+    ap.add_argument("--base", help="git ref or SHA to diff against for new raw hex colors (skipped if omitted)")
+    ap.add_argument("--allow-missing-base", action="store_true", help="push runs only: when --base is the all-zero SHA of a new branch, or a full SHA missing from the clone (force-push), warn and skip instead of failing")
+    ap.add_argument("--front-door", help="checkout of runeops/kitguide at the lock ref, to confirm pinned hashes")
+    ap.add_argument("--no-hex", action="store_true", help="skip the raw hex check")
+    a = ap.parse_args()
+    root = Path(a.root).resolve()
+
+    lockp = root / a.lock
+    if not lockp.is_file():
+        print(f"error: lock file not found: {a.lock}. Run sync-design first.", file=sys.stderr)
+        return 2
+    lock = json.loads(lockp.read_text(encoding="utf-8"))
+    lock["files"] = {norm_rel(k): v for k, v in lock.get("files", {}).items()}
+    VENDORED.update(lock["files"])
+    failed = False
+    for rel, meta in lock["files"].items():
+        if not safe_rel(rel) or meta.get("from") not in ALLOWED_FROM:
+            print(f"FAIL lock entry not allowed: {rel!r} from {meta.get('from')!r} (paths must stay inside the repo; sources must be known front-door outputs)")
+            return 1
+    if not any(m.get("from") == REQUIRED_FROM for m in lock["files"].values()):
+        print(f"FAIL lock must pin a copy of {REQUIRED_FROM} (an empty or partial lock proves nothing). Run sync-design.")
+        failed = True
+
+    print(f"== pin: front door {lock.get('source')} @ {str(lock.get('ref'))[:12]}")
+    for rel, meta in sorted(lock["files"].items()):
+        p = root / rel
+        if not p.is_file():
+            print(f"FAIL missing vendored file: {rel}")
+            failed = True
+            continue
+        got = sha256_norm(p)
+        if got != meta["sha256"]:
+            print(f"FAIL {rel} differs from pinned version (expected {meta['sha256'][:12]}, got {got[:12]}). Do not edit vendored files; change design/tokens.json in the front door, then run sync-design.")
+            failed = True
+        else:
+            print(f"ok   {rel}")
+        if a.front_door:
+            src = Path(a.front_door) / meta["from"]
+            if not src.is_file() or sha256_norm(src) != meta["sha256"]:
+                print(f"FAIL pinned hash for {rel} does not match front door file {meta['from']} at the pinned ref")
+                failed = True
+
+    if not a.no_hex:
+        ignore = DEFAULT_IGNORE + list(lock.get("hexIgnore", []))
+        try:
+            total, files, uniq = count_hex_in_tree(root, ignore)
+        except RuntimeError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+        print(f"== raw hex baseline (working tree): {total} occurrences ({uniq} distinct) in {len(files)} files (reported, not failed)")
+        for rel, n in sorted(files.items(), key=lambda kv: -kv[1])[:5]:
+            print(f"   {n:4d}  {rel}")
+        if a.base == "0" * 40 and a.allow_missing_base:
+            print("WARNING: --base is the all-zero SHA of a new branch push; new-hex diff skipped for this run")
+        elif a.base:
+            try:
+                git(root, "cat-file", "-e", f"{a.base}^{{commit}}")
+            except RuntimeError:
+                if a.allow_missing_base and re.fullmatch(r"[0-9a-f]{40}", a.base):
+                    print(f"WARNING: base {a.base[:12]} is not in this clone (force-push); new-hex diff skipped for this run")
+                    return 1 if failed else 0
+                print(f"error: base {a.base!r} is not a commit in this clone. Pass a SHA or an existing ref (for a PR checkout use the base SHA, not a branch name).", file=sys.stderr)
+                return 2
+            try:
+                new = new_hex_in_diff(root, a.base, ignore)
+                _warn_if_hex_ignore_changed(root, a.base, a.lock, lock)
+            except RuntimeError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 2
+            if new:
+                failed = True
+                print(f"FAIL {len(new)} NEW raw hex color(s) since {a.base}. Use a token from design/vendor/tokens.css (var(--name)), or add the token to the front door.")
+                for rel, ln, h in new[:50]:
+                    print(f"   {rel}:{ln}  {h}")
+            else:
+                print(f"ok   no new raw hex colors since {a.base}")
+        else:
+            print("note: --base not given; new-hex diff skipped")
+
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
