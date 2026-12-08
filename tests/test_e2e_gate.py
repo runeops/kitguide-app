@@ -326,8 +326,8 @@ class E2ESourceGuardTests(unittest.TestCase):
         env = dict(os.environ, E2E_PYTHON=sys.executable, **({"E2E_NO_SANDBOX": "1"} if os.name == "posix" and os.geteuid() == 0 else {}))
         result = subprocess.run([node, str(ROOT / "tests" / "e2e" / "run.mjs"), "--scenario", str(scenario), "--out", str(tmp / "out")],
                                 cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
-        if result.returncode == 2 and "Neither Chrome nor Edge" in result.stderr:
-            self.skipTest("no Chrome or Edge could be started here; the gate never downloads a browser")
+        self.assertFalse(result.returncode == 2 and "Neither Chrome nor Edge" in result.stderr,
+                         "no Chrome or Edge could be started: the gate is required, so this fails instead of skipping")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn(f'FAIL mutated/raid: block ["Testa Shaman","Testo Druid"]: missing "{wrong}"', result.stdout)
         self.assertTrue((tmp / "out" / "shots" / "mutated-raid.png").is_file())

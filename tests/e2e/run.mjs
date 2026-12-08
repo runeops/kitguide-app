@@ -49,7 +49,11 @@ function startEngine(scenarioFile, profile) {
 
 async function launch() {
   const args = process.env.E2E_NO_SANDBOX === '1' ? ['--no-sandbox'] : [];
-  const tries = process.env.E2E_BROWSER ? [{ executablePath: process.env.E2E_BROWSER }] : [{ channel: 'chrome' }, { channel: 'msedge' }];
+  const env = process.env, win = process.platform === 'win32', dirs = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
+  const known = win ? dirs.flatMap(d => [path.win32.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.win32.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe')])
+    : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge', '/opt/google/chrome/chrome'];
+  const tries = [...(env.E2E_BROWSER ? [env.E2E_BROWSER] : []), ...known].filter(p => fs.existsSync(p)).map(executablePath => ({ executablePath }))
+    .concat([{ channel: 'chrome' }, { channel: 'msedge' }]);
   const { chromium } = createRequire(path.join(ROOT, 'tools', 'desktop', 'package.json'))('playwright-core');
   for (const option of tries) {
     try { return await chromium.launch({ ...option, args }); } catch { /* try the next installed browser */ }
