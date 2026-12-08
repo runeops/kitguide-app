@@ -1,0 +1,18 @@
+{
+  "format": "raid-readiness",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-07T15:00:00Z",
+  "characters": [
+    {"display_name": "Testa Shaman", "attune_guide_steps_raw": null, "instance_runs": null,
+     "durability_min": {"fraction": 0.42, "source": "Mastercraft", "scanned_at": "2026-12-06 21:14 CT", "time_basis": "character_updated"},
+     "bags": {"free": 22, "total": 68, "source": "Mastercraft", "scanned_at": "2026-12-06 21:14 CT", "time_basis": "character_updated"}},
+    {"display_name": "Testo Druid", "attune_guide_steps_raw": null, "instance_runs": null,
+     "durability_min": {"fraction": 0.9, "source": "Mastercraft", "scanned_at": "2026-12-05 19:40 CT", "time_basis": "character_updated"},
+     "bags": {"free": 4, "total": 68, "source": "Mastercraft", "scanned_at": "2026-12-05 19:40 CT", "time_basis": "character_updated"}},
+    {"display_name": "Testu Mage", "attune_guide_steps_raw": null, "instance_runs": null,
+     "durability_min": {"fraction": 0.5, "source": "Mastercraft", "scanned_at": "2026-12-04 22:05 CT", "time_basis": "character_updated"},
+     "bags": {"free": 5, "total": 68, "source": "Mastercraft", "scanned_at": "2026-12-04 22:05 CT", "time_basis": "character_updated"}},
+    {"display_name": "Testi Ghost", "durability_min": null, "bags": null, "attune_guide_steps_raw": null, "instance_runs": null}
+  ]
+}

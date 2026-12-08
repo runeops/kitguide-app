@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { cooldownLines, formatCt, loadCooldowns } from './cooldowns';
 import type { CooldownsView } from './cooldowns';
-import { durabilityPercent, loadRaidReadiness } from './raidReadiness';
+import { durabilityPercent, loadRaidReadiness, notChecked, warningSentence, warnings } from './raidReadiness';
 import type { RaidCharacter, RaidReadinessView } from './raidReadiness';
 
 export type PageState = { view: RaidReadinessView | null; cooldowns: CooldownsView | null; error: string; cooldownsError: string };
@@ -15,12 +15,15 @@ const why = (reason: unknown) => (reason instanceof Error ? reason.message : Str
 function Character({ person, cooldowns, nowSeconds }: { person: RaidCharacter; cooldowns: CooldownsView | null; nowSeconds: number }) {
   const { durability_min: durability, bags, attune_guide_steps_raw: todo, instance_runs: runs } = person;
   const lines = cooldownLines((cooldowns?.rows ?? []).filter(row => row.character === person.display_name), nowSeconds);
+  const warned = warnings([person])[0]; // words beside the value they are about; a clean card is unchanged
   return <article className="panel" aria-label={`Raid readiness of ${person.display_name}`}>
     <h2>{person.display_name}</h2>
     <p>{durability === null ? 'Durability not saved.' : `Lowest durability: ${durabilityPercent(durability.fraction)}% (lowest equipped slot)`}
-      {durability !== null && <small className="subtitle"> {saved(durability.scanned_at)}</small>}</p>
+      {durability !== null && <small className="subtitle"> {saved(durability.scanned_at)}</small>}
+      {warned !== undefined && warned.durability !== null && <strong> Low durability: repair before you go.</strong>}</p>
     <p>{bags === null ? 'Bags not saved.' : `Bags: ${bags.free}/${bags.total} free`}
-      {bags !== null && <small className="subtitle"> {saved(bags.scanned_at)}</small>}</p>
+      {bags !== null && <small className="subtitle"> {saved(bags.scanned_at)}</small>}
+      {warned !== undefined && warned.bagsFree !== null && <strong> Low bag space: make room before you go.</strong>}</p>
     <section className="raid-todo" aria-label="Polestar to-do">
       <h3>Polestar to-do, unverified</h3>
       {todo === null ? <p>Polestar to-do not saved.</p> : <><ul>{todo.entries.map(entry =>
@@ -45,13 +48,17 @@ export function RaidReadinessList({ state, nowSeconds }: { state: PageState; now
   const people = state.view?.characters ?? [];
   const problem = state.error || state.view?.error || '';
   const cooldownProblem = state.cooldownsError || state.cooldowns?.error || '';
+  const alerts = warnings(people), unchecked = notChecked(people);
   return <section><div className="eyebrow">RAID READINESS</div><h1>Raid readiness</h1>
     <p className="subtitle">Read from your Waypoint files. Kitguide only reads them and never acts in the game.</p>
     {problem && <div className="notice error" role="alert">{problem}</div>}
     {cooldownProblem && <div className="notice error" role="alert">{cooldownProblem}</div>}
+    {alerts.length > 0 && <div className="notice" role="status" tabIndex={0}><div><p>Check these characters before the raid.</p>
+      {alerts.map((alert, index) => <p key={`${index}|${alert.display_name}`}>{warningSentence(alert)}</p>)}</div></div>}
     {people.length === 0
       ? <p role="status">{state.view?.found || problem ? 'No raid readiness is listed in this file.' : 'No raid readiness yet. Put the raid-readiness file from Waypoint in your Waypoint inbox folder.'}</p>
       : people.map((person, index) => <Character key={`${index}|${person.display_name}`} person={person} cooldowns={state.cooldowns} nowSeconds={nowSeconds} />)}
+    {unchecked !== null && <p>{unchecked}</p>}
   </section>;
 }
 

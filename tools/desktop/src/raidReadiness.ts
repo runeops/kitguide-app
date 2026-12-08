@@ -18,3 +18,38 @@ export const loadRaidReadiness = () => request<RaidReadinessView>('raid_readines
 
 // The lowest equipped slot's durability as a whole percent of the saved fraction (0..1). Only a number, never a status.
 export const durabilityPercent = (fraction: number) => Math.round(fraction * 100);
+
+// Lead-approved thresholds (2026-12-08): durability under 50 percent, so repairs happen before the raid (25 is too
+// late), and 4 or fewer free bag slots. Both read the last save, never a live value.
+export const LOW_DURABILITY_PERCENT = 50;
+export const LOW_BAG_FREE = 4;
+// A field is set only when its warning applies; the saved texts are as written in the file.
+export type Warning = { display_name: string; durability: number | null; bagsFree: number | null; bagsTotal: number | null;
+  durabilitySaved: string | null; bagsSaved: string | null };
+
+// One entry per character with a warning, in saved order. A null block is Unknown: never a warning and never 0. The
+// durability is the whole percent the card shows, so the warning never disagrees with the number beside it.
+export const warnings = (characters: RaidCharacter[]): Warning[] => characters.flatMap(({ display_name, durability_min: low, bags }) => {
+  const durability = low === null ? null : durabilityPercent(low.fraction);
+  const warnDurability = low !== null && durability !== null && durability < LOW_DURABILITY_PERCENT;
+  const warnBags = bags !== null && bags.free <= LOW_BAG_FREE;
+  return warnDurability || warnBags ? [{ display_name, durability: warnDurability ? durability : null, bagsFree: warnBags ? bags.free : null,
+    bagsTotal: warnBags ? bags.total : null, durabilitySaved: warnDurability ? low.scanned_at : null, bagsSaved: warnBags ? bags.scanned_at : null }] : [];
+});
+
+// The banner's words for one character: what is low, from the saved number, then when it was saved, as written.
+const savedAt = (at: string | null) => (at === null ? 'save time Unknown' : `saved ${at}`);
+export function warningSentence(w: Warning) {
+  const saved = w.durability !== null && w.bagsFree !== null && w.durabilitySaved !== w.bagsSaved
+    ? `Durability ${savedAt(w.durabilitySaved)}, bags ${savedAt(w.bagsSaved)}` : savedAt(w.durability !== null ? w.durabilitySaved : w.bagsSaved);
+  return [`${w.display_name} needs attention before the raid.`, w.durability !== null && `Lowest durability is ${w.durability}%, so repair before you go.`,
+    w.bagsFree !== null && `${w.bagsFree} bag ${w.bagsFree === 1 ? 'slot is' : 'slots are'} free, so make room.`,
+    `(${saved[0].toUpperCase()}${saved.slice(1)}.)`].filter(Boolean).join(' ');
+}
+
+// Characters whose durability or bags were not saved were not checked for them: named in saved order, never as OK.
+export function notChecked(characters: RaidCharacter[]) {
+  const names = characters.flatMap(({ display_name, durability_min, bags }) => (durability_min === null || bags === null
+    ? [`${display_name} (${durability_min === null && bags === null ? 'durability and bags are' : durability_min === null ? 'durability is' : 'bags are'} Unknown)`] : []));
+  return names.length === 0 ? null : `Not checked: ${names.join(', ')}.`;
+}
