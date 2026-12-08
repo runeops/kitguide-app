@@ -28,7 +28,8 @@ Slice APP-e2e-real-data-gate-v1. Every App slice passes this gate before it land
 - Output: one full-page PNG per page in `staging/e2e/shots/<scenario>-<page>.png` and `staging/e2e/report.json`
   (every assertion and its result). The console prints `PASS` or `FAIL <scenario>/<page>: <what is missing>`.
 - Exit 0 all passed, 1 an assertion failed, 2 a setup problem (no Chrome or Edge, no build). `staging/` is gitignored.
-- `tests/test_e2e_gate.py` (in the normal Python suite) checks the fixtures, engine parity, hygiene and the wiring.
+- `tests/test_e2e_gate.py` (in the normal Python suite) checks the fixtures, engine parity, hygiene and the wiring,
+  and runs the driver once on a temp copy of `baseline` with one wrong string, expecting exit 1 naming it.
 
 ## Scenario format
 
@@ -55,7 +56,9 @@ Python test so an asserted number cannot drift from the data). Example:
 ```
 
 Shipped: `baseline` (the vendored raid-readiness example plus Test-named skills and cooldowns files that join it)
-and `empty` (the three empty-state sentences).
+and `empty` (the three empty-state sentences). The baseline skills file is the vendored skills example with its three
+names replaced by Testo Druid, Testa Shaman and Testi Ghost, because the allowlist refuses the vendored names; the
+Professions assertions cover those Test names, and the vendored names are asserted nowhere.
 
 ## How a feature slice adds its scenario
 
@@ -63,8 +66,8 @@ and `empty` (the three empty-state sentences).
 2. List the exchange files the feature needs in `inbox` (exporter output, synthetic, Goldfix or Test names).
 3. Add a page entry: the nav label, a `wait_for` text, and the exact expected strings and rows, each scoped to its
    character block. Add a `trace` for every verbatim number.
-4. Run the gate, look at the PNG, commit the folder. A new exchange format also needs its reader in the
-   `FORMATS` table of `tests/test_e2e_gate.py`.
+4. Run the gate, look at the PNG, commit the folder. No test edit is needed: any folder is accepted if it passes
+   the schema and the name allowlist. A new exchange format also needs its reader in `FORMATS` in the test.
 5. A slice that changes a page's wording updates that page's expected strings in the same PR.
 
 Expected strings are the literal current wording. The planned copy change from "not saved" to "Unknown" must update
@@ -83,9 +86,9 @@ It arrives in an app-lane fixture slice under `tests/fixtures/e2e/`, never under
 
 Allowlist only, no hashes of any name: every `display_name` in these fixtures, in a vendored file a scenario
 references, and on a `names` list must match `^(Goldfix|Test[a-z]*)( [A-Za-z]+)?$`. The scan also fails on a user
-folder path, the game folder or its account folder, a Lua file or Lua table text, a player GUID, an email address
-or a machine host name, in `tests/fixtures/e2e`, `tests/e2e` and this page. A failure names the file and the rule,
-never the text.
+folder path, the game folder or its account folder, a Lua file or Lua table text, a player GUID (hex in any case), an email
+or a machine host name, in `tests/fixtures/e2e`, `tests/e2e`, `tests/test_e2e_gate.py` and this page.
+A failure names the file and the rule, never the text. The test's own bad samples are joined at run time.
 
 ## Workflow position
 

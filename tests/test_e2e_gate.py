@@ -1,5 +1,6 @@
 """Real-data end-to-end gate: fixtures, engine parity, hygiene and wiring. The browser run is `npm run e2e --prefix tools/desktop`."""
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -27,8 +28,8 @@ FORMATS = {"raid-readiness": raid_readiness_view, "profession-skills": skills_vi
 KEYS, REAL_KEYS = {"id", "description", "provenance", "clock", "browser_timezone", "inbox", "pages"}, {"anonymized_by", "source_snapshot_date", "names"}
 PAGE_KEYS, EXPECT_KEYS = {"id", "nav", "wait_for", "expect"}, {"block", "contains", "rows", "from", "absent", "absent_regex", "trace"}
 PLACEHOLDER = re.compile(r"^(Goldfix|Test[a-z]*)( [A-Za-z]+)?$")
-RULES = {"a user folder path": r"[A-Za-z]:[\\/]+Users[\\/]+(?!<)|/home/[a-z]", "the game folder": r"World of Warcraft|WTF[\\/]+Account",
-         "SavedVariables table text": r"(?m)^[A-Za-z_]+\s*=\s*\{", "a player GUID": r"Player-[0-9]+-[0-9A-F]{8}",
+RULES = {"a user folder path": r"(?i)[A-Za-z]:[\\/]+Users[\\/]+(?!<)|/home/[a-z]", "the game folder": r"(?i)World of Warcraf[t]|WTF[\\/]+Account",
+         "SavedVariables table text": r"(?m)^[A-Za-z_]+\s*=\s*\{", "a player GUID": r"(?i)Player-[0-9]+-[0-9a-f]{8,}",
          "an email address": r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "a host name": r"(?i)desktop-[a-z0-9]+"}
 strs = lambda value: isinstance(value, list) and all(isinstance(item, str) for item in value)
 
@@ -48,7 +49,7 @@ def problems(doc, folder):
     check(doc.get("id") == folder, "id is not the folder name")
     check(isinstance(doc.get("clock"), str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", doc["clock"]), "clock")
     check(doc.get("browser_timezone") not in (None, "America/Chicago"), "browser_timezone must not be CT")
-    check(all(set(item) in ({"from", "as"}, {"file"}) for item in doc.get("inbox", [None])), "inbox entry keys")
+    check(all(isinstance(item, dict) and set(item) in ({"from", "as"}, {"file"}) for item in doc.get("inbox", [{}])), "inbox entry keys")
     pages = doc.get("pages") or [{}]
     check(len({page.get("id") for page in pages}) == len(pages), "page ids")
     for page in pages:
@@ -66,40 +67,88 @@ def problems(doc, folder):
     return found
 
 
-def hygiene(fixtures=FIXTURES, extra=(ROOT / "tests" / "e2e", ROOT / "docs" / "lanes" / "app" / "e2e-real-data-gate.md")):
+def name_problems(where, values, listed=None):
+    """Allowlist only (no hash of any name): a name that is not a placeholder, or not on a real-anonymized names list, fails unprinted."""
+    return ([f"{where}: name {i} is not a Goldfix or Test placeholder" for i, v in enumerate(values) if not (isinstance(v, str) and PLACEHOLDER.match(v))]
+            + [f"{where}: name {i} is not on the names list" for i, v in enumerate(values) if listed is not None and v not in listed])
+
+
+def validate(path):
+    """Every reason a scenario folder is refused: the schema (traces included) and the placeholder allowlist. Empty = accepted."""
+    doc, folder = engine.load_scenario(path), path.parent.name
+    found = problems(doc, folder)
+    if found:
+        return found
+    listed = doc["names"] if doc["provenance"] == "real-anonymized" else None
+    found += name_problems(f"{folder} names list", doc.get("names", []))
+    files = {item.get("as") or Path(item["file"]).name: ROOT / item["from"] if "from" in item else path.parent / item["file"]
+             for item in doc["inbox"]}
+    for name, source in files.items():
+        found += (name_problems(f"{folder}/{name}", names_in(source.read_text(encoding="utf-8")), listed) if source.is_file()
+                  else [f"{folder}/{name}: no such file"])
+    for trace in (t for page in doc["pages"] for entry in page["expect"] for t in entry.get("trace", [])):
+        try:
+            file, where, literal = re.fullmatch(r"([^#]+)#(/[^=]*)=(.+)", trace).groups()
+            data = json.loads(files[file].read_text(encoding="utf-8"))
+            ok = reduce(lambda doc, key: doc[int(key)] if isinstance(doc, list) else doc[key], where[1:].split("/"), data) == json.loads(literal)
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError, OSError):
+            ok = False
+        found += [] if ok else [f"{folder}: trace {trace} does not resolve to its literal"]
+    return found
+
+
+def hygiene(fixtures=FIXTURES, extra=(ROOT / "tests" / "e2e", ROOT / "tests" / "test_e2e_gate.py", ROOT / "docs" / "lanes" / "app" / "e2e-real-data-gate.md")):
     """Public-repo scan. A message names the file and the rule, never the matched text."""
     found, label = [], lambda path: path.relative_to(ROOT).as_posix() if ROOT in path.parents else path.name
-    def names(where, values):
-        found.extend(f"{where}: name {i} is not a Goldfix or Test placeholder" for i, value in enumerate(values)
-                     if not (isinstance(value, str) and PLACEHOLDER.match(value)))
     for path in sorted(fixtures.rglob("*.json")):
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        names(label(path), names_in(path.read_text(encoding="utf-8")))
-        if path.name != "scenario.json":
-            continue
-        names(f"{label(path)} names list", doc.get("names", []))
-        for item in doc["inbox"]:
-            source = ROOT / item["from"] if "from" in item else path.parent / item["file"]
-            listed = names_in(source.read_text(encoding="utf-8"))
-            names(label(source), listed)
-            if doc.get("provenance") == "real-anonymized":
-                found.extend(f"{label(source)}: name {i} is not on the names list" for i, name in enumerate(listed) if name not in doc["names"])
+        found += name_problems(label(path), names_in(path.read_text(encoding="utf-8")))
+        found += validate(path) if path.name == "scenario.json" else []  # vendored files it references, its names list
     for path in sorted(p for base in (fixtures, *extra) for p in ([base] if base.is_file() else base.rglob("*"))
                        if p.is_file() and "__pycache__" not in p.parts):
         if path.suffix.lower() == ".lua":
             found.append(f"{label(path)}: a Lua file")
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        found.extend(f"{label(path)}: {rule}" for rule, pattern in RULES.items() if re.search(pattern, text))
+        rules = {k: v for k, v in RULES.items() if path.suffix != ".py" or k != "SavedVariables table text"}  # `NAME = {` is plain Python
+        found.extend(f"{label(path)}: {rule}" for rule, pattern in rules.items() if re.search(pattern, text))
     return found
 
 
+def scenario_copy(tmp, folder="baseline", **changes):
+    """A temp copy of the baseline folder named `folder`, its scenario.json updated (a None value drops the key)."""
+    shutil.copytree(FIXTURES / "baseline", Path(tmp) / folder)
+    doc = {k: v for k, v in dict(engine.load_scenario(BASELINE), id=folder, **changes).items() if v is not None}
+    (path := Path(tmp) / folder / "scenario.json").write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
 class E2EFixtureTests(unittest.TestCase):
-    def test_every_scenario_is_well_formed_and_baseline_and_empty_ship(self):
-        self.assertEqual([path.parent.name for path in SCENARIOS], ["baseline", "empty"])
-        for path in SCENARIOS:  # real-anonymized scenarios arrive with a later fixture slice
-            doc = engine.load_scenario(path)
-            self.assertEqual((problems(doc, path.parent.name), doc["provenance"]), ([], "synthetic"), path.parent.name)
+    def test_every_scenario_folder_passes_the_schema_and_the_allowlist(self):
+        self.assertLessEqual({"baseline", "empty"}, {path.parent.name for path in SCENARIOS})
+        for path in SCENARIOS:  # any folder, synthetic or real-anonymized, is accepted only by validate()
+            self.assertEqual(validate(path), [], path.parent.name)
+
+    def test_a_scenario_is_accepted_only_with_both_the_schema_and_the_allowlist(self):
+        other = "".join(["Qwe", "rty"]) + " Sample"  # built at run time: no such literal in a tracked file
+        real = {"provenance": "real-anonymized", "anonymized_by": "coach exporter", "source_snapshot_date": "2026-12-01",
+                "names": ["Testa Shaman", "Testo Druid", "Goldfix Ghost"]}
+        cases = {"real": (real, None, []), "unknown key": ({"extra": 1}, None, ["keys"]), "no anonymized_by": (dict(real, anonymized_by=None), None, ["keys"]),
+                 "bad date": (dict(real, source_snapshot_date="Dec 1"), None, ["date"]), "trace drift": (
+                     {"pages": [dict(p, expect=[dict(e, trace=["raid-readiness-2026-12-07.json#/characters/0/bags/free=30"]) for e in p["expect"]])
+                                for p in engine.load_scenario(BASELINE)["pages"]]}, None, ["does not resolve"]),
+                 "name": ({}, other, ["not a Goldfix or Test placeholder"]),
+                 "listed name": (dict(real, names=real["names"] + [other]), None, ["names list: name 3"]),
+                 "unlisted name": (dict(real, names=real["names"][:2]), None, ["not on the names list"]),
+                 "real, bad name": (real, other, ["not a Goldfix or Test placeholder"])}
+        for case, (changes, name, wanted) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                path = scenario_copy(tmp, "case", **changes)
+                skills = path.parent / "inbox" / "profession-skills-2026-12-07.json"
+                skills.write_text(skills.read_text(encoding="utf-8").replace("Testi Ghost", name or "Goldfix Ghost"), encoding="utf-8")
+                found = validate(path)
+                self.assertEqual(found == [], not wanted, found)
+                self.assertTrue(all(any(w in line for line in found) for w in wanted), found)
+                self.assertNotIn(other, "\n".join(found))
 
     def test_the_format_check_catches_each_rule(self):
         good = engine.load_scenario(BASELINE)
@@ -127,11 +176,6 @@ class E2EFixtureTests(unittest.TestCase):
                 for name, reader in FORMATS.items():
                     view = reader(inbox)
                     self.assertEqual((view["found"], view["error"]), (name in formats, ""), name)
-                for page in doc["pages"]:
-                    for trace in (t for entry in page["expect"] for t in entry.get("trace", [])):
-                        file, where, literal = re.fullmatch(r"([^#]+)#([^=]+)=(.+)", trace).groups()
-                        self.assertEqual(reduce(lambda doc, key: doc[int(key)] if isinstance(doc, list) else doc[key], where.lstrip("/").split("/"),
-                                                json.loads((inbox / file).read_text(encoding="utf-8"))), json.loads(literal), trace)
 
     def test_prepare_profile_never_empties_a_foreign_folder_and_refuses_unsafe_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,10 +231,12 @@ class E2EHygieneTests(unittest.TestCase):
 
     def test_each_rule_fires_on_a_temp_copy_without_printing_the_text(self):
         skills = Path("baseline") / "inbox" / "profession-skills-2026-12-07.json"
-        cases = {"Qwerty Sample": skills, "C:\\Users\\example\\Downloads": "README.md", "-- empty": "notes.lua",
-                 "Player-4395-0A1B2C3D": "README.md", "someone@example.org": "README.md", "Sample = {": "README.md"}
-        for text, file in cases.items():
-            with self.subTest(rule=file), tempfile.TemporaryDirectory() as tmp:
+        cases = {"Qwe" + "rty Sample": skills, "-- " + "empty": "notes.lua"}  # built at run time: no such literal in a tracked file
+        cases.update(dict.fromkeys(["C:" + "\\Users\\" + "example", "c:" + "\\users\\" + "example", "/ho" + "me/example", "Player-" + "4395-0A1B2C3D",
+                                    "Player-" + "4395-0a1b2c3d4e", "someone" + "@" + "example.org", "Sample" + " = {", "World of " + "Warcraft",
+                                    "wtf/" + "account", "desktop-" + "ab12"], "README.md"))
+        for index, (text, file) in enumerate(cases.items()):
+            with self.subTest(case=index), tempfile.TemporaryDirectory() as tmp:
                 copy = Path(tmp) / "e2e"
                 shutil.copytree(FIXTURES, copy)
                 target = copy / file
@@ -229,11 +275,42 @@ class E2ESourceGuardTests(unittest.TestCase):
         self.assertEqual([job.count(mark) for mark in marks], [1] * len(marks))
         self.assertEqual(sorted(marks, key=job.index), marks)
 
+    def test_the_hygiene_scan_covers_this_file(self):
+        self.assertIn(ROOT / "tests" / "test_e2e_gate.py", hygiene.__defaults__[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "fixtures").mkdir()
+            email = "someone" + "@" + "example.org"
+            (copy := Path(tmp) / "test_e2e_gate.py").write_text(Path(__file__).read_text(encoding="utf-8") + f"\n# {email}\n", encoding="utf-8")
+            self.assertEqual(hygiene(Path(tmp) / "fixtures", extra=(Path(__file__),)), [])
+            self.assertEqual(hygiene(Path(tmp) / "fixtures", extra=(copy,)), ["test_e2e_gate.py: an email address"])
+
     @unittest.skipIf(shutil.which("node") is None, "node is not on PATH; CI installs it, the self-test runs there")
     def test_a_wrong_expectation_fails(self):
         result = subprocess.run(["node", str(ROOT / "tests" / "e2e" / "assertions.mjs"), "--self-test"], cwd=ROOT,
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+    def test_the_driver_fails_a_mutated_scenario_naming_scenario_page_and_string(self):
+        node, desktop = shutil.which("node"), ROOT / "tools" / "desktop"
+        if node is None or not (desktop / "node_modules" / "playwright-core").is_dir():
+            self.skipTest("node or playwright-core is missing (npm ci --prefix tools/desktop installs it; CI and the box have both)")
+        if not (ROOT / "staging" / "e2e" / "dist" / "index.html").is_file():  # CI runs this suite before the e2e step builds
+            subprocess.run([node, "node_modules/vite/bin/vite.js", "build", "--outDir", "../../staging/e2e/dist", "--emptyOutDir"],
+                           cwd=desktop, check=True, capture_output=True, timeout=300)
+        tmp = Path(tempfile.mkdtemp(prefix="mutated-", dir=ROOT / "staging"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        raid, wrong = engine.load_scenario(BASELINE)["pages"][0], "Bags: 30/68 free"
+        raid["expect"] = [dict(e, contains=[wrong if s == "Bags: 29/68 free" else s for s in e.get("contains", [])]) for e in raid["expect"]]
+        scenario = scenario_copy(tmp, "mutated", pages=[raid])
+        env = dict(os.environ, E2E_PYTHON=sys.executable, **({"E2E_NO_SANDBOX": "1"} if os.name == "posix" and os.geteuid() == 0 else {}))
+        result = subprocess.run([node, str(ROOT / "tests" / "e2e" / "run.mjs"), "--scenario", str(scenario), "--out", str(tmp / "out")],
+                                cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
+        if result.returncode == 2 and "Neither Chrome nor Edge" in result.stderr:
+            self.skipTest("no Chrome or Edge could be started here; the gate never downloads a browser")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f'FAIL mutated/raid: block ["Testa Shaman","Testo Druid"]: missing "{wrong}"', result.stdout)
+        self.assertTrue((tmp / "out" / "shots" / "mutated-raid.png").is_file())
 
 
 if __name__ == "__main__":
