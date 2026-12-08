@@ -106,10 +106,12 @@ def validate(path):
     listed = doc["names"] if doc["provenance"] == "real-anonymized" else None
     found += name_problems(f"{folder} names list", doc.get("names", []))
     try:  # the one path gate, for every entry, before any read
-        files = dict(engine.source_path(path, item) for item in doc["inbox"])
+        entries = [engine.source_path(path, item) for item in doc["inbox"]]
     except ValueError as error:
         return found + [f"{folder}: {error}"]
-    for name, source in files.items():
+    files = dict(entries)  # trace lookup; a name listed twice would be overwritten in the inbox, so it is refused
+    found += [f"{folder}/{name}: listed twice in the inbox" for name in sorted(files) if [n for n, _ in entries].count(name) > 1]
+    for name, source in entries:  # every entry, not one per inbox name
         found += ((reader_problems(folder, name, source) or name_problems(f"{folder}/{name}", names_in(source.read_text(encoding="utf-8")), listed)) if source.is_file()
                   else [f"{folder}/{name}: no such file"])
     for trace in (t for page in doc["pages"] for entry in page["expect"] for t in entry.get("trace", [])):
@@ -211,6 +213,11 @@ class E2EFixtureTests(unittest.TestCase):
                 self.assertEqual(validate(path), [f"case/{name}: not accepted on its own by the reader of its format"])
                 if case == "malformed older file":  # the whole inbox still reads: a one-result-per-format check would pass it
                     self.assertEqual(skills_view(path.parent / "inbox")["found"], True)
+        with tempfile.TemporaryDirectory() as tmp:  # a bad source listed first under a name a later valid entry reuses: still checked, and the reuse refused
+            raid = {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "profession-skills-2026-12-07.json"}
+            path = scenario_copy(tmp, "case", inbox=[raid, *engine.load_scenario(BASELINE)["inbox"]])
+            self.assertEqual(validate(path), ["case/profession-skills-2026-12-07.json: listed twice in the inbox",
+                                              "case/profession-skills-2026-12-07.json: not accepted on its own by the reader of its format"])
 
     def test_prepare_profile_never_empties_a_foreign_folder_and_one_gate_refuses_every_unsafe_path_before_any_read(self):
         with tempfile.TemporaryDirectory() as tmp:

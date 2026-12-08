@@ -66,8 +66,8 @@ puts them on the Polestar block: `%`, the check marks U+2713, U+2714 and U+2705,
 counts (`\d+\s*/\s*\d+`, `\d+\s+of\s+\d+`).
 
 Every inbox file must be accepted on its own: copied alone into an empty folder under its inbox name, the real reader
-of its JSON `format` (a key of `FORMATS` in the test) returns found true and no error. `validate()` refuses an
-unsupported format, a name the reader ignores, and a malformed file even beside a valid newer one, naming only the
+of its JSON `format` (a key of `FORMATS` in the test) returns found true and no error. `validate()` checks every entry and refuses an
+unsupported format, a name the reader ignores or listed twice, and a malformed file even beside a valid newer one, naming only the
 folder and the file.
 
 Shipped: `baseline` (the vendored raid-readiness example plus Test-named skills and cooldowns files that join it)
