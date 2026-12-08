@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { formatCt } from './cooldowns';
 import { loadSkills } from './skills';
 import type { SkillsCharacter, SkillsView } from './skills';
 import { formatGold, latestGold, professionText } from './roster';
+import { SinceDaySection } from './SinceDaySection';
 
 // Level and a login time are in no Waypoint file yet, so the page says so instead of leaving a silent gap.
 export const NOTE = "Level and last seen aren't in your Waypoint files yet. Last saved is when Mastercraft last saved the character, not when you last played it.";
@@ -19,13 +21,14 @@ function Row({ person }: { person: SkillsCharacter }) {
     {cell(person.professions === null ? null : person.professions.map(professionText).join(', '))}</tr>;
 }
 
-// Read-only page. Characters stay in file order: nothing is sorted, filtered or capped.
-export function RosterList({ view, error, onRetry }: { view: SkillsView | null; error: string; onRetry: () => void }) {
+// Read-only page. Characters stay in file order: nothing is sorted, filtered or capped. extra (the Since section) sits
+// after the note, above the table; without it the markup is as before.
+export function RosterList({ view, error, onRetry, extra }: { view: SkillsView | null; error: string; onRetry: () => void; extra?: ReactNode }) {
   const problem = error || view?.error || '';
   const empty = view !== null && view.characters.length === 0;
   return <section className="roster"><div className="eyebrow">Your alts</div><h1>Alt roster</h1>
     <p className="subtitle">Read from your profession skills file. Kitguide only reads your Waypoint files and never acts in the game.</p>
-    <p>{NOTE}</p>
+    <p>{NOTE}</p>{extra}
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The roster isn't shown. Try again.</p>
       <details><summary>Details</summary>{problem}</details><button onClick={onRetry}>Try again</button></div>
       : view === null ? <p role="status">Reading your profession skills file.</p>
@@ -36,6 +39,10 @@ export function RosterList({ view, error, onRetry }: { view: SkillsView | null; 
         <th scope="col">Professions</th></tr></thead><tbody>{view.characters.map((person, index) => <Row key={`${index}|${person.display_name}`} person={person} />)}</tbody></table>}
   </section>;
 }
+
+// The Since section only for a loaded view with characters and no error; the page's own states cover the rest.
+export const sinceSection = ({ view, error }: RosterState) =>
+  (view !== null && !error && !view.error && view.characters.length > 0 ? <SinceDaySection characters={view.characters} /> : undefined);
 
 export function loadRoster(show: (patch: Partial<RosterState>) => void) {
   return loadSkills().then(view => show({ view, error: '' }), reason => show({ error: reason instanceof Error ? reason.message : String(reason) }));
@@ -52,5 +59,5 @@ export default function RosterPage() {
     window.addEventListener('focus', load);
     return () => { alive.current = false; window.removeEventListener('focus', load); };
   }, [load]);
-  return <RosterList view={state.view} error={state.error} onRetry={load} />;
+  return <RosterList view={state.view} error={state.error} onRetry={load} extra={sinceSection(state)} />;
 }

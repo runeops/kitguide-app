@@ -1,0 +1,25 @@
+{
+  "format": "profession-skills",
+  "schema_version": 1,
+  "generated_by": "waypoint",
+  "generated_at": "2026-12-07T15:00:00Z",
+  "characters": [
+    {"display_name": "Testa Shaman", "updated": 1796600000, "updated_ct": "2026-12-06 17:33 CT",
+      "professions": [{"name": "Leatherworking", "skill": 300, "max": 300, "icon": 133611}, {"name": "Skinning", "skill": 280, "max": 300, "icon": 134366}],
+      "history": [
+        {"date": "2026-12-01", "gold_copper": 900000, "skills": null},
+        {"date": "2026-12-04", "gold_copper": 1500000, "skills": [{"name": "Leatherworking", "skill_first": 240, "skill_last": 255}, {"name": "Skinning", "skill_first": 280, "skill_last": 280}]},
+        {"date": "2026-12-05", "gold_copper": 1650000, "skills": [{"name": "Leatherworking", "skill_first": 255, "skill_last": 300}]}
+      ]},
+    {"display_name": "Testo Druid", "updated": 1796500000, "updated_ct": "2026-12-05 13:46 CT",
+      "professions": [{"name": "Tailoring", "skill": 150, "max": null, "icon": "Interface\\Icons\\Trade_Tailoring"}],
+      "history": [
+        {"date": "2026-12-05", "gold_copper": 500000, "skills": [{"name": "Tailoring", "skill_first": 140, "skill_last": 150}]},
+        {"date": "2026-12-06", "gold_copper": null, "skills": [{"name": "Tailoring", "skill_first": 150, "skill_last": 150}]}
+      ]},
+    {"display_name": "Testu Mage", "updated": 1796650000, "updated_ct": "2026-12-07 07:26 CT",
+      "professions": [{"name": "Mining", "skill": 75, "max": 300, "icon": null}],
+      "history": [{"date": "2026-12-06", "gold_copper": 0, "skills": null}]},
+    {"display_name": "Testi Ghost", "updated": null, "updated_ct": null, "professions": null, "history": null}
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "id": "since-yesterday",
+  "description": "The Since your previous saved day section of the Alt roster: per character the two newest saved days by date, gold and profession skill changes in words, Unknown across a null day, and the sentence that levels, quests and kills are not in the files.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [{"file": "inbox/profession-skills-2026-12-07.json"}],
+  "pages": [{
+    "id": "roster", "nav": "Alt roster", "wait_for": "Testa Shaman",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+    "expect": [
+      {"block": ["Since your previous saved day", "Testa Shaman"],
+       "contains": ["Since your previous saved day", "Levels, quests and kills aren't in your Waypoint files yet."],
+       "absent": ["yesterday"]},
+      {"block": ["Testa Shaman", "Testo Druid"],
+       "contains": ["Testa Shaman", "Between 2026-12-04 and 2026-12-05", "Gold: 150g 0s 0c to 165g 0s 0c, up 15g 0s 0c", "Leatherworking 255 to 300, up 45"],
+       "absent": ["yesterday", "skinning", "2026-12-01", "240"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testa Shaman\"", "profession-skills-2026-12-07.json#/characters/0/history/0/date=\"2026-12-01\"", "profession-skills-2026-12-07.json#/characters/0/history/1/date=\"2026-12-04\"",
+                 "profession-skills-2026-12-07.json#/characters/0/history/2/date=\"2026-12-05\"", "profession-skills-2026-12-07.json#/characters/0/history/1/gold_copper=1500000", "profession-skills-2026-12-07.json#/characters/0/history/2/gold_copper=1650000",
+                 "profession-skills-2026-12-07.json#/characters/0/history/1/skills/0/skill_last=255", "profession-skills-2026-12-07.json#/characters/0/history/1/skills/1/name=\"Skinning\"", "profession-skills-2026-12-07.json#/characters/0/history/2/skills/0/skill_last=300"]},
+      {"block": ["Testo Druid", "Testu Mage"],
+       "contains": ["Testo Druid", "Between 2026-12-05 and 2026-12-06", "Gold: Unknown for 2026-12-06", "No profession skill changes."],
+       "absent": ["yesterday"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/1/display_name=\"Testo Druid\"", "profession-skills-2026-12-07.json#/characters/1/history/0/date=\"2026-12-05\"", "profession-skills-2026-12-07.json#/characters/1/history/1/date=\"2026-12-06\"",
+                 "profession-skills-2026-12-07.json#/characters/1/history/1/gold_copper=null", "profession-skills-2026-12-07.json#/characters/1/history/0/skills/0/skill_last=150", "profession-skills-2026-12-07.json#/characters/1/history/1/skills/0/skill_last=150"]},
+      {"block": ["Testu Mage", "Testi Ghost"],
+       "contains": ["Testu Mage", "Nothing to compare yet. Your profession skills file has fewer than two saved days here."],
+       "absent": ["yesterday", "gold"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/2/display_name=\"Testu Mage\"", "profession-skills-2026-12-07.json#/characters/2/history/0/date=\"2026-12-06\""]},
+      {"block": ["Testi Ghost", "Character"],
+       "contains": ["Testi Ghost", "Nothing to compare yet. Your profession skills file has fewer than two saved days here."],
+       "absent": ["yesterday", "gold"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/3/display_name=\"Testi Ghost\"", "profession-skills-2026-12-07.json#/characters/3/history=null"]}
+    ]
+  }]
+}
