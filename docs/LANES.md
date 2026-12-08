@@ -6,7 +6,7 @@ request against it.
 
 | Lane  | Branch prefix | Owns (current paths, provisional until the rename slice) |
 |-------|---------------|-----------------------------------------------------------|
-| app   | `lane/app/`   | `tools/**` (except `tools/ci/`), `tests/**` (except below), `config/**`, Windows acceptance docs |
+| app   | `lane/app/`   | `tools/**` (except `tools/ci/`), `tests/**` (except below), `config/**`, the vendored `design/**` and `design.lock.json`, Windows acceptance docs |
 | coach | `lane/coach/` | `contract/**`, exchange and outbox fixtures, `tests/schema_check.py`, `tests/test_contract_*.py`, `docs/waypoint-exchange.md` |
 | rails | `rails/`      | `.github/**`, `tools/ci/**`, `lanes.toml`, `tests/test_lane_*.py`, `tests/test_land*.py`, root `*.md`, handoffs and process docs |
 

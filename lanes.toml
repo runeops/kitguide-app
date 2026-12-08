@@ -138,6 +138,15 @@ lane = "app"
 glob = "config/**"
 lane = "app"
 
+# Vendored front-door design files (sync-design writes design/vendor/ and design.lock.json at the repo root).
+[[rule]]
+glob = "design/**"
+lane = "app"
+
+[[rule]]
+glob = "design.lock.json"
+lane = "app"
+
 [[rule]]
 glob = "docs/WINDOWS-ACCEPTANCE.md"
 lane = "app"
