@@ -41,7 +41,7 @@
         },
         {
           "block": ["Testo Druid", null],
-          "contains": ["Durability not saved.", "Bags not saved.", "Polestar to-do not saved.", "Instance runs not saved.",
+          "contains": ["Durability: Unknown.", "Bags: Unknown.", "Polestar to-do: Unknown.", "Instance runs: Unknown.",
                        "No cooldowns listed."],
           "trace": ["raid-readiness-2026-12-07.json#/characters/1/durability_min=null",
                     "raid-readiness-2026-12-07.json#/characters/1/instance_runs=null"]
@@ -87,7 +87,7 @@
         {
           "block": ["Testi Ghost", null],
           "from": "Skills",
-          "contains": ["Update time not saved.", "No professions saved.", "No skill history saved."],
+          "contains": ["Updated: Unknown.", "No professions saved.", "No skill history saved."],
           "trace": ["profession-skills-2026-12-07.json#/characters/2/professions=null"]
         }
       ]

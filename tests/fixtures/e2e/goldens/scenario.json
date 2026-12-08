@@ -138,7 +138,7 @@
         },
         {
           "block": ["Goldfix Bravo", "Goldfix Charlie"],
-          "contains": ["Lowest durability: 100% (lowest equipped slot) Saved 2026-11-23 20:39 CT", "Bags: 39/68 free Saved 2026-11-23 20:39 CT", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "contains": ["Lowest durability: 100% (lowest equipped slot) Saved 2026-11-23 20:39 CT", "Bags: 39/68 free Saved 2026-11-23 20:39 CT", "Polestar to-do, unverified", "Polestar to-do: Unknown.", "Instance runs", "Instance runs: Unknown.", "Cooldowns", "No cooldowns listed."],
           "trace": [
             "raid-readiness-2026-12-08.json#/characters/1/durability_min/fraction=1",
             "raid-readiness-2026-12-08.json#/characters/1/durability_min/scanned_at=\"2026-11-23 20:39 CT\"",
@@ -151,7 +151,7 @@
         },
         {
           "block": ["Goldfix Charlie", "Goldfix Delta"],
-          "contains": ["Lowest durability: 80% (lowest equipped slot) Saved 2026-11-25 23:02 CT", "Bags: 46/72 free Saved 2026-11-25 23:02 CT", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "contains": ["Lowest durability: 80% (lowest equipped slot) Saved 2026-11-25 23:02 CT", "Bags: 46/72 free Saved 2026-11-25 23:02 CT", "Polestar to-do, unverified", "Polestar to-do: Unknown.", "Instance runs", "Instance runs: Unknown.", "Cooldowns", "No cooldowns listed."],
           "trace": [
             "raid-readiness-2026-12-08.json#/characters/2/durability_min/fraction=0.8",
             "raid-readiness-2026-12-08.json#/characters/2/durability_min/scanned_at=\"2026-11-25 23:02 CT\"",
@@ -164,7 +164,7 @@
         },
         {
           "block": ["Goldfix Delta", "Goldfix Echo"],
-          "contains": ["Durability not saved.", "Bags not saved.", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "contains": ["Durability: Unknown.", "Bags: Unknown.", "Polestar to-do, unverified", "Polestar to-do: Unknown.", "Instance runs", "Instance runs: Unknown.", "Cooldowns", "No cooldowns listed."],
           "trace": [
             "raid-readiness-2026-12-08.json#/characters/3/durability_min=null",
             "raid-readiness-2026-12-08.json#/characters/3/bags=null",
@@ -177,7 +177,7 @@
         },
         {
           "block": ["Goldfix Echo", null],
-          "contains": ["Durability not saved.", "Bags not saved.", "Polestar to-do, unverified", "Polestar to-do not saved.", "Instance runs", "Instance runs not saved.", "Cooldowns", "No cooldowns listed."],
+          "contains": ["Durability: Unknown.", "Bags: Unknown.", "Polestar to-do, unverified", "Polestar to-do: Unknown.", "Instance runs", "Instance runs: Unknown.", "Cooldowns", "No cooldowns listed."],
           "trace": [
             "raid-readiness-2026-12-08.json#/characters/4/durability_min=null",
             "raid-readiness-2026-12-08.json#/characters/4/bags=null",
@@ -212,7 +212,7 @@
         {
           "block": ["Goldfix Alpha", "Goldfix Bravo"],
           "from": "Skills",
-          "contains": ["Update time not saved.", "No skill history saved."],
+          "contains": ["Updated: Unknown.", "No skill history saved."],
           "rows": [
             ["Profession", "Skill", "Max"],
             ["Alchemy", "300", "300"],
@@ -244,7 +244,7 @@
         {
           "block": ["Goldfix Bravo", "Goldfix Charlie"],
           "from": "Skills",
-          "contains": ["Update time not saved.", "No skill history saved."],
+          "contains": ["Updated: Unknown.", "No skill history saved."],
           "rows": [
             ["Profession", "Skill", "Max"],
             ["Cooking", "4", "75"],
@@ -272,7 +272,7 @@
         {
           "block": ["Goldfix Charlie", "Goldfix Delta"],
           "from": "Skills",
-          "contains": ["Update time not saved.", "No skill history saved."],
+          "contains": ["Updated: Unknown.", "No skill history saved."],
           "rows": [
             ["Profession", "Skill", "Max"],
             ["Cooking", "1", "75"],
@@ -296,7 +296,7 @@
         {
           "block": ["Goldfix Delta", "Goldfix Echo"],
           "from": "Skills",
-          "contains": ["Update time not saved.", "No professions saved.", "No skill history saved."],
+          "contains": ["Updated: Unknown.", "No professions saved.", "No skill history saved."],
           "trace": [
             "profession-skills-2026-12-07.json#/characters/3/updated_ct=null",
             "profession-skills-2026-12-07.json#/characters/3/history=null",
@@ -308,7 +308,7 @@
         {
           "block": ["Goldfix Echo", null],
           "from": "Skills",
-          "contains": ["Update time not saved.", "No professions saved.", "No skill history saved."],
+          "contains": ["Updated: Unknown.", "No professions saved.", "No skill history saved."],
           "trace": [
             "profession-skills-2026-12-07.json#/characters/4/updated_ct=null",
             "profession-skills-2026-12-07.json#/characters/4/history=null",

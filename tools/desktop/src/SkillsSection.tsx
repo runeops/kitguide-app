@@ -9,7 +9,7 @@ function CharacterSkills({ person }: { person: SkillsCharacter }) {
   const { rows, hidden } = historyRows(person.history);
   return <section className="skills-character" aria-label={`Skills of ${person.display_name}`}>
     <h3>{person.display_name}</h3>
-    <p className="subtitle">{person.updated === null ? 'Update time not saved.' : `Updated ${formatCt(person.updated)}`}</p>
+    <p className="subtitle">{person.updated === null ? 'Updated: Unknown.' : `Updated ${formatCt(person.updated)}`}</p>
     {person.professions === null
       ? <p>No professions saved.</p>
       : <table className="cooldown-table"><thead><tr><th scope="col">Profession</th><th scope="col">Skill</th><th scope="col">Max</th></tr></thead>

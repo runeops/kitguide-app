@@ -8,6 +8,8 @@ import { RaidReadinessList, loadPage } from './RaidReadinessPage';
 import type { PageState } from './RaidReadinessPage';
 import pageSource from './RaidReadinessPage.tsx?raw';
 import logicSource from './raidReadiness.ts?raw';
+import sectionSource from './SkillsSection.tsx?raw';
+import { SkillList } from './SkillsSection';
 import appSource from './App.tsx?raw';
 import exampleText from '../../../contract/waypoint-v1/examples/raid-readiness.json?raw';
 import { PROFESSION_SECTIONS } from './ProfessionsPanel';
@@ -37,22 +39,40 @@ const cells = (markup: string) => [...markup.matchAll(/<td>([^<]*)<\/td>/g)].map
 const nulls = (person: RaidCharacter, extra: Partial<RaidCharacter>): RaidCharacter => ({ ...testo, display_name: person.display_name, ...extra });
 
 describe('a character', () => {
-  it('shows every field of the vendored example, and each null block of the second character as not saved', () => {
+  it('shows every field of the vendored example, and each null block of the second character as Unknown', () => {
     const markup = render([testa, testo]);
     for (const text of ['<h2>Testa Shaman</h2>', 'Lowest durability: 83% (lowest equipped slot)', 'Saved 2026-11-23 02:53 CT', 'Bags: 29/68 free',
       'Polestar to-do, unverified', 'blackrock-spire:seal-a', 'Blackrock Depths', 'Saved 2026-11-23 03:09 CT', 'Mooncloth']) expect(markup).toContain(text);
     const second = markup.slice(markup.indexOf('<h2>Testo Druid</h2>'));
-    for (const text of ['Durability not saved.', 'Bags not saved.', 'Polestar to-do not saved.', 'Instance runs not saved.', 'No cooldowns listed.']) expect(second).toContain(text);
+    for (const text of ['Durability: Unknown.', 'Bags: Unknown.', 'Polestar to-do: Unknown.', 'Instance runs: Unknown.', 'No cooldowns listed.']) expect(second).toContain(text);
     expect(second).not.toMatch(/<table|<li/);
     expect(text(second)).not.toMatch(/\d/); // never 0, 0% or an empty list
   });
   it('shows durability as a whole percent of the saved fraction, and bags as free/total as saved, with no bar or status', () => {
     for (const [fraction, percent] of [[0, 0], [0.004, 0], [0.834, 83], [0.836, 84], [0.5, 50], [1, 100]]) {
       expect(durabilityPercent(fraction)).toBe(percent);
-      expect(render([nulls(testa, { durability_min: { fraction, scanned_at: null } })])).toContain(`Lowest durability: ${percent}% (lowest equipped slot)<small class="subtitle"> Save time not saved.`);
+      expect(render([nulls(testa, { durability_min: { fraction, scanned_at: null } })])).toContain(`Lowest durability: ${percent}% (lowest equipped slot)<small class="subtitle"> Saved: Unknown.`);
     }
     expect(render([nulls(testa, { bags: { free: 0, total: 16, scanned_at: null } })])).toContain('<p>Bags: 0/16 free<small');
     expect(render([testa])).not.toMatch(/<progress|<meter|progressbar|class="(?:ok|warn|bad|low|danger)/);
+  });
+});
+
+describe('Unknown is Unknown', () => {
+  it('says Unknown, never not saved, 0 or N/A, for an all-null character and an all-null profession row', () => {
+    const ghost: RaidCharacter = { display_name: 'Testi Ghost', durability_min: null, bags: null, attune_guide_steps_raw: null, instance_runs: null };
+    const undated = nulls(testa, { durability_min: { fraction: 0.9, scanned_at: null }, bags: { free: 20, total: 68, scanned_at: null },
+      attune_guide_steps_raw: { scanned_at: null, entries: [] }, instance_runs: { scanned_at: null, runs: [] } });
+    const raid = text(render([ghost, undated]));
+    const card = text(render([ghost]).slice(render([ghost]).indexOf('<article')));
+    const skills = text(renderToStaticMarkup(<SkillList view={{ found: true, name: 'profession-skills.json', generated_at: '2026-12-07T15:00:00Z', error: '',
+      characters: [{ display_name: 'Skilla Ghost', updated: null, professions: null, history: null }] }} />));
+    for (const words of ['Durability: Unknown.', 'Bags: Unknown.', 'Polestar to-do: Unknown.', 'Instance runs: Unknown.']) expect(card).toContain(words);
+    expect(raid.match(/Saved: Unknown\./g)).toHaveLength(4); // each saved time: durability, bags, to-do and runs
+    for (const words of ['Updated: Unknown.', 'No professions saved.', 'No skill history saved.']) expect(skills).toContain(words);
+    for (const page of [raid, skills]) expect(page).not.toMatch(/not saved|N\/A/i);
+    expect(card).not.toMatch(/\d|\b[A-Z]{2,}\b|!/); // never 0, no all caps, no exclamation point
+    for (const source of [pageSource, sectionSource]) expect(source).not.toMatch(/not saved|#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i);
   });
 });
 
@@ -73,7 +93,7 @@ describe('Polestar to-do', () => {
     expect(order.every((index, i) => index > -1 && (i === 0 || index > order[i - 1]))).toBe(true);
     expect(block).toContain('<li><code>molten-core:core-a</code> <span></span></li>');
     expect(todoBlock(render([emptyOnly]))).toContain('<ul><li><code>molten-core:core-a</code> <span></span></li></ul><p class="subtitle">Saved 2026-11-23 03:09 CT</p>');
-    expect(todoBlock(render([testo]))).toContain('<p>Polestar to-do not saved.</p>');
+    expect(todoBlock(render([testo]))).toContain('<p>Polestar to-do: Unknown.</p>');
     expect(pageSource).not.toMatch(/entries\.length|stops\.length|\.reduce\(/);
   });
 });

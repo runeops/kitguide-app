@@ -39,7 +39,7 @@
                  "raid-readiness-2026-12-07.json#/characters/2/bags/free=5",
                  "raid-readiness-2026-12-07.json#/characters/2/bags/scanned_at=\"2026-12-04 22:05 CT\""]},
       {"block": ["Testi Ghost", null],
-       "contains": ["Testi Ghost", "Durability not saved.", "Bags not saved.", "Not checked: Testi Ghost (durability and bags are Unknown)."],
+       "contains": ["Testi Ghost", "Durability: Unknown.", "Bags: Unknown.", "Not checked: Testi Ghost (durability and bags are Unknown)."],
        "absent": ["low durability", "low bag space", "needs attention"],
        "absent_regex": ["\\d"],
        "trace": ["raid-readiness-2026-12-07.json#/characters/3/durability_min=null",

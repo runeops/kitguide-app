@@ -344,7 +344,7 @@ class E2ESourceGuardTests(unittest.TestCase):
         top, druid, pole = engine.load_scenario(BASELINE)["pages"][0]["expect"]  # page text built from the baseline's own lines, then broken
         page = lambda e: "\n".join([e["block"][0], *e.get("contains", []), *("\t".join(row) for row in e.get("rows", [])), e["block"][1] or ""])
         swap = lambda e, key, a, b: dict(e, **{key: [e[key][b] if i == a else e[key][a] if i == b else x for i, x in enumerate(e[key])]})
-        cases = [(page(top), top, False), (page(druid), druid, False), (page(druid).replace("Durability not saved.", "Durability not saved. Estimate only."), druid, True),
+        cases = [(page(top), top, False), (page(druid), druid, False), (page(druid).replace("Durability: Unknown.", "Durability: Unknown. Estimate only."), druid, True),
                  (page(swap(top, "rows", 1, 2)), top, True), (page(swap(top, "contains", 3, 4)), top, True)]  # an extra suffix, two runs, two Polestar lines
         polestar = "\n".join([pole["block"][0], *top["contains"][3:7], pole["block"][1]])  # the real Polestar lines under the baseline's forbidden-wording rule
         cases += [(polestar, pole, False)] + [(polestar.replace("core-a", f"core-a {bad}"), pole, True)

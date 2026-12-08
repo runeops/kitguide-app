@@ -73,19 +73,19 @@ describe('the banner', () => {
     expect(text(banner(render([person('Testa Shaman', 0.2, 3, 68, AT, '2026-11-24 10:00 CT')])))).toContain('(Durability saved 2026-11-23 02:53 CT, bags saved 2026-11-24 10:00 CT.)');
     expect(text(banner(render([person('Testa Shaman', 0.2, 30, 68, null)])))).toContain('so repair before you go. (Save time Unknown.)');
     const card = para(render([person('Testa Shaman', 0.2, 3, 68, null, '2026-11-24 10:00 CT')]), 'Lowest durability:');
-    expect(card).toContain('(lowest equipped slot)<small class="subtitle"> Save time not saved.</small><strong> Low durability: repair before you go.</strong>');
+    expect(card).toContain('(lowest equipped slot)<small class="subtitle"> Saved: Unknown.</small><strong> Low durability: repair before you go.</strong>');
   });
 });
 
 describe('Unknown', () => {
   it('is never a warning and never 0, and one Unknown block never hides the other block\'s warning', () => {
     const ghost = render([person('Testi Ghost', null, null)]);
-    expect(ghost).toContain('<p>Durability not saved.</p><p>Bags not saved.</p>');
+    expect(ghost).toContain('<p>Durability: Unknown.</p><p>Bags: Unknown.</p>');
     expect(text(ghost.slice(ghost.indexOf('<article')))).not.toMatch(/\d|Low durability|Low bag space|needs attention/);
     const bagsOnly = render([person('Testa Shaman', null, 2)]);
-    expect(bagsOnly).toContain('<p>Durability not saved.</p><p>Bags: 2/68 free<small class="subtitle"> Saved 2026-11-23 02:53 CT</small><strong> Low bag space: make room before you go.</strong></p>');
+    expect(bagsOnly).toContain('<p>Durability: Unknown.</p><p>Bags: 2/68 free<small class="subtitle"> Saved 2026-11-23 02:53 CT</small><strong> Low bag space: make room before you go.</strong></p>');
     expect(warnings([person('Testa Shaman', 0.1, null)])).toEqual([{ ...none, display_name: 'Testa Shaman', durability: 10, durabilitySaved: AT }]);
-    expect(render([person('Testa Shaman', 0.1, null)])).toContain('<small class="subtitle"> Saved 2026-11-23 02:53 CT</small><strong> Low durability: repair before you go.</strong></p><p>Bags not saved.</p>');
+    expect(render([person('Testa Shaman', 0.1, null)])).toContain('<small class="subtitle"> Saved 2026-11-23 02:53 CT</small><strong> Low durability: repair before you go.</strong></p><p>Bags: Unknown.</p>');
   });
   it('is named after the last card, in saved order, by which items are Unknown, and not at all when every block is saved', () => {
     const markup = render([person('Testa Shaman', 0.9, 20), person('Testo Druid', null, null), person('Testu Mage', 0.9, null), person('Testi Ghost', null, 20)]);
@@ -129,9 +129,9 @@ describe('the vendored example', () => {
   const [testa, testo] = JSON.parse(exampleText).characters as RaidCharacter[];
   it('keeps the clean cards byte for byte as before this slice and names the second character as not checked', () => {
     const markup = render([testa, testo]);
-    expect(markup).toContain('<article class="panel" aria-label="Raid readiness of Testo Druid"><h2>Testo Druid</h2><p>Durability not saved.</p><p>Bags not saved.</p>'
-      + '<section class="raid-todo" aria-label="Polestar to-do"><h3>Polestar to-do, unverified</h3><p>Polestar to-do not saved.</p></section><h3>Instance runs</h3>'
-      + '<p>Instance runs not saved.</p><h3>Cooldowns</h3><p>No cooldowns listed.</p></article><p>Not checked: Testo Druid (durability and bags are Unknown).</p></section>');
+    expect(markup).toContain('<article class="panel" aria-label="Raid readiness of Testo Druid"><h2>Testo Druid</h2><p>Durability: Unknown.</p><p>Bags: Unknown.</p>'
+      + '<section class="raid-todo" aria-label="Polestar to-do"><h3>Polestar to-do, unverified</h3><p>Polestar to-do: Unknown.</p></section><h3>Instance runs</h3>'
+      + '<p>Instance runs: Unknown.</p><h3>Cooldowns</h3><p>No cooldowns listed.</p></article><p>Not checked: Testo Druid (durability and bags are Unknown).</p></section>');
     expect(markup).toContain('<h2>Testa Shaman</h2><p>Lowest durability: 83% (lowest equipped slot)<small class="subtitle"> Saved 2026-11-23 02:53 CT</small></p>'
       + '<p>Bags: 29/68 free<small class="subtitle"> Saved 2026-11-23 02:53 CT</small></p><section class="raid-todo"');
     expect(markup).not.toContain('<strong');

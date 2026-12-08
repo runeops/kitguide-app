@@ -17,7 +17,7 @@
                  "raid-readiness-2026-12-07.json#/characters/0/durability_min/scanned_at=\"2026-12-06 21:14 CT\""]},
       {"block": ["Testi Ghost", "Not checked:"],
        "contains": ["Testi Ghost", "Lowest durability: 80% (lowest equipped slot) Saved 2026-12-04 22:05 CT", "Bags: 20/68 free Saved 2026-12-04 22:05 CT"],
-       "absent": ["low durability", "low bag space", "needs attention", "unknown"],
+       "absent": ["low durability", "low bag space", "needs attention", "durability: unknown", "bags: unknown"],
        "trace": ["raid-readiness-2026-12-07.json#/characters/3/durability_min/fraction=0.8",
                  "raid-readiness-2026-12-07.json#/characters/3/bags/free=20",
                  "raid-readiness-2026-12-07.json#/characters/3/bags/total=68",

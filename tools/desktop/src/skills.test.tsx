@@ -32,9 +32,9 @@ describe('current skill', () => {
     expect(cells(between(markup, 'Skilla Weave', 'Skilla Hide'))).toEqual(['Tailoring', '150', '']); // a null max is blank
     expect(cells(between(markup, 'Skilla Hide', 'Date</th>'))).toEqual(['Leatherworking', '300', '300', 'Skinning', '280', '300']);
   });
-  it('shows unknown as not saved, never as 0 or an empty list', () => {
+  it('shows unknown as Unknown, never as 0 or an empty list', () => {
     const markup = render([ghost]);
-    for (const text of ['Update time not saved.', 'No professions saved.', 'No skill history saved.']) expect(markup).toContain(text);
+    for (const text of ['Updated: Unknown.', 'No professions saved.', 'No skill history saved.']) expect(markup).toContain(text);
     expect(markup).not.toContain('<table');
     expect(markup).not.toMatch(/>0</);
     expect(render([{ ...ghost, history: [{ date: '2026-12-03', gold_copper: 1, skills: null }] }])).toContain('No skill history saved.'); // no day with skills
