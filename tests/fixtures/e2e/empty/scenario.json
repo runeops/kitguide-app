@@ -10,6 +10,7 @@
       "id": "raid",
       "nav": "Raid readiness",
       "wait_for": "No raid readiness yet.",
+      "fixtureless": true,
       "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
       "expect": [
         {"block": ["RAID READINESS", null],
@@ -20,6 +21,7 @@
       "id": "professions",
       "nav": "Professions",
       "wait_for": "No profession cooldowns yet.",
+      "fixtureless": true,
       "expect": [
         {"block": ["Cooldowns", "Skills"],
          "contains": ["No profession cooldowns yet. Put the cooldowns file from Waypoint in your Waypoint inbox folder."]},

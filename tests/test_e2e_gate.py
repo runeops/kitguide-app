@@ -58,7 +58,8 @@ def problems(doc, folder):
     pages = doc.get("pages") or [{}]
     check(len({page.get("id") for page in pages}) == len(pages), "page ids")
     for page in pages:
-        check(PAGE_KEYS <= set(page) <= PAGE_KEYS | {"forbid_selectors"} and strs(page.get("forbid_selectors", [])), "page keys")
+        check(PAGE_KEYS <= set(page) <= PAGE_KEYS | {"forbid_selectors", "fixtureless"} and strs(page.get("forbid_selectors", [])), "page keys")
+        check(isinstance(page.get("expect"), list) and page["expect"] and page.get("fixtureless", True) is True, "expect is empty or fixtureless is not true")
         for entry in page.get("expect", []):
             block = entry.get("block")
             check(set(entry) <= EXPECT_KEYS and isinstance(block, list) and len(block) == 2 and isinstance(block[0], str)
@@ -69,6 +70,11 @@ def problems(doc, folder):
         check(isinstance(doc.get("anonymized_by"), str) and doc["anonymized_by"].strip(), "anonymized_by")
         check(isinstance(doc.get("source_snapshot_date"), str) and re.fullmatch(r"\d{4}-\d\d-\d\d", doc["source_snapshot_date"]), "date")
         check(strs(doc.get("names")) and doc["names"], "names")
+    for page in [] if found else pages:  # a page asserts fixture data: a traced value inside one of its whole lines, or (empty inbox only) fixtureless
+        said = lambda e: [line for line in e.get("contains", []) + ["\t".join(row) for row in e.get("rows", [])] if line != page["wait_for"]]
+        traced = any(re.search(rf"(?<!\w){re.escape(value)}(?!\w)", line) for e in page["expect"] for t in e.get("trace", [])
+                     for value in [t.partition("#")[2].partition("=")[2].strip('"')] if value not in ("", "null") for line in said(e))
+        check(any(map(said, page["expect"])) and doc["inbox"] == [] if page.get("fixtureless") else traced, f"page {page['id']} asserts no fixture value")
     return found
 
 
@@ -137,10 +143,9 @@ class E2EFixtureTests(unittest.TestCase):
         other = "".join(["Qwe", "rty"]) + " Sample"  # built at run time: no such literal in a tracked file
         real = {"provenance": "real-anonymized", "anonymized_by": "coach exporter", "source_snapshot_date": "2026-12-01",
                 "names": ["Testa Shaman", "Testo Druid", "Goldfix Ghost"]}
+        (drift := engine.load_scenario(BASELINE)["pages"])[0]["expect"][0]["trace"] = ["raid-readiness-2026-12-07.json#/characters/0/bags/total=29"]  # it is 68
         cases = {"real": (real, None, []), "unknown key": ({"extra": 1}, None, ["keys"]), "no anonymized_by": (dict(real, anonymized_by=None), None, ["keys"]),
-                 "bad date": (dict(real, source_snapshot_date="Dec 1"), None, ["date"]), "trace drift": (
-                     {"pages": [dict(p, expect=[dict(e, trace=["raid-readiness-2026-12-07.json#/characters/0/bags/free=30"]) for e in p["expect"]])
-                                for p in engine.load_scenario(BASELINE)["pages"]]}, None, ["does not resolve"]),
+                 "bad date": (dict(real, source_snapshot_date="Dec 1"), None, ["date"]), "trace drift": ({"pages": drift}, None, ["does not resolve"]),
                  "name": ({}, other, ["not a Goldfix or Test placeholder"]),
                  "listed name": (dict(real, names=real["names"] + [other]), None, ["names list: name 3"]),
                  "unlisted name": (dict(real, names=real["names"][:2]), None, ["not on the names list"]),
@@ -156,14 +161,19 @@ class E2EFixtureTests(unittest.TestCase):
                 self.assertNotIn(other, "\n".join(found))
 
     def test_the_format_check_catches_each_rule(self):
-        good = engine.load_scenario(BASELINE)
+        good, empty, bags = engine.load_scenario(BASELINE), engine.load_scenario(FIXTURES / "empty" / "scenario.json"), "Bags: 29/68 free Saved 2026-11-23 02:53 CT"
         real = dict(good, provenance="real-anonymized", anonymized_by="coach exporter", source_snapshot_date="2026-12-01", names=["Testa Shaman"])
         self.assertEqual(problems(real, "baseline"), [])
         bad = [dict(good, extra=1), dict(good, provenance="real"), dict(good, id="other"), dict(good, clock="2026-12-07 18:00"),
                dict(good, browser_timezone="America/Chicago"), dict(real, names=[]), {k: v for k, v in real.items() if k != "anonymized_by"},
                dict(good, inbox=[{"from": "x.json"}]), dict(good, pages=[good["pages"][0], good["pages"][0]]),
                dict(good, pages=[dict(good["pages"][0], wait=1)]), dict(good, pages=[dict(good["pages"][0], expect=[{"contains": ["x"]}])]),
-               dict(good, pages=[dict(good["pages"][0], expect=[{"block": ["x", None], "rows": ["not a row"]}])])]
+               dict(good, pages=[dict(good["pages"][0], expect=[{"block": ["x", None], "rows": ["not a row"]}])]), dict(good, pages=[dict(good["pages"][0], expect=[])]),
+               dict(good, pages=[dict(p, expect=[{k: v for k, v in e.items() if k != "trace"} for e in p["expect"]]) for p in good["pages"]]),  # no trace
+               dict(good, pages=[dict(good["pages"][0], wait_for=bags, expect=[dict(good["pages"][0]["expect"][0], contains=[bags], rows=[])])]),  # only in wait_for
+               dict(good, pages=[dict(p, fixtureless=True) for p in good["pages"]]), dict(empty, pages=[dict(empty["pages"][0], fixtureless=False)]),
+               dict(empty, pages=[{k: v for k, v in p.items() if k != "fixtureless"} for p in empty["pages"]])]  # fixtureless needs an empty inbox, and an empty inbox needs it
+        self.assertEqual(problems(empty, "empty"), [])
         for index, doc in enumerate(bad):
             with self.subTest(case=index):
                 self.assertNotEqual(problems(doc, "baseline"), [])
@@ -288,6 +298,19 @@ class E2ESourceGuardTests(unittest.TestCase):
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipIf(shutil.which("node") is None, "node is not on PATH; CI installs it, the check runs there")
+    def test_contains_and_rows_are_whole_lines_in_the_listed_order(self):
+        top, _, druid = engine.load_scenario(BASELINE)["pages"][0]["expect"]  # page text built from the baseline's own lines, then broken
+        page = lambda e: "\n".join([e["block"][0], *e.get("contains", []), *("\t".join(row) for row in e.get("rows", [])), e["block"][1] or ""])
+        swap = lambda e, key, a, b: dict(e, **{key: [e[key][b] if i == a else e[key][a] if i == b else x for i, x in enumerate(e[key])]})
+        cases = [(page(top), top, False), (page(druid), druid, False), (page(druid).replace("Durability not saved.", "Durability not saved. Estimate only."), druid, True),
+                 (page(swap(top, "rows", 1, 2)), top, True), (page(swap(top, "contains", 3, 4)), top, True)]  # an extra suffix, two runs, two Polestar lines
+        script = (f"import {{ checkExpect }} from {json.dumps((ROOT / 'tests' / 'e2e' / 'assertions.mjs').as_uri())}; let s = ''; process.stdin.on('data', d => s += d)"
+                  ".on('end', () => console.log(JSON.stringify(JSON.parse(s).map(([text, entry]) => checkExpect(text, entry).length > 0))));")
+        result = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps([case[:2] for case in cases]), cwd=ROOT,
+                                capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(json.loads(result.stdout or "null"), [case[2] for case in cases], result.stderr)
+
     def test_the_driver_fails_a_mutated_scenario_naming_scenario_page_and_string(self):
         node, desktop = shutil.which("node"), ROOT / "tools" / "desktop"
         if node is None or not (desktop / "node_modules" / "playwright-core").is_dir():
@@ -297,8 +320,8 @@ class E2ESourceGuardTests(unittest.TestCase):
                            cwd=desktop, check=True, capture_output=True, timeout=300)
         tmp = Path(tempfile.mkdtemp(prefix="mutated-", dir=ROOT / "staging"))
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
-        raid, wrong = engine.load_scenario(BASELINE)["pages"][0], "Bags: 30/68 free"
-        raid["expect"] = [dict(e, contains=[wrong if s == "Bags: 29/68 free" else s for s in e.get("contains", [])]) for e in raid["expect"]]
+        raid, wrong = engine.load_scenario(BASELINE)["pages"][0], "Bags: 30/68 free Saved 2026-11-23 02:53 CT"
+        raid["expect"] = [dict(e, contains=[wrong if s.startswith("Bags: 29/68 free") else s for s in e.get("contains", [])]) for e in raid["expect"]]
         scenario = scenario_copy(tmp, "mutated", pages=[raid])
         env = dict(os.environ, E2E_PYTHON=sys.executable, **({"E2E_NO_SANDBOX": "1"} if os.name == "posix" and os.geteuid() == 0 else {}))
         result = subprocess.run([node, str(ROOT / "tests" / "e2e" / "run.mjs"), "--scenario", str(scenario), "--out", str(tmp / "out")],

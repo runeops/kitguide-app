@@ -5,27 +5,37 @@
 export const normalise = text => String(text).replace(/\r\n?/g, '\n').split('\n')
   .map(line => line.replace(/[ \u00a0\u202f]+/g, ' ').trim()).filter(Boolean).join('\n');
 
-// The text from the first `start` (after the `from` marker when given) to the first `end` after it, or to the end.
+// The whole lines from the first line holding `start` (at or after the first line holding `from`) up to, not
+// including, the next line holding `end` (or to the end of the page).
 export function blockOf(text, [start, end], from = null) {
-  const offset = from === null ? 0 : text.indexOf(from);
+  const lines = text.split('\n'), find = (needle, at) => lines.findIndex((line, i) => i >= at && line.includes(needle));
+  const offset = from === null ? 0 : find(from, 0);
   if (offset < 0) return { error: `marker ${JSON.stringify(from)} not found` };
-  const begin = text.indexOf(start, offset);
+  const begin = find(start, offset);
   if (begin < 0) return { error: `block start ${JSON.stringify(start)} not found` };
-  const stop = end === null ? text.length : text.indexOf(end, begin + start.length);
+  const stop = end === null ? lines.length : find(end, begin + 1);
   if (stop < 0) return { error: `block end ${JSON.stringify(end)} not found` };
-  return { text: text.slice(begin, stop) };
+  return { lines: lines.slice(begin, stop), text: lines.slice(begin, stop).join('\n') };
+}
+
+// `contains` strings and `rows` are each an ordered list of WHOLE lines: every item must equal a line of the block,
+// after the one matched before it (never a substring, never out of order).
+function inOrder(lines, items, line, what) {
+  let at = 0;
+  return items.flatMap(item => {
+    const index = lines.indexOf(line(item), at);
+    if (index >= 0) return (at = index + 1, []);
+    return [`${lines.includes(line(item)) ? 'out of order' : 'missing'}${what} ${JSON.stringify(item)}`];
+  });
 }
 
 export function checkExpect(text, expect) {
   const name = `block ${JSON.stringify(expect.block)}`;
   const block = blockOf(normalise(text), expect.block, expect.from ?? null);
   if (block.error) return [`${name}: ${block.error}`];
-  const lines = new Set(block.text.split('\n'));
-  return [
-    ...(expect.contains ?? []).filter(s => !block.text.includes(s)).map(s => `${name}: missing ${JSON.stringify(s)}`),
-    ...(expect.rows ?? []).filter(r => !lines.has(r.join('\t').trim())).map(r => `${name}: missing row ${JSON.stringify(r)}`),
-    ...(expect.absent ?? []).filter(s => block.text.includes(s)).map(s => `${name}: shows ${JSON.stringify(s)}`),
-    ...(expect.absent_regex ?? []).filter(p => new RegExp(p).test(block.text)).map(p => `${name}: matches /${p}/`)];
+  return [...inOrder(block.lines, expect.contains ?? [], s => s, ''), ...inOrder(block.lines, expect.rows ?? [], r => r.join('\t').trim(), ' row'),
+    ...(expect.absent ?? []).filter(s => block.text.includes(s)).map(s => `shows ${JSON.stringify(s)}`),
+    ...(expect.absent_regex ?? []).filter(p => new RegExp(p).test(block.text)).map(p => `matches /${p}/`)].map(f => `${name}: ${f}`);
 }
 
 const BANNED = ['NaN', 'undefined', '[object Object]', 'null'];
@@ -45,7 +55,8 @@ if (process.argv.includes('--self-test')) {
   const cases = [[ok, false], [{ ...ok, contains: ['Bags: 30/68 free'] }, true], [{ ...ok, contains: ['Bags not saved.'] }, true],
     [{ ...ok, rows: [['BRS', '58']] }, true], [{ ...ok, rows: [['BRS']] }, true], [{ block: ['Testi Ghost', null] }, true],
     [{ block: ['Testa Shaman', 'Nobody'] }, true], [{ ...ok, absent: ['29'] }, true], [{ ...ok, absent_regex: ['\\d+/\\d+'] }, true],
-    [{ block: ['Testa Shaman', null], from: 'Testo Druid' }, true], [{ block: ['Bags', null], from: 'Testo Druid', contains: ['not saved'] }, false]];
+    [{ block: ['Testa Shaman', null], from: 'Testo Druid' }, true], [{ block: ['Bags', null], from: 'Testo Druid', contains: ['Bags not saved.'] }, false],
+    [{ ...ok, contains: ['Bags: 29/68'] }, true], [{ ...ok, contains: ['Bags: 29/68 free', 'Testa Shaman'] }, true], [{ ...ok, rows: [ok.rows[1], ok.rows[0]] }, true]];
   const wrong = cases.map(([entry, fails], i) => [i, checkExpect(page, entry), fails]).filter(([, got, fails]) => (got.length > 0) !== fails);
   const leaks = checkExpect(page, cases[1][0]).some(line => line.includes('29/68'));
   const pages = [[page, []], [page + '\nNaN', ['page shows NaN']], [page + '\nnull', ['page shows null']],

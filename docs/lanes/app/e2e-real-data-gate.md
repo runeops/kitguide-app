@@ -41,18 +41,21 @@ Slice APP-e2e-real-data-gate-v1. Every App slice passes this gate before it land
   `{"file": "inbox/<name>"}` for the scenario's own file. A path is relative with `/` only; each part is letters,
   digits, `.`, `_` or `-`, begins and ends with a letter or digit, and is no Windows device name. `source_path` in
   `tests/e2e/engine.py` is the one function that checks this, before any file is read.
-- `pages`: `{"id", "nav", "wait_for", "expect", "forbid_selectors"?}`. `nav` is the nav button label; `wait_for`
-  must appear on the page; `forbid_selectors` must match no element.
+- `pages`: `{"id", "nav", "wait_for", "expect", "forbid_selectors"?, "fixtureless"?}`. `nav` is the nav button
+  label; `wait_for` must appear on the page; `forbid_selectors` must match no element. `expect` is never empty, and
+  one of its `contains` lines or rows (not the `wait_for` text) must hold a value one of its traces names. Only a
+  scenario with an empty inbox may mark a page `"fixtureless": true` instead (its exact empty-state sentences).
 
-An `expect` entry checks one block of the page text (`block: [start, end or null]`, from the first `start`
-to the first `end` after it). Optional keys: `from` (look for `start` only after this marker, for a name that shows
-twice), `contains` (exact substrings), `rows` (a table row is a line of its cells joined by a tab), `absent`,
-`absent_regex`, and `trace` (`<inbox file>#<JSON pointer>=<JSON literal>`, resolved against the fixture by the
-Python test so an asserted number cannot drift from the data). Example:
+An `expect` entry checks one block of the page text (`block: [start, end or null]`: the whole lines from the first
+line holding `start` up to the next line holding `end`). Optional keys: `from` (look for `start` only after this
+marker, for a name that shows twice), `contains` (lines), `rows` (a table row is a line of its cells joined by a tab),
+`absent`, `absent_regex`, and `trace` (`<inbox file>#<JSON pointer>=<JSON literal>`, resolved against the fixture by
+the Python test so an asserted value cannot drift from the data). Each `contains` string and each row must equal a
+whole line, never part of one, and each list must appear in the listed (saved) order. Example:
 
 ```json
 {"block": ["Testa Shaman", "Testo Druid"],
- "contains": ["Bags: 29/68 free"],
+ "contains": ["Bags: 29/68 free Saved 2026-11-23 02:53 CT"],
  "rows": [["Salt Shaker", "Mon, Dec 7, 3:00 PM CT"]],
  "trace": ["raid-readiness-2026-12-07.json#/characters/0/bags/free=29"]}
 ```
@@ -66,7 +69,7 @@ Professions assertions cover those Test names, and the vendored names are assert
 
 1. Copy `tests/fixtures/e2e/baseline` to a new folder named after the feature and set `id` to the folder name.
 2. List the exchange files the feature needs in `inbox` (exporter output, synthetic, Goldfix or Test names).
-3. Add a page entry: the nav label, a `wait_for` text, and the exact expected strings and rows, each scoped to its
+3. Add a page entry: the nav label, a `wait_for` text, and the exact whole lines and rows in page order, each in its
    character block. Add a `trace` for every verbatim number.
 4. Run the gate, look at the PNG, commit the folder. No test edit is needed: any folder is accepted if it passes
    the schema and the name allowlist. A new exchange format also needs its reader in `FORMATS` in the test.
