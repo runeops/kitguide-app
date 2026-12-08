@@ -33,7 +33,10 @@ export function checkExpect(text, expect) {
   const name = `block ${JSON.stringify(expect.block)}`;
   const block = blockOf(normalise(text), expect.block, expect.from ?? null);
   if (block.error) return [`${name}: ${block.error}`];
-  return [...inOrder(block.lines, expect.contains ?? [], s => s, ''), ...inOrder(block.lines, expect.rows ?? [], r => r.join('\t').trim(), ' row')].map(f => `${name}: ${f}`);
+  return [...inOrder(block.lines, expect.contains ?? [], s => s, ''), ...inOrder(block.lines, expect.rows ?? [], r => r.join('\t').trim(), ' row'),
+    // Forbidden wording, case-insensitive: `absent` by lower-cased substring, `absent_regex` with the i flag. Only the rule is quoted.
+    ...(expect.absent ?? []).filter(s => block.text.toLowerCase().includes(s.toLowerCase())).map(s => `forbidden ${JSON.stringify(s)}`),
+    ...(expect.absent_regex ?? []).filter(p => new RegExp(p, 'i').test(block.text)).map(p => `forbidden /${p}/i`)].map(f => `${name}: ${f}`);
 }
 
 const BANNED = ['NaN', 'undefined', '[object Object]', 'null'];
@@ -61,7 +64,12 @@ if (process.argv.includes('--self-test')) {
     [page + '\nnullable undefinedness', []], [page + '\n[object Object]', ['page shows [object Object]']]];
   const pageWrong = pages.filter(([text, want]) => JSON.stringify(checkPage(text, { wait_for: 'Testa', expect: [] }).flatMap(r => r.failures)) !== JSON.stringify(want));
   const waitMissing = checkPage(page, { wait_for: 'Testi Ghost', expect: [] })[0].failures.length !== 1;
+  const pole = { block: ['Polestar to-do, unverified', 'Instance runs'], absent: ['%', '\u2713', '\u2714', '\u2705', 'done', 'remaining', 'progress'],
+    absent_regex: ['\\d+\\s*/\\s*\\d+', '\\d+\\s+of\\s+\\d+'] };  // the baseline's rule; text after the block end is not checked
+  const polestar = 'Testa Shaman\nPolestar to-do, unverified\nmolten-core:core-a\nSaved 2026-11-23 03:09 CT\nInstance runs\n3/4 done';
+  const forbidden = ['Done', 'DONE', 'Remaining', 'remaining', '\u2713', '\u2714', '\u2705', '3/4', '3 of 4'].map(bad => checkExpect(polestar.replace('core-a', `core-a ${bad}`), pole));
+  const wording = checkExpect(polestar, pole).length > 0 || forbidden.some(f => f.length === 0 || f.some(line => line.includes('core-a')));  // fails, quoting only the rule
   for (const [i] of wrong) console.error(`self-test: expect case ${i} did not behave as it should`);
-  if (leaks || pageWrong.length || waitMissing) console.error('self-test: a page check did not behave as it should');
-  process.exit(wrong.length || leaks || pageWrong.length || waitMissing ? 1 : 0);
+  if (leaks || pageWrong.length || waitMissing || wording) console.error('self-test: a page or forbidden-wording check did not behave as it should');
+  process.exit(wrong.length || leaks || pageWrong.length || waitMissing || wording ? 1 : 0);
 }

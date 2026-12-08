@@ -26,7 +26,7 @@ BASELINE = FIXTURES / "baseline" / "scenario.json"
 READERS = dict(raid_readiness_view=raid_readiness_view, skills_view=skills_view, cooldowns_view=cooldowns_view)
 FORMATS = dict([("raid-readiness", raid_readiness_view), ("profession-skills", skills_view), ("profession-cooldowns", cooldowns_view)])
 KEYS, REAL_KEYS = {"id", "description", "provenance", "clock", "browser_timezone", "inbox", "pages"}, {"anonymized_by", "source_snapshot_date", "names"}
-PAGE_KEYS, EXPECT_KEYS = {"id", "nav", "wait_for", "expect"}, {"block", "contains", "rows", "from", "trace"}
+PAGE_KEYS, EXPECT_KEYS = {"id", "nav", "wait_for", "expect"}, {"block", "contains", "rows", "from", "trace", "absent", "absent_regex"}
 PLACEHOLDER = re.compile(r"^(Goldfix|Test[a-z]*)( [A-Za-z]+)?$")
 RULES = [  # (rule, pattern, texts it must catch, texts it must allow). A text that would trip the scan is joined from pieces, never literal.
     ("a user folder path", r"(?i)(?:\busers[\\/]+|/home/)[\w.-]", ["C:\\Us" + "ers\\example", "c:/us" + "ers/example", "Us" + "ers\\example", "Us" + "ers/example",
@@ -64,7 +64,7 @@ def problems(doc, folder):
             block = entry.get("block")
             check(set(entry) <= EXPECT_KEYS and isinstance(block, list) and len(block) == 2 and isinstance(block[0], str)
                   and isinstance(block[1], (str, type(None))), "expect block or keys")
-            check(all(strs(entry.get(key, [])) for key in ("contains", "trace")), "expect lists")
+            check(all(strs(entry.get(key, [])) for key in ("contains", "trace", "absent", "absent_regex")), "expect lists")
             check(isinstance(entry.get("rows", []), list) and all(strs(row) for row in entry.get("rows", [])), "expect rows")
     if real:
         check(isinstance(doc.get("anonymized_by"), str) and doc["anonymized_by"].strip(), "anonymized_by")
@@ -84,8 +84,21 @@ def name_problems(where, values, listed=None):
             + [f"{where}: name {i} is not on the names list" for i, v in enumerate(values) if listed is not None and v not in listed])
 
 
+def reader_problems(folder, name, source):
+    """One inbox file, alone in an empty folder under its inbox name, must be accepted by the real reader of its JSON format."""
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            reader = FORMATS[json.loads(source.read_text(encoding="utf-8"))["format"]]
+            shutil.copyfile(source, Path(tmp) / name)
+            view = reader(Path(tmp))
+            ok = (view["found"], view["error"]) == (True, "")
+        except (KeyError, TypeError, ValueError, OSError):  # not JSON, no or an unsupported format
+            ok = False
+    return [] if ok else [f"{folder}/{name}: not accepted on its own by the reader of its format"]  # never the content
+
+
 def validate(path):
-    """Every reason a scenario folder is refused: the schema (traces included) and the placeholder allowlist. Empty = accepted."""
+    """Every reason a scenario folder is refused: the schema (traces included), each inbox file alone through its reader, and the allowlist. Empty = accepted."""
     doc, folder = engine.load_scenario(path), path.parent.name
     found = problems(doc, folder)
     if found:
@@ -97,7 +110,7 @@ def validate(path):
     except ValueError as error:
         return found + [f"{folder}: {error}"]
     for name, source in files.items():
-        found += (name_problems(f"{folder}/{name}", names_in(source.read_text(encoding="utf-8")), listed) if source.is_file()
+        found += ((reader_problems(folder, name, source) or name_problems(f"{folder}/{name}", names_in(source.read_text(encoding="utf-8")), listed)) if source.is_file()
                   else [f"{folder}/{name}: no such file"])
     for trace in (t for page in doc["pages"] for entry in page["expect"] for t in entry.get("trace", [])):
         try:
@@ -178,17 +191,26 @@ class E2EFixtureTests(unittest.TestCase):
             with self.subTest(case=index):
                 self.assertNotEqual(problems(doc, "baseline"), [])
 
-    def test_inbox_files_are_copied_byte_for_byte_and_each_present_format_passes_its_real_reader_once(self):
+    def test_inbox_files_are_copied_byte_for_byte(self):
         for path in SCENARIOS:
             with self.subTest(scenario=path.parent.name), tempfile.TemporaryDirectory() as tmp:
                 inbox = engine.prepare_profile(path, Path(tmp) / "p")["inbox"]
-                formats = set()
                 for name, source in (engine.source_path(path, item) for item in engine.load_scenario(path)["inbox"]):
                     self.assertEqual((inbox / name).read_bytes(), source.read_bytes())
-                    formats.add(json.loads(source.read_text(encoding="utf-8"))["format"])
-                for name, reader in FORMATS.items():
-                    view = reader(inbox)
-                    self.assertEqual((view["found"], view["error"]), (name in formats, ""), name)
+
+    def test_validate_refuses_an_inbox_file_its_own_reader_does_not_accept_alone(self):
+        valid = json.loads((FIXTURES / "baseline" / "inbox" / "profession-skills-2026-12-07.json").read_text(encoding="utf-8"))
+        older = json.dumps(dict(valid, generated_at="2026-12-06T15:00:00Z", characters="Secret body"))  # supported format, broken body
+        cases = {"unsupported format": ("waypoint-notes-2026-12-07.json", json.dumps({"format": "waypoint-notes", "note": "Secret body"})),
+                 "malformed older file": ("profession-skills-2026-12-06.json", older), "name its reader ignores": ("skills-2026-12-07.json", json.dumps(valid)),
+                 "not JSON": ("profession-cooldowns-2026-12-06.json", "{Secret body")}
+        for case, (name, body) in cases.items():
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                path = scenario_copy(tmp, "case", inbox=engine.load_scenario(BASELINE)["inbox"] + [{"file": f"inbox/{name}"}])
+                (path.parent / "inbox" / name).write_text(body, encoding="utf-8")
+                self.assertEqual(validate(path), [f"case/{name}: not accepted on its own by the reader of its format"])
+                if case == "malformed older file":  # the whole inbox still reads: a one-result-per-format check would pass it
+                    self.assertEqual(skills_view(path.parent / "inbox")["found"], True)
 
     def test_prepare_profile_never_empties_a_foreign_folder_and_one_gate_refuses_every_unsafe_path_before_any_read(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -300,11 +322,14 @@ class E2ESourceGuardTests(unittest.TestCase):
 
     @unittest.skipIf(shutil.which("node") is None, "node is not on PATH; CI installs it, the check runs there")
     def test_contains_and_rows_are_whole_lines_in_the_listed_order(self):
-        top, druid = engine.load_scenario(BASELINE)["pages"][0]["expect"]  # page text built from the baseline's own lines, then broken
+        top, druid, pole = engine.load_scenario(BASELINE)["pages"][0]["expect"]  # page text built from the baseline's own lines, then broken
         page = lambda e: "\n".join([e["block"][0], *e.get("contains", []), *("\t".join(row) for row in e.get("rows", [])), e["block"][1] or ""])
         swap = lambda e, key, a, b: dict(e, **{key: [e[key][b] if i == a else e[key][a] if i == b else x for i, x in enumerate(e[key])]})
         cases = [(page(top), top, False), (page(druid), druid, False), (page(druid).replace("Durability not saved.", "Durability not saved. Estimate only."), druid, True),
                  (page(swap(top, "rows", 1, 2)), top, True), (page(swap(top, "contains", 3, 4)), top, True)]  # an extra suffix, two runs, two Polestar lines
+        polestar = "\n".join([pole["block"][0], *top["contains"][3:7], pole["block"][1]])  # the real Polestar lines under the baseline's forbidden-wording rule
+        cases += [(polestar, pole, False)] + [(polestar.replace("core-a", f"core-a {bad}"), pole, True)
+                                              for bad in ("Done", "DONE", "Remaining", "remaining", "\u2713", "\u2714", "\u2705", "3/4", "3 of 4")]
         script = (f"import {{ checkExpect }} from {json.dumps((ROOT / 'tests' / 'e2e' / 'assertions.mjs').as_uri())}; let s = ''; process.stdin.on('data', d => s += d)"
                   ".on('end', () => console.log(JSON.stringify(JSON.parse(s).map(([text, entry]) => checkExpect(text, entry).length > 0))));")
         result = subprocess.run(["node", "--input-type=module", "-e", script], input=json.dumps([case[:2] for case in cases]), cwd=ROOT,

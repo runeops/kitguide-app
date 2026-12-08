@@ -60,6 +60,16 @@ whole line, never part of one, and each list must appear in the listed (saved) o
  "trace": ["raid-readiness-2026-12-07.json#/characters/0/bags/free=29"]}
 ```
 
+`absent` (strings) and `absent_regex` (patterns) are wording the block must not show, both case-insensitive: a string
+by lower-cased substring, a pattern with the `i` flag. A failure quotes the rule, never the page text. The baseline
+puts them on the Polestar block: `%`, the check marks U+2713, U+2714 and U+2705, done, remaining, progress, and N/M
+counts (`\d+\s*/\s*\d+`, `\d+\s+of\s+\d+`).
+
+Every inbox file must be accepted on its own: copied alone into an empty folder under its inbox name, the real reader
+of its JSON `format` (a key of `FORMATS` in the test) returns found true and no error. `validate()` refuses an
+unsupported format, a name the reader ignores, and a malformed file even beside a valid newer one, naming only the
+folder and the file.
+
 Shipped: `baseline` (the vendored raid-readiness example plus Test-named skills and cooldowns files that join it)
 and `empty` (the three empty-state sentences). The baseline skills file is the vendored skills example with its three
 names replaced by Testo Druid, Testa Shaman and Testi Ghost, because the allowlist refuses the vendored names; the
@@ -72,7 +82,8 @@ Professions assertions cover those Test names, and the vendored names are assert
 3. Add a page entry: the nav label, a `wait_for` text, and the exact whole lines and rows in page order, each in its
    character block. Add a `trace` for every verbatim number.
 4. Run the gate, look at the PNG, commit the folder. No test edit is needed: any folder is accepted if it passes
-   the schema and the name allowlist. A new exchange format also needs its reader in `FORMATS` in the test.
+   the schema, the per-file reader check and the name allowlist. A new exchange format also needs its reader in
+   `FORMATS` in the test.
 5. A slice that changes a page's wording updates that page's expected strings in the same PR.
 
 Expected strings are the literal current wording. The planned copy change from "not saved" to "Unknown" must update

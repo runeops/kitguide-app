@@ -45,6 +45,11 @@
                        "No cooldowns listed."],
           "trace": ["raid-readiness-2026-12-07.json#/characters/1/durability_min=null",
                     "raid-readiness-2026-12-07.json#/characters/1/instance_runs=null"]
+        },
+        {
+          "block": ["Polestar to-do, unverified", "Instance runs"],
+          "absent": ["%", "\u2713", "\u2714", "\u2705", "done", "remaining", "progress"],
+          "absent_regex": ["\\d+\\s*/\\s*\\d+", "\\d+\\s+of\\s+\\d+"]
         }
       ]
     },
