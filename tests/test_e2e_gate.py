@@ -23,14 +23,19 @@ import engine  # tests/e2e/engine.py
 FIXTURES = ROOT / "tests" / "fixtures" / "e2e"
 SCENARIOS = sorted(FIXTURES.glob("*/scenario.json"))
 BASELINE = FIXTURES / "baseline" / "scenario.json"
-READERS = {"raid_readiness_view": raid_readiness_view, "skills_view": skills_view, "cooldowns_view": cooldowns_view}
-FORMATS = {"raid-readiness": raid_readiness_view, "profession-skills": skills_view, "profession-cooldowns": cooldowns_view}
+READERS = dict(raid_readiness_view=raid_readiness_view, skills_view=skills_view, cooldowns_view=cooldowns_view)
+FORMATS = dict([("raid-readiness", raid_readiness_view), ("profession-skills", skills_view), ("profession-cooldowns", cooldowns_view)])
 KEYS, REAL_KEYS = {"id", "description", "provenance", "clock", "browser_timezone", "inbox", "pages"}, {"anonymized_by", "source_snapshot_date", "names"}
 PAGE_KEYS, EXPECT_KEYS = {"id", "nav", "wait_for", "expect"}, {"block", "contains", "rows", "from", "absent", "absent_regex", "trace"}
 PLACEHOLDER = re.compile(r"^(Goldfix|Test[a-z]*)( [A-Za-z]+)?$")
-RULES = {"a user folder path": r"(?i)[A-Za-z]:[\\/]+Users[\\/]+(?!<)|/home/[a-z]", "the game folder": r"(?i)World of Warcraf[t]|WTF[\\/]+Account",
-         "SavedVariables table text": r"(?m)^[A-Za-z_]+\s*=\s*\{", "a player GUID": r"(?i)Player-[0-9]+-[0-9a-f]{8,}",
-         "an email address": r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "a host name": r"(?i)desktop-[a-z0-9]+"}
+RULES = [  # (rule, pattern, texts it must catch, texts it must allow). A text that would trip the scan is joined from pieces, never literal.
+    ("a user folder path", r"(?i)(?:\busers[\\/]+|/home/)[\w.-]", ["C:\\Us" + "ers\\example", "c:/us" + "ers/example", "Us" + "ers\\example", "Us" + "ers/example",
+                                                                    "/ho" + "me/example"], ["Users\\<name>", "Users/<name>", "/home/<name>", "what users see"]),
+    ("the game folder", r"(?i)World of Warcraf[t]|WTF[\\/]+Account", ["World of " + "Warcraft", "wtf/" + "account"], ["World of Goldfix"]),
+    ("SavedVariables table text", r"(?m)^[A-Za-z_]+\s*=\s*\{", ["Sample" + " = {"], ["const sample = {", '  "inbox": {']),
+    ("a player GUID", r"(?i)Player-[0-9]+-[0-9a-f]{8,}", ["Player-" + "4395-0A1B2C3D", "Player-" + "4395-0a1b2c3d4e"], ["Player-4395", "Player-one-two"]),
+    ("an email address", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", ["someone" + "@" + "example.org"], ["someone at example.org"]),
+    ("a host name", r"(?i)desktop-[a-z0-9]+", ["desktop-" + "ab12"], ["desktop_bridge", "tools/desktop"])]
 strs = lambda value: isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
@@ -81,8 +86,10 @@ def validate(path):
         return found
     listed = doc["names"] if doc["provenance"] == "real-anonymized" else None
     found += name_problems(f"{folder} names list", doc.get("names", []))
-    files = {item.get("as") or Path(item["file"]).name: ROOT / item["from"] if "from" in item else path.parent / item["file"]
-             for item in doc["inbox"]}
+    try:  # the one path gate, for every entry, before any read
+        files = dict(engine.source_path(path, item) for item in doc["inbox"])
+    except ValueError as error:
+        return found + [f"{folder}: {error}"]
     for name, source in files.items():
         found += (name_problems(f"{folder}/{name}", names_in(source.read_text(encoding="utf-8")), listed) if source.is_file()
                   else [f"{folder}/{name}: no such file"])
@@ -100,17 +107,15 @@ def validate(path):
 def hygiene(fixtures=FIXTURES, extra=(ROOT / "tests" / "e2e", ROOT / "tests" / "test_e2e_gate.py", ROOT / "docs" / "lanes" / "app" / "e2e-real-data-gate.md")):
     """Public-repo scan. A message names the file and the rule, never the matched text."""
     found, label = [], lambda path: path.relative_to(ROOT).as_posix() if ROOT in path.parents else path.name
-    for path in sorted(fixtures.rglob("*.json")):
-        found += name_problems(label(path), names_in(path.read_text(encoding="utf-8")))
-        found += validate(path) if path.name == "scenario.json" else []  # vendored files it references, its names list
     for path in sorted(p for base in (fixtures, *extra) for p in ([base] if base.is_file() else base.rglob("*"))
                        if p.is_file() and "__pycache__" not in p.parts):
         if path.suffix.lower() == ".lua":
             found.append(f"{label(path)}: a Lua file")
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        rules = {k: v for k, v in RULES.items() if path.suffix != ".py" or k != "SavedVariables table text"}  # `NAME = {` is plain Python
-        found.extend(f"{label(path)}: {rule}" for rule, pattern in rules.items() if re.search(pattern, text))
+        if path.suffix == ".json" and fixtures in path.parents:
+            found += name_problems(label(path), names_in(text)) + (validate(path) if path.name == "scenario.json" else [])
+        found.extend(f"{label(path)}: {rule}" for rule, pattern, _, _ in RULES if re.search(pattern, text))
     return found
 
 
@@ -167,17 +172,15 @@ class E2EFixtureTests(unittest.TestCase):
         for path in SCENARIOS:
             with self.subTest(scenario=path.parent.name), tempfile.TemporaryDirectory() as tmp:
                 inbox = engine.prepare_profile(path, Path(tmp) / "p")["inbox"]
-                doc, formats = engine.load_scenario(path), set()
-                for item in doc["inbox"]:
-                    source = ROOT / item["from"] if "from" in item else path.parent / item["file"]
-                    copy = inbox / (item.get("as") or source.name)
-                    self.assertEqual(copy.read_bytes(), source.read_bytes())
-                    formats.add(json.loads(copy.read_text(encoding="utf-8"))["format"])
+                formats = set()
+                for name, source in (engine.source_path(path, item) for item in engine.load_scenario(path)["inbox"]):
+                    self.assertEqual((inbox / name).read_bytes(), source.read_bytes())
+                    formats.add(json.loads(source.read_text(encoding="utf-8"))["format"])
                 for name, reader in FORMATS.items():
                     view = reader(inbox)
                     self.assertEqual((view["found"], view["error"]), (name in formats, ""), name)
 
-    def test_prepare_profile_never_empties_a_foreign_folder_and_refuses_unsafe_paths(self):
+    def test_prepare_profile_never_empties_a_foreign_folder_and_one_gate_refuses_every_unsafe_path_before_any_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             (foreign := Path(tmp) / "foreign").mkdir()
             (foreign / "keep.txt").write_text("keep", encoding="utf-8")
@@ -189,14 +192,16 @@ class E2EFixtureTests(unittest.TestCase):
             (profile / "stray.txt").write_text("x", encoding="utf-8")
             engine.prepare_profile(BASELINE, profile)  # the marker allows a re-run
             self.assertFalse((profile / "stray.txt").exists())
-            for entry in ({"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "../x.json"}, {"from": "/etc/hosts", "as": "x.json"},
-                          {"from": "../outside.json", "as": "x.json"}, {"from": "C:/x.json", "as": "x.json"}, {"file": "inbox/../x.json"},
-                          {"file": "other/x.json"}, {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "a/b.json"}):
-                with self.subTest(entry=entry):
-                    scenario = Path(tmp) / "scenario.json"
-                    scenario.write_text(json.dumps({"inbox": [entry]}), encoding="utf-8")
-                    with self.assertRaises(ValueError):
-                        engine.prepare_profile(scenario, Path(tmp) / "unsafe")
+            (outside := Path(tmp) / "outside.json").write_text("{}", encoding="utf-8")  # a real file outside the repo: never read
+            unsafe = [{"from": f, "as": "x.json"} for f in (outside.as_posix(), "/etc/hosts", "../x.json", "a/../x.json", "C:/x.json", "C:x.json", "a\\x.json",
+                      "\\\\host\\share\\x.json", "//host/share/x.json", "nul", "a/CON.json", "x.json.", "x.json ", "a//x.json", "./x.json", "", 7)]
+            unsafe += [{"from": "README.md", "as": a} for a in ("../x.json", "a/b.json", "aux.json", 7)] + [{"file": f} for f in ("inbox/../x.json", "other/x.json", "inbox/a/b.json", "inbox", "/inbox/x.json", 7)]
+            for index, entry in enumerate(unsafe):
+                with self.subTest(entry=index):
+                    path = scenario_copy(tmp, f"case{index}", inbox=[entry])
+                    self.assertRaises(ValueError, engine.prepare_profile, path, Path(tmp) / "unsafe")
+                    self.assertFalse((Path(tmp) / "unsafe").exists())
+                    self.assertEqual(validate(path), [f"case{index}: The scenario lists an unsafe inbox path."])
 
 
 class E2EEngineParityTests(unittest.TestCase):
@@ -225,26 +230,28 @@ class E2EEngineParityTests(unittest.TestCase):
 
 
 class E2EHygieneTests(unittest.TestCase):
-    def test_the_tree_is_clean(self):
+    def test_the_tree_is_clean_and_the_scan_covers_this_file_with_no_exemption(self):
         self.assertTrue((ROOT / "docs" / "lanes" / "app" / "e2e-real-data-gate.md").is_file())
+        self.assertIn(ROOT / "tests" / "test_e2e_gate.py", hygiene.__defaults__[1])
         self.assertEqual(hygiene(), [])
+        with tempfile.TemporaryDirectory() as tmp:  # a copy of this file elsewhere: clean under every rule, and one added address is caught
+            (copy := Path(tmp) / "test_e2e_gate.py").write_text(Path(__file__).read_text(encoding="utf-8") + "\n# someone" + "@" + "example.org\n", encoding="utf-8")
+            self.assertEqual(hygiene(copy, extra=()), ["test_e2e_gate.py: an email address"])
 
-    def test_each_rule_fires_on_a_temp_copy_without_printing_the_text(self):
+    def test_each_rule_catches_its_samples_and_only_them_without_printing_the_text(self):
         skills = Path("baseline") / "inbox" / "profession-skills-2026-12-07.json"
-        cases = {"Qwe" + "rty Sample": skills, "-- " + "empty": "notes.lua"}  # built at run time: no such literal in a tracked file
-        cases.update(dict.fromkeys(["C:" + "\\Users\\" + "example", "c:" + "\\users\\" + "example", "/ho" + "me/example", "Player-" + "4395-0A1B2C3D",
-                                    "Player-" + "4395-0a1b2c3d4e", "someone" + "@" + "example.org", "Sample" + " = {", "World of " + "Warcraft",
-                                    "wtf/" + "account", "desktop-" + "ab12"], "README.md"))
-        for index, (text, file) in enumerate(cases.items()):
+        cases = [("Qwe" + "rty Sample", skills, "placeholder"), ("-- " + "empty", "notes.lua", "a Lua file"), ("Sample" + " = {", "sample.py", "SavedVariables table text")]
+        cases += [(text, "notes.md", rule) for rule, _, caught, _ in RULES for text in caught]
+        for index, (text, file, rule) in enumerate(cases):
             with self.subTest(case=index), tempfile.TemporaryDirectory() as tmp:
-                copy = Path(tmp) / "e2e"
-                shutil.copytree(FIXTURES, copy)
-                target = copy / file
-                body = target.read_text(encoding="utf-8") if target.exists() else ""
-                target.write_text(body.replace("Testi Ghost", text) if file == skills else body + "\n" + text + "\n", encoding="utf-8")
+                copy = Path(shutil.copytree(FIXTURES, Path(tmp) / "e2e"))
+                (copy / file).write_text((copy / file).read_text(encoding="utf-8").replace("Testi Ghost", text) if file == skills else text + "\n", encoding="utf-8")
                 found = hygiene(copy, extra=())
-                self.assertNotEqual(found, [])
+                self.assertTrue(found and all(rule in line for line in found), found)  # its own rule fires, and no other
                 self.assertNotIn(text, "\n".join(found))
+        with tempfile.TemporaryDirectory() as tmp:  # every allowed text in one file: no rule fires
+            (Path(tmp) / "notes.md").write_text("\n".join(text for *_, allowed in RULES for text in allowed), encoding="utf-8")
+            self.assertEqual(hygiene(Path(tmp), extra=()), [])
 
 
 class E2ESourceGuardTests(unittest.TestCase):
@@ -275,21 +282,11 @@ class E2ESourceGuardTests(unittest.TestCase):
         self.assertEqual([job.count(mark) for mark in marks], [1] * len(marks))
         self.assertEqual(sorted(marks, key=job.index), marks)
 
-    def test_the_hygiene_scan_covers_this_file(self):
-        self.assertIn(ROOT / "tests" / "test_e2e_gate.py", hygiene.__defaults__[1])
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "fixtures").mkdir()
-            email = "someone" + "@" + "example.org"
-            (copy := Path(tmp) / "test_e2e_gate.py").write_text(Path(__file__).read_text(encoding="utf-8") + f"\n# {email}\n", encoding="utf-8")
-            self.assertEqual(hygiene(Path(tmp) / "fixtures", extra=(Path(__file__),)), [])
-            self.assertEqual(hygiene(Path(tmp) / "fixtures", extra=(copy,)), ["test_e2e_gate.py: an email address"])
-
     @unittest.skipIf(shutil.which("node") is None, "node is not on PATH; CI installs it, the self-test runs there")
     def test_a_wrong_expectation_fails(self):
         result = subprocess.run(["node", str(ROOT / "tests" / "e2e" / "assertions.mjs"), "--self-test"], cwd=ROOT,
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr)
-
 
     def test_the_driver_fails_a_mutated_scenario_naming_scenario_page_and_string(self):
         node, desktop = shutil.which("node"), ROOT / "tools" / "desktop"

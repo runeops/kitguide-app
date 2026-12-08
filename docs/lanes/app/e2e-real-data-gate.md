@@ -38,7 +38,9 @@ Slice APP-e2e-real-data-gate-v1. Every App slice passes this gate before it land
 - `id` (the folder name), `description`, `provenance` (`synthetic` or `real-anonymized`), `clock` (a UTC instant
   ending in `Z`), `browser_timezone` (never America/Chicago).
 - `inbox`: `{"from": "<repo path>", "as": "<inbox file name>"}` to reference a vendored file (not copied), or
-  `{"file": "inbox/<name>"}` for the scenario's own file. No absolute paths, no `..`.
+  `{"file": "inbox/<name>"}` for the scenario's own file. A path is relative with `/` only; each part is letters,
+  digits, `.`, `_` or `-`, begins and ends with a letter or digit, and is no Windows device name. `source_path` in
+  `tests/e2e/engine.py` is the one function that checks this, before any file is read.
 - `pages`: `{"id", "nav", "wait_for", "expect", "forbid_selectors"?}`. `nav` is the nav button label; `wait_for`
   must appear on the page; `forbid_selectors` must match no element.
 
@@ -86,8 +88,10 @@ It arrives in an app-lane fixture slice under `tests/fixtures/e2e/`, never under
 
 Allowlist only, no hashes of any name: every `display_name` in these fixtures, in a vendored file a scenario
 references, and on a `names` list must match `^(Goldfix|Test[a-z]*)( [A-Za-z]+)?$`. The scan also fails on a user
-folder path, the game folder or its account folder, a Lua file or Lua table text, a player GUID (hex in any case), an email
-or a machine host name, in `tests/fixtures/e2e`, `tests/e2e`, `tests/test_e2e_gate.py` and this page.
+folder path (`Users\<name>` or `/home/<name>` with a real name, with or without a drive), the game folder or its
+account folder, a Lua file or Lua table text, a player GUID (hex in any case), an email or a machine host name, in
+`tests/fixtures/e2e`, `tests/e2e`, `tests/test_e2e_gate.py` and this page. Every rule runs on every scanned file,
+Python included; no file is exempt. Each rule is one row of `RULES` in the test, with texts it must catch and allow.
 A failure names the file and the rule, never the text. The test's own bad samples are joined at run time.
 
 ## Workflow position
