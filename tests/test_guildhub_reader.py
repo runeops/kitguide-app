@@ -66,9 +66,9 @@ def catalog_names():
 
 
 class ExpectedFixtureTests(unittest.TestCase):
-    def test_expected_lists_exactly_the_55_fixture_files(self):
+    def test_expected_lists_exactly_the_61_fixture_files(self):
         files = [rel for kind in (*GUILDHUB_KINDS, "refuse-family") for rel in fixture_files(kind)]
-        self.assertEqual(len(files), 55)
+        self.assertEqual(len(files), 61)
         self.assertEqual(sorted(EXPECTED), sorted(files))
 
     def test_every_fixture_gives_exactly_its_expected_result(self):
@@ -80,6 +80,34 @@ class ExpectedFixtureTests(unittest.TestCase):
                     self.assertEqual(set(got), {"ok", "doc"})
                 else:
                     self.assertEqual(got, want)
+
+    def test_core_confirmation_fixtures_give_their_expected_results(self):
+        cases = {"valid/core_observed.json": None, "valid/core_pending.json": None,
+                 "invalid/enum_mismatch_core_result.json": ("enum_mismatch", "/sections/0/result"),
+                 "invalid/missing_field_core_result.json": ("missing_field", "/sections/0/result"),
+                 "invalid/out_of_range_core_revision_max.json": ("out_of_range", "/sections/0/core_revision"),
+                 "invalid/out_of_range_core_revision_zero.json": ("out_of_range", "/sections/0/core_revision")}
+        for rel, reason in cases.items():
+            with self.subTest(fixture=rel):
+                got = validate_share((FIX / rel).read_bytes())
+                if reason is None:
+                    self.assertEqual(EXPECTED[rel], {"ok": True})
+                    self.assertIs(got["ok"], True)
+                    self.assertIn("core.confirmation", [s["kind"] for s in got["doc"]["sections"]])
+                else:
+                    self.assertEqual(EXPECTED[rel], refused(reason))
+                    self.assertEqual(got, refused(reason))
+
+    def test_addons_inventory_and_core_confirmation_in_one_document_are_accepted(self):
+        inventory = doc()["sections"][0]
+        core = json.loads((FIX / "valid" / "core_pending.json").read_bytes())["sections"][0]
+        for sections in ([inventory, core], [core, inventory]):
+            d = doc()
+            d["sections"] = copy.deepcopy(sections)
+            with self.subTest(order=[s["kind"] for s in sections]):
+                got = run(d)
+                self.assertIs(got["ok"], True)
+                self.assertEqual(got["doc"]["sections"], sections)
 
     def test_the_valid_document_holds_only_catalog_fields_and_null_with_reason(self):
         got = validate_share(VALID_BYTES)
@@ -374,6 +402,9 @@ class ShapeProbeAndKillSwitchTests(unittest.TestCase):
         self.assertEqual(reader.APP_REASON_CODES, ("reader_unavailable", "reader_disabled"))
         self.assertEqual(reader.REASON_CODES, HUB_CODES)
         self.assertFalse(set(reader.APP_REASON_CODES) & set(HUB_CODES))
+        self.assertEqual(reader._V1_SECTIONS, {"addons.inventory": 1, "core.confirmation": 1})
+        self.assertEqual(reader._V1_AUDIENCES, frozenset({"hub", "guild", "self"}))
+        self.assertIsInstance(reader._V1_AUDIENCES, frozenset)
 
     def test_an_untouched_copy_of_the_catalog_reads_the_valid_fixture(self):
         self.assertIs(reader._load_reader(self.copy_catalog()).validate(VALID_BYTES)["ok"], True)
@@ -412,6 +443,22 @@ class ShapeProbeAndKillSwitchTests(unittest.TestCase):
         c = copy.deepcopy(cat)
         c["envelope"][1]["type"] = "float"
         bad.append(json.dumps(c).encode())
+        c = copy.deepcopy(cat)
+        c["sections"] = [s for s in c["sections"] if s["kind"] != "core.confirmation"]
+        bad.append(json.dumps(c).encode())
+        for audience in ({"hub": "x", "guild": "x"}, dict(cat["vocab"]["audience"], everyone="x"), ["hub", "guild", "self"], None):
+            c = copy.deepcopy(cat)
+            c["vocab"]["audience"] = audience
+            bad.append(json.dumps(c).encode())
+        c = copy.deepcopy(cat)
+        del c["vocab"]
+        bad.append(json.dumps(c).encode())
+        core = next(i for i, s in enumerate(cat["sections"]) if s["kind"] == "core.confirmation")
+        for pick in (lambda c: c["sections"][core]["fields"][-1], lambda c: c["envelope"][0]):
+            for change in (lambda f: f.__setitem__("audience", "everyone"), lambda f: f.pop("audience")):
+                c = copy.deepcopy(cat)
+                change(pick(c))
+                bad.append(json.dumps(c).encode())
         bad.append(b"[]")
         bad.append(b'{"catalog": NaN}')
         for data in bad:
@@ -422,6 +469,10 @@ class ShapeProbeAndKillSwitchTests(unittest.TestCase):
         # The same re-pin hook accepts the real catalog, so the cases above fail on shape, not on the hook.
         path = self.copy_catalog(original)
         self.assertIs(reader._load_reader(path, catalog_sha256=hashlib.sha256(original).hexdigest()).validate(VALID_BYTES)["ok"], True)
+        # Re-serialized but unchanged, it still loads, so the cases above fail on their change, not on json.dumps.
+        data = json.dumps(cat).encode()
+        loaded = reader._load_reader(self.copy_catalog(data), catalog_sha256=hashlib.sha256(data).hexdigest())
+        self.assertIs(loaded.validate((FIX / "valid" / "core_observed.json").read_bytes())["ok"], True)
 
     def test_the_kill_list_disables_the_reader(self):
         with patch.object(reader, "KILLED_READERS", frozenset({reader.READER_ID})):
@@ -442,7 +493,7 @@ class ExchangeImporterRefusesGuildhubTests(unittest.TestCase):
 
     def test_every_guildhub_fixture_is_refused_as_text_and_as_a_parsed_document(self):
         files = [rel for kind in GUILDHUB_KINDS for rel in fixture_files(kind)]
-        self.assertEqual(len(files), 48)
+        self.assertEqual(len(files), 54)
         for rel in files:
             text = (FIX / rel).read_bytes().decode("utf-8", errors="replace")
             with self.subTest(fixture=rel, input="text"):

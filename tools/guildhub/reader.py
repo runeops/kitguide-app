@@ -1,4 +1,4 @@
-"""The App's reader for hub-owned guildhub-share v1, pinned to runeops/kitguide-hub cf07a4d.
+"""The App's reader for hub-owned guildhub-share v1. Vendored folder: hub f2bff67 copy; validator port: still cf07a4d.
 
 The hub owns guildhub-* (KITGUIDE section 6). This module is a stdlib-only Python port of the hub's
 `validateShare` (src/validate/{envelope,catalog,canary,size}.ts at cf07a4d). The vendored
@@ -37,10 +37,10 @@ import unicodedata
 
 READER_ID = "guildhub-share/1"
 # runeops/kitguide-hub commit the vendored folder was copied from, and the sha256 of its DIGESTS.txt.
-HUB_SHA = "cf07a4ded5b0ba8163c6168a02f07ef0d415468c"
-DIGESTS_SHA256 = "c46da635ebde008511ef01b60f293771a8e5d879e7b2da8d1ac34b4cfc8ad55b"
+HUB_SHA = "f2bff670368fcf4a9cf2e8d9561731eba092c17b"
+DIGESTS_SHA256 = "ded72407d0dfa6b45ecaa45f6329f71986cac71de488a35e19fa9563303cfcf1"
 # sha256 of vendor/v1/catalog.json: its line in DIGESTS.txt.
-CATALOG_SHA256 = "4948af179bed893d5625ca2d444d2d94b655ada3c63d69f6b19b342671011d62"
+CATALOG_SHA256 = "d11d41d2bd791e2d16076d6e2635970786bd134f7ead5a530a46930ebfc73ff3"
 # Local kill list. If READER_ID is in it, every call returns reader_disabled.
 KILLED_READERS: frozenset = frozenset()
 
@@ -353,7 +353,9 @@ _LEAF_TYPES = frozenset({"string", "integer", "boolean"})
 _V1_SHAPE = {"catalog": "guildhub-share", "format": "guildhub-share", "catalog_version": 1, "schema_version": 1,
              "family_prefix": "guildhub-", "max_bytes": 262144}
 _V1_ENVELOPE = ["format", "schema_version", "generated_by", "generated_at", "sections"]
-_V1_SECTIONS = {"addons.inventory": 1}
+_V1_SECTIONS = {"addons.inventory": 1, "core.confirmation": 1}
+# Who a field is shown to: the hub, the uploader's guild, or only the member it belongs to ("self").
+_V1_AUDIENCES = frozenset({"hub", "guild", "self"})
 
 
 def _int(v):
@@ -417,6 +419,7 @@ def _build(fields, prefix, root):
     _require(type(fields) is list and fields, "fields")
     for f in fields:
         _require(type(f) is dict and set(f) <= _FIELD_KEYS, "field keys")
+        _require(f.get("audience") in _V1_AUDIENCES, "field audience")
         path = f.get("path")
         _require(type(path) is str and path.startswith(prefix), "field path")
         segments = path[len(prefix):].split(".")
@@ -457,6 +460,9 @@ def _probe_shape(raw):
     for key, want in _V1_SHAPE.items():
         _require(type(value.get(key)) is type(want) and value.get(key) == want, key)
     _require(value["format"].startswith(value["family_prefix"]), "format/family_prefix")
+    vocab = value.get("vocab")
+    _require(type(vocab) is dict and type(vocab.get("audience")) is dict and set(vocab["audience"]) == _V1_AUDIENCES,
+             "audience vocabulary")
     envelope_fields = value.get("envelope")
     _require(type(envelope_fields) is list and [f.get("path") if type(f) is dict else None for f in envelope_fields] == _V1_ENVELOPE,
              "envelope fields")
