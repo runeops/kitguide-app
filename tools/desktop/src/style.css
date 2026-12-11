@@ -92,3 +92,4 @@ dialog h3{overflow-wrap:anywhere}
 .raid-todo ul{list-style:none;margin:0 0 6px;padding:0}.raid-todo li{overflow-wrap:anywhere;color:var(--text)}.raid-todo li span{color:var(--muted)}
 .roster-table{background:var(--surface);border:1px solid var(--border)}.roster-table thead th{position:sticky;top:0;background:var(--surface-raised);font-size:var(--text-md)}.roster-table tbody tr:hover{background:var(--surface-raised)}
 .roster-table td{color:var(--text)}.roster-table td.unknown{color:var(--muted)}.roster .notice details{flex-basis:100%}.roster .empty-symbol{color:var(--gold-text);font-family:var(--font-serif)}
+.guild .empty{margin-bottom:var(--space-4)}
