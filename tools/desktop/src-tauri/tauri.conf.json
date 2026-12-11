@@ -14,5 +14,6 @@
     "externalBin": ["binaries/addonwell-engine"],
     "icon": ["icons/icon.ico"],
     "windows": { "webviewInstallMode": { "type": "embedBootstrapper", "silent": true }, "nsis": { "installMode": "currentUser", "languages": ["English"], "displayLanguageSelector": false } }
-  }
+  },
+  "plugins": { "updater": { "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDRGOTU2QUEyMDQ4MjAzQzkKUldUSkE0SUVvbXFWVDhubzRoVy9ERFVtYlFjdGoxYmVIZTlxd2lnNU16TXp2YWxOUzdMV202QmYK", "endpoints": ["https://github.com/runeops/kitguide-app/releases/latest/download/latest.json"] } }
 }

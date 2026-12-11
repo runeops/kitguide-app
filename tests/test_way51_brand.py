@@ -34,7 +34,7 @@ class KeepListTests(unittest.TestCase):
         config = json.loads(text("tools/desktop/src-tauri/tauri.conf.json"))
         self.assertEqual(config["identifier"], "io.addonwell.desktop")
         self.assertEqual(config["bundle"]["externalBin"], ["binaries/addonwell-engine"])
-        self.assertNotIn("plugins", config)  # no updater feed or signing key is configured to drift
+        self.assertEqual(list(config["plugins"]), ["updater"])  # the pinned key and host are tests/test_updater_pin.py
 
     def test_package_names_are_unchanged(self):
         self.assertEqual(json.loads(text("tools/desktop/package.json"))["name"], "addonwell-desktop")

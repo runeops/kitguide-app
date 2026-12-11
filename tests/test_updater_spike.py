@@ -189,9 +189,8 @@ class RepoGuards(unittest.TestCase):
         hits = [p for p in paths if (ROOT / p).is_file() and any(map((ROOT / p).read_bytes().__contains__, needles))]
         self.assertEqual(hits, [])
 
-    def test_tauri_config_wires_no_updater(self):
+    def test_tauri_config_never_signs_in_ci(self):  # #2 wires the updater; the pin is tests/test_updater_pin.py
         text = (ROOT / "tools" / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
-        self.assertNotIn("plugins", json.loads(text))
         self.assertNotIn("createUpdaterArtifacts", text)
 
 
