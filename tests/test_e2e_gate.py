@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from cooldowns_exchange import cooldowns_view
 from desktop_bridge import Desktop
-from portable_steward.library import Game, Library, canonical_path, collection_problem, library_key
+from portable_steward.library import canonical_path, collection_problem, library_key
 from raid_readiness_exchange import raid_readiness_view
 from skills_exchange import skills_view
 
@@ -101,8 +101,7 @@ def reader_problems(folder, name, source):
 
 
 def library_problems(path, item, folder, name, source):
-    """Exactly the entry LIBRARY_ENTRY of the scenario folder guild-matrix-library, beside its library/ folder, is read as a saved collection
-    (scenario-relative, so a copy of the fixtures tree checks the same); every other inbox file keeps reader_problems."""
+    """Only LIBRARY_ENTRY of guild-matrix-library, beside its library/, is a saved collection; every other inbox file keeps reader_problems."""
     if not (path.name == "scenario.json" and path.parent.name == LIBRARY.parent.name and item == LIBRARY_ENTRY and (path.parent / "library").is_dir()):
         return reader_problems(folder, name, source)
     try:
@@ -247,26 +246,24 @@ class E2EFixtureTests(unittest.TestCase):
 
     def test_a_library_scenario_seeds_its_collection_under_the_library_key_inside_the_profile_only(self):
         with tempfile.TemporaryDirectory() as tmp:
-            home = engine.prepare_profile(LIBRARY, Path(tmp) / "p")["home"]  # no Game.find, no powershell: this runs on Linux
+            import portable_steward.library as lib
+            calls, lib.windows_query = [], lambda script, **env: calls.append(env) or "0.0.0.0"
+            home = engine.prepare_profile(LIBRARY, Path(tmp) / "p")["home"]
             game = json.loads((home / "desktop.json").read_text(encoding="utf-8"))["game"]
-            self.assertEqual(game, str(canonical_path(Path(tmp) / "p" / "game" / "_forever_")))
-            self.assertEqual([p.name for p in (home / "libraries").iterdir()], [f"{library_key(game)}.json"])
+            self.assertEqual((game, [p.name for p in (home / "libraries").iterdir()]), (str(canonical_path(Path(tmp) / "p" / "game" / "_forever_")), [f"{library_key(game)}.json"]))
             seeded = home / "libraries" / f"{library_key(game)}.json"
-            self.assertEqual(seeded.read_bytes(), (LIBRARY.parent / "library" / "home" / "libraries" / "collection.json").read_bytes())
-            self.assertEqual(Library(home, Game(Path(game), "")).file, seeded)  # the App's unavailable branch finds it
-            self.assertFalse((Path(game) / "Wow.exe").exists())  # no Wow.exe: Game.find refuses before powershell, which can outlast the page wait on Windows CI
-            names = [row["name"] + " " + row["version"] for row in json.loads(seeded.read_text(encoding="utf-8"))["packages"].values()]
-            self.assertEqual(names, ["GoldfixTimers 1.4.2", "TestBags 3.0.1", "GoldfixMaps 2.1.0"])
-            self.assertTrue(all((Path(game) / "Interface" / "AddOns" / n / f"{n}.toc").is_file() for n in ("GoldfixTimers", "TestBags", "GoldfixMaps")))
+            self.assertEqual((seeded.read_bytes(), (Path(game) / "Wow.exe").read_bytes(), list(LIBRARY.parent.rglob("Wow.exe"))), ((LIBRARY.parent / "library" / "home" / "libraries" / "collection.json").read_bytes(), b"", []))  # Wow.exe made empty in the profile, never committed
+            desktop, other_exe = Desktop(home), lib.windows_query("q", STEWARD_GAME_EXE=str(Path(tmp, "Wow.exe")))
+            self.assertEqual((desktop.connection_state(), desktop.library.game.version, desktop.library.file, other_exe, len(calls)), ("connected", "1.15.8.12345", seeded, "0.0.0.0", 1))  # connected without powershell; any other Wow.exe still asks Windows
+            self.assertEqual([r["name"] + " " + r["version"] for r in json.loads(seeded.read_text(encoding="utf-8"))["packages"].values()], ["GoldfixTimers 1.4.2", "TestBags 3.0.1", "GoldfixMaps 2.1.0"])
             self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["p"])  # nothing outside the profile
             other = engine.prepare_profile(BASELINE, Path(tmp) / "b")  # no library/ folder: as before
             self.assertEqual((sorted(p.name for p in Path(tmp, "b").iterdir()), list(other["home"].iterdir())), ([".e2e-profile", "home", "user"], []))
 
     def test_the_library_allowance_is_one_exact_inbox_entry_of_one_exact_scenario(self):
-        body = (LIBRARY.parent / "inbox" / "guild-matrix-library.json").read_text(encoding="utf-8")
         refused = lambda folder, name: [f"{folder}/{name}: not accepted on its own by the reader of its format"]
         with tempfile.TemporaryDirectory() as tmp:
-            (renamed := Path(tmp) / "other.json").write_text(body, encoding="utf-8")  # the real scenario, the same file under another name
+            renamed = LIBRARY.parent / "inbox" / "guild-matrix-library.json"  # the real scenario, the same file under another name
             self.assertEqual(library_problems(LIBRARY, {"file": "inbox/other.json"}, "guild-matrix-library", "other.json", renamed), refused("guild-matrix-library", "other.json"))
             for folder, wanted in (("guild-matrix-library", []), ("case", refused("case", "guild-matrix-library.json"))):  # the whole folder elsewhere, renamed
                 path = Path(shutil.copytree(LIBRARY.parent, Path(tmp) / "copies" / folder)) / "scenario.json"

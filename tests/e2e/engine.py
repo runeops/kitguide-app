@@ -31,19 +31,22 @@ def source_path(scenario_path, item, root=ROOT):
 
 
 def seed_library(library, profile, home, root=ROOT):
-    """A scenario's library/ folder: a synthetic game folder (game/) and a saved collection (home/), copied into the fresh profile.
-    desktop.json points at the copied _forever_ folder and the one collection file takes that folder's library key. No Game.find."""
+    """Seed a scenario's library/: home/ into the profile home, game/ into <profile>/game, an empty Wow.exe there, and answer its build."""
     shutil.copytree(library / "home", home, dirs_exist_ok=True)
     shutil.copytree(library / "game", profile / "game")
+    (profile / "game" / "_forever_" / "Wow.exe").write_bytes(b"")
     if str(root / "tools") not in sys.path:
         sys.path.insert(0, str(root / "tools"))
-    from portable_steward.library import canonical_path, library_key
-    game = str(canonical_path((profile / "game" / "_forever_").absolute()))
+    import portable_steward.library as lib
+    game = str(lib.canonical_path((profile / "game" / "_forever_").absolute()))
     saved, = (home / "libraries").glob("*.json")
-    saved.rename(saved.with_name(f"{library_key(game)}.json"))
+    saved.rename(saved.with_name(f"{lib.library_key(game)}.json"))
     config = home / "desktop.json"
     settings = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
     config.write_text(json.dumps(dict(settings, game=game), indent=2) + "\n", encoding="utf-8")
+    build, = {f[2] for f in (l.split("|") for l in (profile / "game" / ".build.info").read_text(encoding="utf-8-sig").splitlines()[1:]) if f[1:2] == ["1"] and f[3:4] == ["wowf"]}
+    real, exe = lib.windows_query, Path(game) / "Wow.exe"
+    lib.windows_query = lambda script, **env: build if Path(env.get("STEWARD_GAME_EXE", "")).resolve() == exe else real(script, **env)
 
 
 def prepare_profile(scenario_path, profile_dir, root=ROOT):

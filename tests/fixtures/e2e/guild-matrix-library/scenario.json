@@ -1,6 +1,6 @@
 {
   "id": "guild-matrix-library",
-  "description": "A saved collection of three Goldfix and Test addons, seeded from library/ (a synthetic game folder and collection). The inbox file is the same collection, listed so the page traces it.",
+  "description": "A saved collection of three Goldfix and Test addons, seeded from library/ (a synthetic game folder and collection; the engine adds an empty Wow.exe and answers its build, so the installation is connected). The inbox file is the same collection, listed so the page traces it.",
   "provenance": "synthetic",
   "clock": "2026-12-07T18:00:00Z",
   "browser_timezone": "Pacific/Kiritimati",
@@ -13,6 +13,7 @@
       "nav": "Collection",
       "wait_for": "GoldfixTimers",
       "expect": [
+        {"block": ["Kitguide", null], "contains": ["WoW Forever", "Build 1.15.8.12345"], "absent": ["installation unavailable"]},
         {
           "block": ["GoldfixMaps", null],
           "contains": ["GoldfixMaps", "2.1.0", "GoldfixTimers", "1.4.2", "TestBags", "3.0.1"],
