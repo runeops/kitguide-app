@@ -117,14 +117,15 @@ describe('GuildSharingStatus states', () => {
     expect(banner).not.toMatch(/!|N\/A|Addonwell|Oops/);
     expect(render(null, 'x')).toMatch(/<summary>[A-Z][a-z]*<\/summary>/);
     expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
+    for (const name of ['GuildSharingStatus.test.tsx', 'guildPage.test.tsx']) expect(readFileSync(new URL(`./${name}`, import.meta.url), 'utf8')).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
   });
 
   it('the read-error sentence takes the error text colour, not the panel paragraph colour', () => {
     // .panel p sets its own colour, so a <p> in the banner would lose the --error-text colour of .notice.error.
     const [css, tokens] = ['style.css', 'tokens.css'].map(name => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8') as string);
     expect(css).toMatch(/\.panel p\{color:/);
-    const errorText = tokens.match(/--error-text:([^;]+);/)?.[1];
-    expect(css).toContain(`.notice.error{background:#492d29;border-color:#a26a59;color:${errorText}}`);
+    const token = (name: string) => tokens.match(new RegExp(`--${name}:([^;]+);`))?.[1] ?? `missing --${name}`;
+    expect(css).toContain(`.notice.error{background:${token('error-bg')};border-color:${token('error-border')};color:${token('error-text')}}`);
     for (const status of [null, { ...base, state: 'ready', reason: null }] as const) {
       const banner = render(status, 'x').split('<div class="notice error" role="alert">')[1].split('</div>')[0];
       expect(banner).toMatch(/^<span>Couldn&#x27;t read/);
