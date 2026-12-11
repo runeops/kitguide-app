@@ -196,9 +196,9 @@ class HomeMigrationTests(unittest.TestCase):
         self.assertEqual(migrate_home(self.old, self.new), MIGRATED)
         self.assertNotIn(str(self.root), (self.new / DONE).read_text(encoding="utf-8"))
         self.assertEqual((self.root.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()), self.root.resolve().is_relative_to(REPO)), (True, False))
-        mine = {Path(__file__).resolve(), Path(hm.__file__).resolve()}
+        mine = {Path(__file__).resolve(), Path(hm.__file__).resolve(), (REPO / "tools" / "desktop_bridge.py").resolve(), (REPO / "tests" / "test_home_migration_wiring.py").resolve()}
         self.assertEqual([p.name for p in [*(REPO / "tools").rglob("*.py"), *(REPO / "tests").glob("*.py")] if p.resolve() not in mine
-                          and "home_migration" in p.read_text(encoding="utf-8", errors="replace")], [])  # wiring is a later slice
+                          and "home_migration" in p.read_text(encoding="utf-8", errors="replace")], [])  # only the engine bridge (slice 2b) calls it
 
 
 KINDS = ("missing", "file", "dir", "link", "other")  # every value of hm._kind; "other" is a named pipe here
