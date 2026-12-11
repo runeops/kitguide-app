@@ -254,6 +254,7 @@ class E2EFixtureTests(unittest.TestCase):
             seeded = home / "libraries" / f"{library_key(game)}.json"
             self.assertEqual(seeded.read_bytes(), (LIBRARY.parent / "library" / "home" / "libraries" / "collection.json").read_bytes())
             self.assertEqual(Library(home, Game(Path(game), "")).file, seeded)  # the App's unavailable branch finds it
+            self.assertFalse((Path(game) / "Wow.exe").exists())  # no Wow.exe: Game.find refuses before powershell, which can outlast the page wait on Windows CI
             names = [row["name"] + " " + row["version"] for row in json.loads(seeded.read_text(encoding="utf-8"))["packages"].values()]
             self.assertEqual(names, ["GoldfixTimers 1.4.2", "TestBags 3.0.1", "GoldfixMaps 2.1.0"])
             self.assertTrue(all((Path(game) / "Interface" / "AddOns" / n / f"{n}.toc").is_file() for n in ("GoldfixTimers", "TestBags", "GoldfixMaps")))
