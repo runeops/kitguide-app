@@ -6,7 +6,7 @@ The desktop host owns this process and the existing Workflow owns file changes.
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
@@ -31,6 +31,7 @@ import home_migration
 VERSION = "0.6.8"
 MAX_MESSAGE = 400_000
 MOVED = frozenset({"migrated", "already_migrated", "nothing_to_migrate", "same_folder"})  # the engine may start on these only
+AFTER_COPY = frozenset({"migrated", "verify_failed", "conflict", "refused_link", "failed"})  # migrate_home's answers once plan() said copy
 STOPPED = ("Kitguide couldn't copy your data from its old folder, so it can't open yet. Your old data is untouched. "
            "Close any other Kitguide window, then restart Kitguide to try again.")
 # Only actions that write nothing. Inbox review, dismiss and create write the plan, the seen
@@ -974,34 +975,44 @@ class Desktop:
             self._brief_worker.join()
 
 
+@contextmanager
+def exclusive_existing(home):
+    """old/writer.lock locked like exclusive() does, but opened "r+b": a missing folder or file is FileNotFoundError, never made."""
+    import msvcrt
+    with safe_path(Path(home) / "writer.lock").open("r+b") as stream:  # a fresh stream is at byte 0
+        try:
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            raise StewardError("The old folder's lock is held.") from error
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def move_old_home(home, old):
     """App ID migration: copy the old app ID's folder into `home` (main holds its lock); {"status", "files"}, status only.
-    The mover decides: plan() first, so every refusal comes before any lock; only a copy takes the old folder's lock
-    (when its writer.lock is a plain file: nothing is created in old) and migrate_home re-decides under both locks."""
-    try:
-        early = home_migration.plan(old, home)  # an Outcome, or None to copy; OSError for a disk error
-        if early is not None:
-            return {"status": early.status, "files": early.files}
-        lock = safe_path(old) / "writer.lock"
-        held = lock.is_file() and not is_link(lock)  # exclusive() would create a missing lock file
-    except StewardError:
-        return {"status": "refused_link", "files": 0}
-    except OSError:
-        return {"status": "failed", "files": 0}
+    plan() first, so every refusal comes before any lock; only a copy takes old's lock (never created) and migrate_home
+    re-decides under both locks. Nothing under the old home is created or written."""
     with ExitStack() as stack:
         try:
-            if held:
-                stack.enter_context(exclusive(safe_path(old)))  # link-checked again right before the lock
+            early = home_migration.plan(old, home)  # an Outcome, or None to copy; it raises only OSError (a disk error)
+            if early is not None:
+                return {"status": early.status, "files": early.files}
+            stack.enter_context(exclusive_existing(old))  # link-checked right before the open
         except LinkedPath:
             return {"status": "refused_link", "files": 0}
         except StewardError:  # the old app holds its lock
             return {"status": "old_app_running", "files": 0}
-        except OSError:
+        except OSError:  # FileNotFoundError: the old folder or its lock is gone (B7, B15)
             return {"status": "failed", "files": 0}
         try:
             outcome = home_migration.migrate_home(old, home)
         except (StewardError, OSError):
             return {"status": "failed", "files": 0}
+    if outcome.status not in AFTER_COPY:  # B15: plan() said copy, so any other answer means old changed before the lock
+        return {"status": "failed", "files": 0}
     return {"status": outcome.status, "files": outcome.files}
 
 

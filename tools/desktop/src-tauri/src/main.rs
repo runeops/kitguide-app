@@ -28,8 +28,7 @@ impl Engine { fn new() -> Self { Self { bridge: Mutex::new(None), closing: Atomi
 
 const OLD_APP_ID: &str = "io.addonwell.desktop";
 
-/// The data folder the App used under its old app ID, beside this one. None while the identifier is unchanged,
-/// so the engine is not asked to copy anything. Path logic only; the engine checks the folder itself.
+/// The old app ID's data folder beside this one; None while the identifier is unchanged. Path logic only.
 fn old_home(home: &std::path::Path) -> Option<PathBuf> {
     let old = home.parent()?.join(OLD_APP_ID);
     (old != home).then_some(old)

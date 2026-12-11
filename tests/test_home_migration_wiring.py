@@ -1,8 +1,8 @@
-"""App ID migration, slice 2b: --migrate-from in the engine bridge, one test per bridge table row (B1-B14), scratch folders only."""
-from contextlib import ExitStack, contextmanager
-import hashlib, io, json, re, sys, tempfile, unittest
+"""App ID migration, slice 2b: --migrate-from in the engine bridge, one test per bridge table row (B1-B15, I1), scratch folders only."""
+from contextlib import ExitStack, contextmanager, nullcontext
+import hashlib, inspect, io, json, re, sys, tempfile, unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
@@ -50,25 +50,29 @@ class WiringTests(unittest.TestCase):
             (self.old / rel).write_bytes(data)
         self.before = tree(self.old)
 
-    def fake_lock(self, refuse):
-        """Records take and free in order; `refuse` maps a folder name to the exception its lock raises."""
+    def fake_lock(self, refuse, real=None, change=None):
+        """Records take and free in order; `refuse`: folder name -> its lock's error; `real`: old's own open after `change`."""
         @contextmanager
         def held(home, **_):
             if Path(home).name in refuse:
                 raise refuse[Path(home).name]
-            self.locks.append(("take", Path(home).name))
-            try:
-                yield
-            finally:
-                self.locks.append(("free", Path(home).name))
+            change and change()  # B15: the old folder changes after plan(), before the bridge's no-create open
+            with (real or nullcontext)(home):  # real: the bridge's exclusive_existing, msvcrt faked
+                self.locks.append(("take", Path(home).name))
+                try:
+                    yield
+                finally:
+                    self.locks.append(("free", Path(home).name))
         return held
 
-    def run_main(self, *extra, requests=1, refuse={}, engine=True):
-        """main() with a recording fake lock, scripted stdin and captured stdout; returns the reply lines."""
-        self.locks = []
+    def run_main(self, *extra, requests=1, refuse={}, engine=True, change=None):
+        """main() with recording fake locks, scripted stdin and captured stdout; returns the reply lines."""
+        self.locks, self.msvcrt = [], Mock(LK_NBLCK=2, LK_UNLCK=0)
+        old_lock = self.fake_lock(refuse, bridge.exclusive_existing, change)
         stdin = io.StringIO("".join(json.dumps({"id": n + 1, "action": "snapshot", "payload": {}}) + "\n" for n in range(requests)))
         stdout = io.StringIO()
-        with patch.object(bridge, "exclusive", self.fake_lock(refuse)), patch.object(sys, "argv", ["bridge", "--home", str(self.new), *extra]), \
+        with patch.object(bridge, "exclusive", self.fake_lock(refuse)), patch.object(bridge, "exclusive_existing", old_lock), \
+                patch.dict(sys.modules, msvcrt=self.msvcrt), patch.object(sys, "argv", ["bridge", "--home", str(self.new), *extra]), \
                 patch.object(sys, "stdin", stdin), patch.object(sys, "stdout", stdout), patch.object(bridge, "browsers", return_value=[]), \
                 patch.object(bridge, "Desktop", wraps=bridge.Desktop) as desktop:
             bridge.main()
@@ -78,9 +82,9 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(takes[0], "new-id")
         return [json.loads(line) for line in stdout.getvalue().splitlines()]
 
-    def stopped(self, status, old, files=0, requests=1, refuse={}):
+    def stopped(self, status, old, files=0, requests=1, **kw):
         """A row that must not start the engine: every request gets STOPPED and the typed outcome, no path anywhere."""
-        replies = self.run_main("--migrate-from", str(old), requests=requests, refuse=refuse, engine=False)
+        replies = self.run_main("--migrate-from", str(old), requests=requests, engine=False, **kw)
         self.assertEqual(replies, [{"id": n + 1, "ok": False, "error": bridge.STOPPED, "migration": {"status": status, "files": files}}
                                    for n in range(requests)])
         self.assertNotIn(str(self.root), json.dumps(replies))
@@ -115,6 +119,7 @@ class WiringTests(unittest.TestCase):
             self.moved(self.old, "migrated", len(COPIED))
         self.assertEqual(seen, [[("take", "new-id"), ("take", "old-id")]])
         self.assertEqual(self.locks, [("take", "new-id"), ("take", "old-id"), ("free", "old-id"), ("free", "new-id")])
+        self.assertEqual([c.args[1] for c in self.msvcrt.locking.call_args_list], [2, 0])  # old/writer.lock locked, then freed
         self.assertEqual(tree(self.old), self.before)
         self.assertEqual({k: v for k, v in tree(self.new).items() if v and not k.startswith("home-migration")},
                          {k: self.before[k] for k in COPIED})
@@ -149,12 +154,13 @@ class WiringTests(unittest.TestCase):
     def test_B6_a_busy_old_lock_is_old_app_running_and_both_folders_are_untouched(self):
         self.stopped("old_app_running", self.old, refuse={"old-id": StewardError("Steward is already open.")})
         self.assertEqual((self.locks, tree(self.new)), (ONLY_NEW, {}))
+        with patch.dict(sys.modules, msvcrt=Mock(locking=Mock(side_effect=OSError))), self.assertRaises(StewardError), bridge.exclusive_existing(self.old): pass
 
-    def test_B7_an_old_folder_without_a_lock_file_is_copied_without_making_one(self):
+    def test_B7_a_copy_with_no_old_lock_file_is_failed_and_makes_none(self):
         (self.old / "writer.lock").unlink()
         self.before = tree(self.old)
-        self.moved(self.old, "migrated", len(COPIED))
-        self.assertEqual((tree(self.old), self.locks), (self.before, ONLY_NEW))
+        self.stopped("failed", self.old)
+        self.assertEqual((self.locks, tree(self.new)), (ONLY_NEW, {}))
 
     def test_B8_a_disk_error_or_a_steward_error_is_failed(self):
         for name, where, error in (("plan", hm, OSError(f"disk {self.root}")), ("migrate_home", hm, OSError(f"disk {self.root}")),
@@ -209,6 +215,26 @@ class WiringTests(unittest.TestCase):
         self.moved(self.old, "already_migrated")
         self.assertEqual((self.locks, tree(self.old)), (ONLY_NEW, before))
         self.assertFalse((self.new / "libraries" / "late.json").exists())
+
+    def test_B15_old_changing_after_plan_is_failed_and_the_bridge_makes_or_changes_nothing_in_old(self):
+        for status in ("nothing_to_migrate", "already_migrated", "same_folder"):  # the status guard, whatever old became
+            with self.subTest(status), patch.object(hm, "migrate_home", return_value=Outcome(status)):
+                self.stopped("failed", self.old)
+        changes = {"renamed": lambda: self.old.rename(self.root / "moved"), "lock removed": lambda: (self.old / "writer.lock").unlink(),
+                   "emptied": lambda: [(self.old / rel).unlink() for rel in COPIED]}  # migrate_home: nothing_to_migrate
+        for name, change in changes.items():
+            with self.subTest(name):
+                def changed(): change(); self.before = tree(self.old) if self.old.exists() else {}  # what the change left
+                self.stopped("failed", self.old, change=changed)
+                self.assertEqual((self.old.exists(), tree(self.new)), (name != "renamed", {}))  # no folder re-created
+                self.setUp()
+
+    def test_I1_nothing_under_the_old_home_is_ever_created_or_written(self):
+        for home in (self.root / "gone", self.root):  # no folder, then a folder with no lock file
+            with self.subTest(home.name), patch.dict(sys.modules, msvcrt=Mock()), self.assertRaises(FileNotFoundError), bridge.exclusive_existing(home): pass
+        self.assertEqual([p.name for p in self.root.iterdir()], ["old-id"])  # neither "gone" nor a writer.lock was made
+        source = inspect.getsource(bridge.move_old_home) + inspect.getsource(bridge.exclusive_existing)
+        self.assertNotRegex(source, r"\bexclusive\((?!\))|mkdir\(|\.write|write_|\.touch|open\(\"[aw]")  # no exclusive() on old
 
 
 if __name__ == "__main__":
