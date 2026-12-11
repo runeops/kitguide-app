@@ -1,0 +1,29 @@
+{
+  "id": "guild-matrix-library",
+  "description": "A saved collection of three Goldfix and Test addons, seeded from library/ (a synthetic game folder and collection). The inbox file is the same collection, listed so the page traces it.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"file": "inbox/guild-matrix-library.json"}
+  ],
+  "pages": [
+    {
+      "id": "collection",
+      "nav": "Collection",
+      "wait_for": "GoldfixTimers",
+      "expect": [
+        {
+          "block": ["GoldfixMaps", null],
+          "contains": ["GoldfixMaps", "2.1.0", "GoldfixTimers", "1.4.2", "TestBags", "3.0.1"],
+          "trace": ["guild-matrix-library.json#/packages/a28b3b0ffb8a4a4aefaf31694ed32442/name=\"GoldfixTimers\"",
+                    "guild-matrix-library.json#/packages/a28b3b0ffb8a4a4aefaf31694ed32442/version=\"1.4.2\"",
+                    "guild-matrix-library.json#/packages/ac9b5968f6b86e468456c973b5bbba15/name=\"TestBags\"",
+                    "guild-matrix-library.json#/packages/ac9b5968f6b86e468456c973b5bbba15/version=\"3.0.1\"",
+                    "guild-matrix-library.json#/packages/102e947f257f3c5bed613379bc5d146c/name=\"GoldfixMaps\"",
+                    "guild-matrix-library.json#/packages/102e947f257f3c5bed613379bc5d146c/version=\"2.1.0\""]
+        }
+      ]
+    }
+  ]
+}

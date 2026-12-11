@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from cooldowns_exchange import cooldowns_view
 from desktop_bridge import Desktop
+from portable_steward.library import Game, Library, canonical_path, collection_problem, library_key
 from raid_readiness_exchange import raid_readiness_view
 from skills_exchange import skills_view
 
@@ -24,6 +25,7 @@ import engine  # tests/e2e/engine.py
 FIXTURES = ROOT / "tests" / "fixtures" / "e2e"
 SCENARIOS = sorted(FIXTURES.glob("*/scenario.json"))
 BASELINE = FIXTURES / "baseline" / "scenario.json"
+LIBRARY, LIBRARY_ENTRY = FIXTURES / "guild-matrix-library" / "scenario.json", {"file": "inbox/guild-matrix-library.json"}  # the one saved-collection inbox file (Lead F2)
 READERS = dict(raid_readiness_view=raid_readiness_view, skills_view=skills_view, cooldowns_view=cooldowns_view)
 FORMATS = dict([("raid-readiness", raid_readiness_view), ("profession-skills", skills_view), ("profession-cooldowns", cooldowns_view)])
 KEYS, REAL_KEYS = {"id", "description", "provenance", "clock", "browser_timezone", "inbox", "pages"}, {"anonymized_by", "source_snapshot_date", "names"}
@@ -98,6 +100,18 @@ def reader_problems(folder, name, source):
     return [] if ok else [f"{folder}/{name}: not accepted on its own by the reader of its format"]  # never the content
 
 
+def library_problems(path, item, folder, name, source):
+    """Exactly the entry LIBRARY_ENTRY of the scenario folder guild-matrix-library, beside its library/ folder, is read as a saved collection
+    (scenario-relative, so a copy of the fixtures tree checks the same); every other inbox file keeps reader_problems."""
+    if not (path.name == "scenario.json" and path.parent.name == LIBRARY.parent.name and item == LIBRARY_ENTRY and (path.parent / "library").is_dir()):
+        return reader_problems(folder, name, source)
+    try:
+        ok = collection_problem(json.loads(source.read_text(encoding="utf-8"))) is None
+    except (ValueError, OSError):
+        ok = False
+    return [] if ok else [f"{folder}/{name}: not accepted as a saved addon collection"]
+
+
 def validate(path):
     """Every reason a scenario folder is refused: the schema (traces included), each inbox file alone through its reader, and the allowlist. Empty = accepted."""
     doc, folder = engine.load_scenario(path), path.parent.name
@@ -112,8 +126,8 @@ def validate(path):
         return found + [f"{folder}: {error}"]
     files = dict(entries)  # trace lookup; a name listed twice would be overwritten in the inbox, so it is refused
     found += [f"{folder}/{name}: listed twice in the inbox" for name in sorted(files) if [n for n, _ in entries].count(name) > 1]
-    for name, source in entries:  # every entry, not one per inbox name
-        found += ((reader_problems(folder, name, source) or name_problems(f"{folder}/{name}", names_in(source.read_text(encoding="utf-8")), listed)) if source.is_file()
+    for item, (name, source) in zip(doc["inbox"], entries):  # every entry, not one per inbox name
+        found += ((library_problems(path, item, folder, name, source) or name_problems(f"{folder}/{name}", names_in(source.read_text(encoding="utf-8")), listed)) if source.is_file()
                   else [f"{folder}/{name}: no such file"])
     for trace in (t for page in doc["pages"] for entry in page["expect"] for t in entry.get("trace", [])):
         try:
@@ -230,6 +244,38 @@ class E2EFixtureTests(unittest.TestCase):
             path = scenario_copy(tmp, "case", inbox=[raid, *engine.load_scenario(BASELINE)["inbox"]])
             self.assertEqual(validate(path), ["case/profession-skills-2026-12-07.json: listed twice in the inbox",
                                               "case/profession-skills-2026-12-07.json: not accepted on its own by the reader of its format"])
+
+    def test_a_library_scenario_seeds_its_collection_under_the_library_key_inside_the_profile_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = engine.prepare_profile(LIBRARY, Path(tmp) / "p")["home"]  # no Game.find, no powershell: this runs on Linux
+            game = json.loads((home / "desktop.json").read_text(encoding="utf-8"))["game"]
+            self.assertEqual(game, str(canonical_path(Path(tmp) / "p" / "game" / "_forever_")))
+            self.assertEqual([p.name for p in (home / "libraries").iterdir()], [f"{library_key(game)}.json"])
+            seeded = home / "libraries" / f"{library_key(game)}.json"
+            self.assertEqual(seeded.read_bytes(), (LIBRARY.parent / "library" / "home" / "libraries" / "collection.json").read_bytes())
+            self.assertEqual(Library(home, Game(Path(game), "")).file, seeded)  # the App's unavailable branch finds it
+            names = [row["name"] + " " + row["version"] for row in json.loads(seeded.read_text(encoding="utf-8"))["packages"].values()]
+            self.assertEqual(names, ["GoldfixTimers 1.4.2", "TestBags 3.0.1", "GoldfixMaps 2.1.0"])
+            self.assertTrue(all((Path(game) / "Interface" / "AddOns" / n / f"{n}.toc").is_file() for n in ("GoldfixTimers", "TestBags", "GoldfixMaps")))
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["p"])  # nothing outside the profile
+            other = engine.prepare_profile(BASELINE, Path(tmp) / "b")  # no library/ folder: as before
+            self.assertEqual((sorted(p.name for p in Path(tmp, "b").iterdir()), list(other["home"].iterdir())), ([".e2e-profile", "home", "user"], []))
+
+    def test_the_library_allowance_is_one_exact_inbox_entry_of_one_exact_scenario(self):
+        body = (LIBRARY.parent / "inbox" / "guild-matrix-library.json").read_text(encoding="utf-8")
+        refused = lambda folder, name: [f"{folder}/{name}: not accepted on its own by the reader of its format"]
+        with tempfile.TemporaryDirectory() as tmp:
+            (renamed := Path(tmp) / "other.json").write_text(body, encoding="utf-8")  # the real scenario, the same file under another name
+            self.assertEqual(library_problems(LIBRARY, {"file": "inbox/other.json"}, "guild-matrix-library", "other.json", renamed), refused("guild-matrix-library", "other.json"))
+            for folder, wanted in (("guild-matrix-library", []), ("case", refused("case", "guild-matrix-library.json"))):  # the whole folder elsewhere, renamed
+                path = Path(shutil.copytree(LIBRARY.parent, Path(tmp) / "copies" / folder)) / "scenario.json"
+                path.write_text(json.dumps(dict(engine.load_scenario(LIBRARY), id=folder)), encoding="utf-8")
+                self.assertEqual(validate(path), wanted, folder)
+            shutil.rmtree(path.parent.parent / "guild-matrix-library" / "library")  # the right folder and entry, but no library/ folder
+            self.assertEqual(validate(path.parent.parent / "guild-matrix-library" / "scenario.json"), refused("guild-matrix-library", "guild-matrix-library.json"))
+            entry = {"from": "tests/fixtures/e2e/guild-matrix-library/inbox/guild-matrix-library.json", "as": "guild-matrix-library.json"}
+            path = scenario_copy(tmp, "case", inbox=engine.load_scenario(BASELINE)["inbox"] + [entry])  # the allowed file, listed by another scenario
+            self.assertEqual(validate(path), refused("case", "guild-matrix-library.json"))
 
     def test_prepare_profile_never_empties_a_foreign_folder_and_one_gate_refuses_every_unsafe_path_before_any_read(self):
         with tempfile.TemporaryDirectory() as tmp:

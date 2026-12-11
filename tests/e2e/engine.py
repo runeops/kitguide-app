@@ -30,9 +30,28 @@ def source_path(scenario_path, item, root=ROOT):
     return name, base / rel
 
 
+def seed_library(library, profile, home, root=ROOT):
+    """A scenario's library/ folder: a synthetic game folder (game/) and a saved collection (home/), copied into the fresh profile.
+    desktop.json points at the copied _forever_ folder and the one collection file takes that folder's library key. No Game.find."""
+    shutil.copytree(library / "home", home, dirs_exist_ok=True)
+    shutil.copytree(library / "game", profile / "game")
+    if str(root / "tools") not in sys.path:
+        sys.path.insert(0, str(root / "tools"))
+    from portable_steward.library import canonical_path, library_key
+    game = str(canonical_path((profile / "game" / "_forever_").absolute()))
+    saved, = (home / "libraries").glob("*.json")
+    saved.rename(saved.with_name(f"{library_key(game)}.json"))
+    config = home / "desktop.json"
+    settings = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
+    config.write_text(json.dumps(dict(settings, game=game), indent=2) + "\n", encoding="utf-8")
+
+
 def prepare_profile(scenario_path, profile_dir, root=ROOT):
     scenario_path, profile = Path(scenario_path).resolve(), Path(profile_dir)
     copies = [source_path(scenario_path, item, root) for item in load_scenario(scenario_path)["inbox"]]
+    library = scenario_path.parent / "library"
+    if library.is_dir() and len(list((library / "home" / "libraries").glob("*.json"))) != 1:
+        raise ValueError("A library/ folder needs exactly one saved collection in home/libraries.")
     if profile.exists() and any(profile.iterdir()):
         if not (profile / MARKER).is_file():
             raise ValueError(f"Refusing to empty a folder that has no {MARKER} marker.")
@@ -41,6 +60,8 @@ def prepare_profile(scenario_path, profile_dir, root=ROOT):
     for folder in (paths["home"], paths["inbox"]):
         folder.mkdir(parents=True, exist_ok=True)
     (profile / MARKER).write_text("end-to-end gate profile\n", encoding="utf-8")
+    if library.is_dir():
+        seed_library(library, profile, paths["home"], root)
     for name, source in copies:
         shutil.copyfile(source, paths["inbox"] / name)
     return paths
