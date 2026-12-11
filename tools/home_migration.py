@@ -7,12 +7,20 @@ tested mover; nothing calls it yet. The rules, each pinned by tests/test_home_mi
 - Crash-safe: a "started" marker goes in first, every file is copied beside its final name and renamed into place,
   and the "done" marker is written last, after every file is read back and compared by SHA-256. A crash leaves the
   old folder untouched and a started marker; running again carries on and skips files already identical.
-- Idempotent: once the done marker (a plain file, never a link) is there and the new folder still holds every old
-  file unchanged, nothing is written; if it does not, HomeMismatch is raised and nothing is touched. An old folder
-  with no file to copy is nothing_to_migrate, done marker or not. A new folder (or a plain file at its place) that
-  holds data of its own but no started marker is never merged into (conflict). A link or reparse point in either
-  folder (a skipped name or inside EBWebView too), or above either one, refuses the whole copy, even on a rerun. A folder that cannot be listed raises OSError before anything is written, never a short copy.
-- Not copied: the lock files (they belong to a running process), the web view's profile (EBWebView) and the two
+- Idempotent and closed: every start decides, writing nothing, by one fixed order (_decide, shared with plan); the
+  first rule that fires is the outcome. The disk is read through one classifier (_kind: missing, dir, file, link or
+  other) and each step passes only what it names; the rest is that step's catch-all: 1 an argument that is not an
+  absolute path below a root is failed; 2 root-down, the first thing on either path that is not a real folder: a
+  link is refused_link, anything else above the folder, or no root, is failed; 3 one folder, or one inside the
+  other, is same_folder; 4 in new, then old (skipped names and caches too, and even after done), a link is
+  refused_link, else anything but a plain file or folder is conflict; 5 old not a folder is failed, new not a folder
+  is conflict; 6 no old file is nothing_to_migrate; 7 the markers (MARKERS): both plain files is already_migrated
+  and content is NOT compared (the engine edits its own files), a plain started marker alone resumes, none copies
+  unless new holds data of its own, and everything else is conflict. A disk error (OSError) is raised before
+  anything is written. Each row is pinned in tests/test_home_migration.py. Accepted limit: a UNC path to a local
+  folder, or a bind mount, is not seen as the same folder (resolve() cannot unify them); the host passes two
+  siblings of one parent, so it cannot produce one.
+- Not copied: the lock files (they belong to a running process), the web view's profile (EBWebView), CACHES and the two
   markers, all at the top of the folder only. Empty folders are not copied.
 Outcomes are returned, not raised, except an OSError from the disk, which the caller reports (the old folder is intact).
 """
@@ -24,23 +32,24 @@ from pathlib import Path
 import shutil
 import stat
 
-from addon_files import StewardError, digest, is_link, safe_path, write_json
+from addon_files import StewardError, digest, write_json
 
 OLD_APP_ID = "io.addonwell.desktop"
 STARTED, DONE = "home-migration-started.json", "home-migration-done.json"
-SKIPPED = frozenset({"writer.lock", "update-job.lock", "guild-sharing.lock", "EBWebView", STARTED, DONE})
+CACHES = ("staging", "workflow", "ai-scratch", "publisher-scratch", "summary-scratch")  # downloads and scratch, all rebuilt
+SKIPPED = frozenset({"writer.lock", "update-job.lock", "guild-sharing.lock", "EBWebView", *CACHES, STARTED, DONE})
 
 
 @dataclass(frozen=True)
 class Outcome:
-    """status: migrated, already_migrated, nothing_to_migrate, conflict, same_folder, refused_link or verify_failed.
+    """status: migrated, already_migrated, nothing_to_migrate, conflict, same_folder, refused_link, verify_failed or failed (a bad path).
     files (migrated, verify_failed): the old folder's file count, each copied now or already identical."""
     status: str
     files: int = 0
 
 
-class HomeMismatch(StewardError):
-    """The done marker is there, but the new folder no longer holds the old folder's files. Nothing was changed."""
+# Step 7, (done, started) -> outcome (None: copy or resume). Every pair that is not listed is conflict.
+MARKERS = {("missing", "missing"): None, ("missing", "file"): None, ("file", "file"): Outcome("already_migrated")}
 
 
 def _unlisted(error: OSError):
@@ -48,28 +57,63 @@ def _unlisted(error: OSError):
     raise OSError(error.errno, "A folder in the data folder could not be listed.") from error
 
 
+class _Special(Exception):
+    """Something in a data folder that is not a plain file, a real folder or a link: for the player to look at, never copied."""
+
+
 def _files(root: Path) -> list[Path]:
     """Every file under root, relative and sorted, minus SKIPPED at the top. A link anywhere, a skipped name
-    or anything inside a skipped folder included, raises StewardError; a folder that cannot be listed raises OSError."""
-    found = []
+    or anything inside a skipped folder included, raises StewardError; else anything that is not a plain file or a
+    real folder raises _Special (the catch-all); a folder that cannot be listed raises OSError."""
+    found, special = [], False
     for base, folders, names in os.walk(root, onerror=_unlisted):
         base = Path(base)
-        if any(is_link(base / name) for name in folders + names):  # before SKIPPED is left out
+        kinds = {_kind(base / name) for name in folders + names}  # every entry, before SKIPPED is left out
+        if "link" in kinds:
             raise StewardError("A link in the data folder.")
+        special = special or not kinds <= {"file", "dir"}  # raised after the walk: a link in a later folder wins
         rel = base.relative_to(root)
         if not rel.parts:
             found += [Path(name) for name in names if name not in SKIPPED]
-        elif rel.parts[0] not in SKIPPED:  # a skipped folder (EBWebView) is walked for links only, never copied
+        elif rel.parts[0] not in SKIPPED:  # a skipped folder (EBWebView, CACHES) is walked for links only, never copied
             found += [rel / name for name in names]
+    if special:
+        raise _Special("A special file in the data folder.")
     return sorted(found)
 
 
-def _marker(path: Path) -> bool:
-    """A marker counts only as a regular file of its own: never through a link or reparse point."""
+def _kind(path: Path) -> str:
+    """The one classifier: missing, dir (a real folder), file (a plain file), link (a link or reparse point) or other
+    (the catch-all: a pipe, device, socket, anything else). Only "not found" is missing; any other error is raised."""
     try:
-        return stat.S_ISREG(path.lstat().st_mode) and not is_link(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
+        info = path.lstat()
+    except FileNotFoundError:
+        return "missing"
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return "link"
+    return "dir" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else "other"
+
+
+def _path(arg) -> Path | None:
+    """Step 1: the argument as an absolute path below a root, or None (not a str or path object, blank, a NUL,
+    relative (blank text is too), a root itself, or a \\\\?\\ path, which resolve() would not respell)."""
+    try:
+        text = os.fspath(arg)
+    except TypeError:
+        return None
+    if not (isinstance(text, str) and "\0" not in text and Path(text).is_absolute() and "?" not in Path(text).anchor):
+        return None
+    path = Path(os.path.abspath(text))
+    return None if path == path.parent else path
+
+
+def _chain(path: Path) -> tuple[str, Path]:
+    """Step 2, root-down: the kind of the first component that is not a real folder, and that component ("dir" and the
+    path when all are). A component is looked at only below real folders: nothing is read through a link or a file."""
+    for part in (*reversed(path.parents), path):
+        if (kind := _kind(part)) != "dir":
+            return kind, part
+    return "dir", path
 
 
 def _same(old: Path, new: Path, rel: Path) -> bool:
@@ -83,30 +127,55 @@ def _overlap(old: Path, new: Path) -> bool:
     return old == new or old in new.parents or new in old.parents
 
 
+def _decide(old, new):
+    """The closed table, writing nothing: (the first rule that fires, or None to copy or resume, old, new, sources, started)."""
+    stop = lambda status: (Outcome(status), old, new, [], "")
+    old, new = _path(old), _path(new)
+    if not (old and new):  # step 1
+        return stop("failed")
+    leaf, files = {}, {}
+    for path in (old, new):  # step 2
+        leaf[path], part = _chain(path)
+        if leaf[path] == "link":
+            return stop("refused_link")
+        if part != path and (leaf[path] != "missing" or part == part.parent):  # under a non-folder, or no root at all
+            return stop("failed")
+    if _overlap(old, new):  # step 3
+        return stop("same_folder")
+    try:
+        for path in (new, old):  # step 4, on every run: catches a link planted after a crash or after done
+            files[path] = _files(path) if leaf[path] == "dir" else []
+    except StewardError:
+        return stop("refused_link")
+    except _Special:
+        return stop("conflict")
+    if leaf[old] not in ("dir", "missing"):  # step 5: a misconfigured path must not hide as nothing_to_migrate
+        return stop("failed")
+    if leaf[new] not in ("dir", "missing"):
+        return stop("conflict")
+    if not files[old]:  # step 6, whatever the markers say
+        return stop("nothing_to_migrate")
+    done, started = _kind(new / DONE), _kind(new / STARTED)  # step 7, the only place a marker is read; new is a real folder or missing
+    outcome = MARKERS.get((done, started), Outcome("conflict"))
+    if files[new] and started == "missing":  # the new folder's own data is never merged into
+        outcome = Outcome("conflict")
+    return outcome, old, new, files[old], started
+
+
+def plan(old: str | Path, new: str | Path) -> Outcome | None:
+    """The outcome migrate_home would return without copying, or None when it would copy. Writes nothing and takes no
+    lock: a caller that must hold the old folder's lock for the copy asks this first, so a refusal never waits on a lock."""
+    return _decide(old, new)[0]
+
+
 def migrate_home(old: str | Path, new: str | Path, copy=shutil.copy2) -> Outcome:
     """Copy `old` into `new` as described above. `copy` is only a seam for the crash tests."""
-    # 1. Decide, writing nothing.
-    try:
-        old, new = safe_path(old), safe_path(new)
-        if _overlap(old, new):
-            return Outcome("same_folder")
-        done = _marker(new / DONE)
-        sources = _files(old) if old.is_dir() else []
-        own = _files(new) if new.is_dir() else []  # every run: catches a link planted after a crash or done
-    except StewardError:
-        return Outcome("refused_link")
-    if not sources:  # before the done marker: no old files is never "already migrated" (all() of nothing is True)
-        return Outcome("nothing_to_migrate")
-    if done:  # only over a copy that still holds every old file; anything else is loud and touches nothing
-        if all(_same(old, new, rel) for rel in sources):
-            return Outcome("already_migrated")
-        raise HomeMismatch("The done marker is there, but the new data folder does not match the old one.")
-    started = _marker(new / STARTED)
-    if (new.exists() and not new.is_dir()) or (own and not started):
-        return Outcome("conflict")
+    outcome, old, new, sources, started = _decide(old, new)
+    if outcome:
+        return outcome
     record = {"schema": 1, "from": OLD_APP_ID, "files": len(sources)}
     # 2. Mark the new folder as ours.
-    if not started:
+    if started == "missing":
         write_json(new / STARTED, record)
     # 3. Copy what is missing or different, through `<name>.part`, so a final name never holds a half file.
     for rel in sources:
