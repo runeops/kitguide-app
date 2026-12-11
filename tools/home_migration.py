@@ -7,9 +7,11 @@ tested mover; nothing calls it yet. The rules, each pinned by tests/test_home_mi
 - Crash-safe: a "started" marker goes in first, every file is copied beside its final name and renamed into place,
   and the "done" marker is written last, after every file is read back and compared by SHA-256. A crash leaves the
   old folder untouched and a started marker; running again carries on and skips files already identical.
-- Idempotent: once the done marker is there, nothing happens. A new folder (or a plain file at its place) that holds
-  data of its own but no started marker is never merged into (conflict). A link or reparse point in either folder,
-  or above either one, refuses the whole copy, even on a rerun.
+- Idempotent: once the done marker (a plain file, never a link) is there and the new folder still holds every old
+  file unchanged, nothing is written; if it does not, HomeMismatch is raised and nothing is touched. A new folder
+  (or a plain file at its place) that holds data of its own but no started marker is never merged into (conflict).
+  A link or reparse point in either folder (under a skipped name too), or above either one, refuses the whole copy,
+  even on a rerun. A folder that cannot be listed raises OSError before anything is written, never a short copy.
 - Not copied: the lock files (they belong to a running process), the web view's profile (EBWebView) and the two
   markers, all at the top of the folder only. Empty folders are not copied.
 Outcomes are returned, not raised, except an OSError from the disk, which the caller reports (the old folder is intact).
@@ -20,6 +22,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import shutil
+import stat
 
 from addon_files import StewardError, digest, is_link, safe_path, write_json
 
@@ -36,18 +39,41 @@ class Outcome:
     files: int = 0
 
 
+class HomeMismatch(StewardError):
+    """The done marker is there, but the new folder no longer holds the old folder's files. Nothing was changed."""
+
+
+def _unlisted(error: OSError):
+    """os.walk's onerror: a folder that cannot be listed stops the run instead of being left out of the copy."""
+    raise OSError(error.errno, "A folder in the data folder could not be listed.") from error
+
+
 def _files(root: Path) -> list[Path]:
-    """Every file under root, relative and sorted, minus SKIPPED at the top. A link anywhere raises StewardError."""
+    """Every file under root, relative and sorted, minus SKIPPED at the top. A link anywhere, a skipped name
+    included, raises StewardError; a folder that cannot be listed raises OSError."""
     found = []
-    for base, folders, names in os.walk(root):
-        top = Path(base) == root
+    for base, folders, names in os.walk(root, onerror=_unlisted):
+        base = Path(base)
+        if any(is_link(base / name) for name in folders + names):  # before SKIPPED is left out
+            raise StewardError("A link in the data folder.")
+        top = base == root
         if top:
             folders[:] = [name for name in folders if name not in SKIPPED]
-        for name in folders + names:
-            if is_link(Path(base) / name):
-                raise StewardError("A link in the data folder.")
-        found += [Path(base).relative_to(root) / name for name in names if not (top and name in SKIPPED)]
+        found += [(base / name).relative_to(root) for name in names if not (top and name in SKIPPED)]
     return sorted(found)
+
+
+def _marker(path: Path) -> bool:
+    """A marker counts only as a regular file of its own: never through a link or reparse point."""
+    try:
+        return stat.S_ISREG(path.lstat().st_mode) and not is_link(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _same(old: Path, new: Path, rel: Path) -> bool:
+    target = new / rel
+    return target.is_file() and digest(target) == digest(old / rel)
 
 
 def _overlap(old: Path, new: Path) -> bool:
@@ -63,15 +89,18 @@ def migrate_home(old: str | Path, new: str | Path, copy=shutil.copy2) -> Outcome
         old, new = safe_path(old), safe_path(new)
         if _overlap(old, new):
             return Outcome("same_folder")
-        if (new / DONE).is_file():
-            return Outcome("already_migrated")
+        done = _marker(new / DONE)
         sources = _files(old) if old.is_dir() else []
-        own = _files(new) if sources and new.is_dir() else []  # every run: catches a link planted after a crash
+        own = _files(new) if new.is_dir() else []  # every run: catches a link planted after a crash or done
     except StewardError:
         return Outcome("refused_link")
+    if done:  # only over a copy that still holds every old file; anything else is loud and touches nothing
+        if all(_same(old, new, rel) for rel in sources):
+            return Outcome("already_migrated")
+        raise HomeMismatch("The done marker is there, but the new data folder does not match the old one.")
     if not sources:
         return Outcome("nothing_to_migrate")
-    started = (new / STARTED).is_file()
+    started = _marker(new / STARTED)
     if (new.exists() and not new.is_dir()) or (own and not started):
         return Outcome("conflict")
     record = {"schema": 1, "from": OLD_APP_ID, "files": len(sources)}
@@ -80,15 +109,15 @@ def migrate_home(old: str | Path, new: str | Path, copy=shutil.copy2) -> Outcome
         write_json(new / STARTED, record)
     # 3. Copy what is missing or different, through `<name>.part`, so a final name never holds a half file.
     for rel in sources:
-        target = new / rel
-        if target.is_file() and digest(target) == digest(old / rel):
+        if _same(old, new, rel):
             continue
+        target = new / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         part = target.with_name(target.name + ".part")
         copy(old / rel, part)
         os.replace(part, target)
     # 4. Read every file back.
-    if any(not (new / rel).is_file() or digest(new / rel) != digest(old / rel) for rel in sources):
+    if not all(_same(old, new, rel) for rel in sources):
         return Outcome("verify_failed", len(sources))
     # 5. Done, last.
     write_json(new / DONE, record)
