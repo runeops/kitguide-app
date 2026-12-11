@@ -27,7 +27,7 @@ CONFIG = json.loads(TEXT)
 
 def with_updater(**changes):
     config = copy.deepcopy(CONFIG)
-    config["plugins"]["updater"].update(changes)
+    config["plugins"]["updater"] = {k: v for k, v in {**CONFIG["plugins"]["updater"], **changes}.items() if v is not ...}
     return config
 
 
@@ -53,7 +53,7 @@ class PinnedKey(unittest.TestCase):
         changed = PIN[:-5] + ("B" if PIN[-5] == "A" else "A") + PIN[-4:]
         for name, other in (("random key", make_key()[2]), ("pinned key id, other key", make_key(key_id=PIN_RAW_ID)[2]),
                             ("one character changed", changed), ("trailing newline", PIN + "\n"),
-                            ("missing", None), ("empty", "")):
+                            ("null", None), ("missing", ...), ("empty", "")):
             self.assertIn("pubkey is not the pinned updater key", uc.problems(with_updater(pubkey=other)), name)
 
     def test_the_pinned_key_refuses_signatures_from_other_keys(self):
@@ -73,6 +73,7 @@ class UpdateHost(unittest.TestCase):
         bad = ("http://github.com/runeops/kitguide-app/releases/latest/download/latest.json",
                "https://github.com.example.test/runeops/kitguide-app/releases/",
                "https://github.com\x40example.test/runeops/kitguide-app/releases/",
+               URL.replace("//", "//u\x40"), URL.replace("//", "//\x40"), URL.replace("com/", "com:/"),
                "https://g\u0456thub.com/runeops/kitguide-app/releases/latest.json",
                "https://github.com:8443/runeops/kitguide-app/releases/latest/download/latest.json",
                "https://github.com:443/runeops/kitguide-app/releases/latest.json",
@@ -80,10 +81,10 @@ class UpdateHost(unittest.TestCase):
                "https://github.com/other/kitguide-app/releases/latest/download/latest.json",
                releases + "../../x/latest.json", releases + "%2e%2e/%2E%2E/x/latest.json", releases + "..\\..\\x.json",
                releases + ".\t./x.json", releases + "latest.json ", URL + "?next=https://example.test/", URL + "#x",
-               "file:///C:/latest.json", "", None, URL.encode("ascii"), 443)
+               "file:///C:/latest.json", "", None, URL.encode("ascii"), 443, URL + "?", URL + "#", URL + "?#")
         for url in bad:
             self.assertNotEqual(uc.problems(with_updater(endpoints=[URL, url])), [], url)
-        for endpoints in ([], None, URL):
+        for endpoints in ([], None, URL, ...):
             self.assertNotEqual(uc.problems(with_updater(endpoints=endpoints)), [], endpoints)
         self.assertEqual(uc.problems(with_updater(endpoints=["HTTPS://github.com/runeops/kitguide-app/releases/x"])), [])
 

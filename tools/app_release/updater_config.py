@@ -15,9 +15,10 @@ ALLOWED_PATH = "/runeops/kitguide-app/releases/"
 
 
 def _endpoint_problem(url):
-    # WHATWG parsers (Tauri's) decode %2e%2e to "..", read "\" as "/" and drop tabs and newlines: refuse them all.
-    if not isinstance(url, str) or not url.isprintable() or any(ch in url for ch in " %\\"):
-        return "endpoint must be a plain URL string (no spaces, control characters, % escapes or backslashes)"
+    # WHATWG parsers (Tauri's) decode %2e%2e to "..", read "\" as "/" and drop tabs and newlines: refuse them all. A bare
+    # "?" or "#" splits to an empty query or fragment, which a falsy check would miss: refuse the delimiters themselves.
+    if not isinstance(url, str) or not url.isprintable() or any(ch in url for ch in " %\\?#"):
+        return "endpoint must be a plain URL string (no spaces, control characters, % escapes, backslashes, ? or #)"
     try:
         parts = urlsplit(url)
         port = parts.port
