@@ -323,11 +323,11 @@ class ClosedTableTests(unittest.TestCase):
                 os.mkfifo(Path(tmp) / pipe / "pipe"); try_link(self.outside, Path(tmp) / link / "linked")
                 self.check(row, Path(tmp) / "o", Path(tmp) / "n", want, scope=Path(tmp))
         self.assertEqual(list(self.outside.iterdir()), [])
-    def test_X1_a_plain_file_above_new_raises_oserror_and_writes_nothing(self):  # worksheet row X1; the caller maps OSError to failed
-        (self.root / "a-file").write_bytes(b"x"); before = snap(self.root)
-        with self.subTest(row="X1"), self.assertRaises(OSError):
-            migrate_home(self.old, self.root / "a-file" / "new-id")
-        self.assertEqual(snap(self.root), before)
+    def test_X1_a_plain_file_or_pipe_above_either_folder_is_failed_and_writes_nothing(self):  # worksheet rows X1 (new), X1b (old)
+        (self.root / "a-file").write_bytes(b"x"); cases = [("X1", self.old, self.root / "a-file" / "new-id"), ("X1b", self.root / "a-file" / "old-id", self.new),
+                                                            ("X1b-deep", self.root / "a-file" / "x" / "old-id", self.new)]
+        if hasattr(os, "mkfifo"): os.mkfifo(self.root / "a-pipe"); cases.append(("X1b-pipe", self.root / "a-pipe" / "old-id", self.new))
+        for row, old, new in cases: self.check(row, old, new, "failed")
 
 
 @contextmanager

@@ -8,7 +8,7 @@ tested mover; nothing calls it yet. The rules, each pinned by tests/test_home_mi
   and the "done" marker is written last, after every file is read back and compared by SHA-256. A crash leaves the
   old folder untouched and a started marker; running again carries on and skips files already identical.
 - Idempotent and closed: every start decides, writing nothing, by one fixed order (_decide, shared with plan), and the
-  first refusal that fires is the outcome: a blank, relative or non-path argument is failed; a link or reparse point
+  first refusal that fires is the outcome: a blank, relative, non-path or under-a-file argument is failed; a link or reparse point
   above either folder is refused_link; one folder (resolved paths, one inside the other too) is same_folder; a link
   in either folder, skipped names and caches included, is refused_link, even on a rerun and even after done; else a
   special file there (pipe, device, socket) is conflict, new first; old not a folder is failed; no old file is nothing_to_migrate;
@@ -87,12 +87,17 @@ def _kind(path: Path) -> str:
 
 
 def _valid(path) -> bool:
-    """A real absolute path: a str or path object, not blank, no NUL. Never "" (which would mean the current folder)."""
+    """A real absolute path: a str or path object, not blank, no NUL, never "" (the current folder), and the nearest
+    ancestor that exists is a folder (or a link, which step 2 refuses): under a file, or no ancestor at all, Windows
+    would report the folder missing, so a misconfigured old would pass as nothing_to_migrate (rows X1, X1b)."""
     try:
         text = os.fspath(path)
     except TypeError:
         return False
-    return isinstance(text, str) and bool(text.strip()) and "\0" not in text and Path(text).is_absolute()
+    if not (isinstance(text, str) and text.strip() and "\0" not in text and Path(text).is_absolute()):
+        return False
+    above = next((p for p in Path(os.path.abspath(text)).parents if _kind(p) != "missing"), None)
+    return above is not None and (_kind(above) == "dir" or is_link(above))
 
 
 def _same(old: Path, new: Path, rel: Path) -> bool:
