@@ -31,11 +31,11 @@
       "nav": "Guild",
       "wait_for": "GoldfixTimers",
       "expect": [
-        {"block": ["Your guild", "Addons side by side"], "contains": ["No guild matrix yet", "Check again"]},
+        {"block": ["Your guild", "Addons side by side"], "contains": ["No other members yet", "Only your column is filled in until this PC is paired with a guild hub and sharing is on.", "Check again"]},
         {
           "block": ["Addons side by side", "Guild sharing"],
-          "contains": ["Addons side by side", "Only your own column is filled in so far. Other members appear when your guild shares.",
-                       "On this PC", "On this PC", "On this PC"],
+          "contains": ["Addons side by side", "Each cell shows where it came from. Under You, the header says whether your guild has your list and how old it is.",
+                       "Not shared", "On this PC", "On this PC", "On this PC"],
           "rows": [["Addon", "You"], ["GoldfixMaps", "2.1.0"], ["GoldfixTimers", "1.4.2"], ["TestBags", "3.0.1"]],
           "trace": ["guild-matrix-library.json#/packages/a28b3b0ffb8a4a4aefaf31694ed32442/name=\"GoldfixTimers\"",
                     "guild-matrix-library.json#/packages/a28b3b0ffb8a4a4aefaf31694ed32442/version=\"1.4.2\"",

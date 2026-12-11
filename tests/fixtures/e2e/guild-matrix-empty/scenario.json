@@ -9,13 +9,14 @@
     {
       "id": "guild",
       "nav": "Guild",
-      "wait_for": "No guild matrix yet",
+      "wait_for": "No other members yet",
       "fixtureless": true,
       "expect": [
         {
           "block": ["Your guild", null],
           "contains": [
-            "The matrix lists addons across the members who share them. It stays empty until this PC is paired with a guild hub and you agree to share.",
+            "No other members yet",
+            "Only your column is filled in until this PC is paired with a guild hub and sharing is on.",
             "Off. Kitguide is not connected to a guild hub, so nothing is shared."
           ]
         }
