@@ -283,6 +283,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| { if let Some(window) = app.get_webview_window("main") { let _ = window.unminimize(); let _ = window.set_focus(); } }))
         .plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init())
+        // Default builder: installs a release only when its version is newer, so replays and downgrades are refused.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Engine::new())
         .invoke_handler(tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file])
         .on_window_event(|window, event| {

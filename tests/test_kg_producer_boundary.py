@@ -100,7 +100,7 @@ class DesktopBoundaries(unittest.TestCase):
         connect = re.search(r"connect-src ([^;]*)", csp).group(1).split()
         self.assertEqual(connect, ["ipc:", "http://ipc.localhost"])
         capability = json.loads((DESKTOP / "src-tauri" / "capabilities" / "main.json").read_text(encoding="utf-8"))
-        self.assertEqual(capability["permissions"], ["core:default"])
+        self.assertEqual(capability["permissions"], ["core:default", "updater:default"])  # updater-plugin-v1
 
     def test_ui_code_never_opens_http(self):
         offenders = []
