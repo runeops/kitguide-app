@@ -992,9 +992,8 @@ def exclusive_existing(home):
 
 
 def move_old_home(home, old):
-    """App ID migration: copy the old app ID's folder into `home` (main holds its lock); {"status", "files"}, status only.
-    plan() first, so every refusal comes before any lock; only a copy takes old's lock (never created) and migrate_home
-    re-decides under both locks. Nothing under the old home is created or written."""
+    """Copy the old app ID's folder into `home` (main holds its lock); {"status", "files"}. plan() first: every refusal before any lock;
+    only a copy takes old's lock (never created), and migrate_home re-decides under both. Nothing under old is created or written."""
     with ExitStack() as stack:
         try:
             early = home_migration.plan(old, home)  # an Outcome, or None to copy; it raises only OSError (a disk error)
@@ -1019,10 +1018,11 @@ def move_old_home(home, old):
 def refuse_to_start(migration, lines, output):
     """The data did not move, so no Desktop is built: every request gets STOPPED and the typed outcome."""
     try:
+        getattr(lines, "reconfigure", lambda **_: None)(errors="replace")  # bytes that are not UTF-8 are a garbled line too
         for line in iter(lambda: lines.readline(MAX_MESSAGE + 1), ""):
             try:
                 request_id = json.loads(line).get("id")
-            except (ValueError, AttributeError):
+            except Exception:  # any line that does not parse (bad JSON, nesting too deep, not an object) has no id
                 request_id = None
             output({"id": request_id if type(request_id) is int else None, "ok": False, "error": STOPPED, "migration": migration})
     except BrokenPipeError:

@@ -182,9 +182,9 @@ class WiringTests(unittest.TestCase):
 
     def test_B11_a_stopped_engine_answers_garbled_lines_and_ends_quietly_on_a_closed_pipe(self):
         out, outcome = [], {"status": "failed", "files": 0}
-        lines = "not json\n[1]\n{\"action\": \"snapshot\"}\n{\"id\": {\"x\": 1}}\n{\"id\": \"7\"}\n{\"id\": 7}\n"
-        bridge.refuse_to_start(outcome, io.StringIO(lines), out.append)
-        self.assertEqual(out, [{"id": n, "ok": False, "error": bridge.STOPPED, "migration": outcome} for n in (None,) * 5 + (7,)])
+        lines = "not json\n[1]\n{\"action\": \"snapshot\"}\n{\"id\": {\"x\": 1}}\n{\"id\": \"7\"}\n" + "[" * 100_000 + "\n\xff\n{\"id\": 7}\n"
+        bridge.refuse_to_start(outcome, io.TextIOWrapper(io.BytesIO(lines.encode("latin-1")), "utf-8"), out.append)  # \xff: not UTF-8
+        self.assertEqual(out, [{"id": n, "ok": False, "error": bridge.STOPPED, "migration": outcome} for n in (None,) * 7 + (7,)])
         def closed(value):
             raise BrokenPipeError
         self.assertIsNone(bridge.refuse_to_start(outcome, io.StringIO("{\"id\": 1}\n" * 3), closed))
