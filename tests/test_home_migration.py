@@ -223,7 +223,8 @@ class ClosedTableTests(unittest.TestCase):
     def test_V_an_empty_blank_relative_or_wrong_typed_path_is_failed_and_touches_nothing(self):  # rows V1-V6
         for row, old, new in (("V1", "", self.new), ("V2", "  ", self.new), ("V3", f"{self.old}\0x", self.new), ("V4", "old-id", self.new),
                               ("V5", None, self.new), ("V5-int", 7, self.new), ("V5-bytes", os.fsencode(self.old), self.new),
-                              ("V6", self.old, ""), ("V6-none", self.old, None)):
+                              ("V6", self.old, ""), ("V6-none", self.old, None), ("V6-blank", self.old, "  "), ("V6-nul", self.old, f"{self.new}\0x"),
+                              ("V6-relative", self.old, "new-id"), ("V6-int", self.old, 7)):
             self.check(row, old, new, "failed")
         self.assertFalse(self.new.exists())
     def test_L_a_link_at_or_above_old_or_new_is_refused_before_and_after_done(self):  # rows L1, L2 (+done)
@@ -302,6 +303,26 @@ class ClosedTableTests(unittest.TestCase):
                 for name, kind in ((DONE, done), (STARTED, started)):
                     os.mkfifo(new / name) if kind == "pipe" else self.put(new / name, kind)
                 self.check(row, self.old, new, "conflict", scope=Path(tmp))
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "this system has no named pipes")
+    def test_P_a_special_file_in_either_folder_is_conflict_before_and_after_done_and_a_link_wins(self):  # rows P1-P5 (+done)
+        for row, side, folder in (("P1", "o", "libraries"), ("P1-top", "o", "."), ("P2", "o", "EBWebView"), ("P2-cache", "o", "staging"),
+                                  ("P3", "n", "libraries"), ("P3-top", "n", "."), ("P4", "n", "EBWebView"), ("P4-cache", "n", "workflow")):
+            for done in ("", "+done"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    shutil.copytree(self.old, Path(tmp) / "o")
+                    if done:
+                        self.assertEqual(migrate_home(Path(tmp) / "o", Path(tmp) / "n"), Outcome("migrated", 2))
+                    (Path(tmp) / side / folder).mkdir(parents=True, exist_ok=True); os.mkfifo(Path(tmp) / side / folder / "pipe")
+                    self.check(row + done, Path(tmp) / "o", Path(tmp) / "n", "conflict", scope=Path(tmp))
+        # P5: the pipe is walked before the link (top level first), yet the link wins in one folder; across folders new is walked first
+        for row, pipe, link, want in (("P5", "o", "o/staging", "refused_link"), ("P5-new", "n", "n/EBWebView", "refused_link"),
+                                      ("P5-across-new-pipe", "n", "o", "conflict"), ("P5-across-new-link", "o", "n", "refused_link")):
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(row=row):
+                shutil.copytree(self.old, Path(tmp) / "o")
+                for rel in (pipe, link): (Path(tmp) / rel).mkdir(parents=True, exist_ok=True)
+                os.mkfifo(Path(tmp) / pipe / "pipe"); try_link(self.outside, Path(tmp) / link / "linked")
+                self.check(row, Path(tmp) / "o", Path(tmp) / "n", want, scope=Path(tmp))
+        self.assertEqual(list(self.outside.iterdir()), [])
     def test_X1_a_plain_file_above_new_raises_oserror_and_writes_nothing(self):  # worksheet row X1; the caller maps OSError to failed
         (self.root / "a-file").write_bytes(b"x"); before = snap(self.root)
         with self.subTest(row="X1"), self.assertRaises(OSError):

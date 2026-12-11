@@ -10,8 +10,8 @@ tested mover; nothing calls it yet. The rules, each pinned by tests/test_home_mi
 - Idempotent and closed: every start decides, writing nothing, by one fixed order (_decide, shared with plan), and the
   first refusal that fires is the outcome: a blank, relative or non-path argument is failed; a link or reparse point
   above either folder is refused_link; one folder (resolved paths, one inside the other too) is same_folder; a link
-  in either folder, skipped names and caches included, is refused_link, even on a rerun and even after done; an old
-  path that is not a folder is failed; no old file to copy is nothing_to_migrate;
+  in either folder, skipped names and caches included, is refused_link, even on a rerun and even after done; else a
+  special file there (pipe, device, socket) is conflict, new first; old not a folder is failed; no old file is nothing_to_migrate;
   then the two markers (each missing, a plain file, a folder or other): both plain files is already_migrated and the
   files' content is NOT compared (the engine edits its own files after done); a marker that is not a plain file, a
   done marker without a plain started marker, a plain file at the new folder's place, or data of the new folder's
@@ -51,19 +51,27 @@ def _unlisted(error: OSError):
     raise OSError(error.errno, "A folder in the data folder could not be listed.") from error
 
 
+class _Special(Exception):
+    """A named pipe, device or socket in a data folder (rows P1-P4): a state the player has to look at, never copied."""
+
+
 def _files(root: Path) -> list[Path]:
     """Every file under root, relative and sorted, minus SKIPPED at the top. A link anywhere, a skipped name
-    or anything inside a skipped folder included, raises StewardError; a folder that cannot be listed raises OSError."""
-    found = []
+    or anything inside a skipped folder included, raises StewardError; else a special file anywhere raises _Special;
+    a folder that cannot be listed raises OSError."""
+    found, special = [], False
     for base, folders, names in os.walk(root, onerror=_unlisted):
         base = Path(base)
         if any(is_link(base / name) for name in folders + names):  # before SKIPPED is left out
             raise StewardError("A link in the data folder.")
+        special = special or any(_kind(base / name) != "file" for name in names)  # raised after the walk: a link wins (P5)
         rel = base.relative_to(root)
         if not rel.parts:
             found += [Path(name) for name in names if name not in SKIPPED]
         elif rel.parts[0] not in SKIPPED:  # a skipped folder (EBWebView, CACHES) is walked for links only, never copied
             found += [rel / name for name in names]
+    if special:
+        raise _Special("A special file in the data folder.")
     return sorted(found)
 
 
@@ -114,6 +122,8 @@ def _decide(old, new):
             return Outcome("failed"), old, new, [], "missing"
     except StewardError:
         return Outcome("refused_link"), old, new, [], "missing"
+    except _Special:  # rows P1-P4, even over a done marker
+        return Outcome("conflict"), old, new, [], "missing"
     done, started = _kind(new / DONE), _kind(new / STARTED)
     if not sources:  # no old files is nothing to move, whatever the markers say
         return Outcome("nothing_to_migrate"), old, new, sources, started
