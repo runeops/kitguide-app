@@ -16,6 +16,7 @@ vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: u
 
 import GuildPage, { GuildView } from './GuildPage';
 import type { GuildSharing } from './GuildSharingStatus';
+import type { Addon } from './api';
 import pageSource from './GuildPage.tsx?raw';
 import appSource from './App.tsx?raw';
 
@@ -24,9 +25,20 @@ const HEAD = '<section class="roster guild"><div class="eyebrow">Your guild</div
 const SENTENCE = 'The matrix lists addons across the members who share them. It stays empty until this PC is paired with a guild hub and you agree to share.';
 const EMPTY = `<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div><h2>No guild matrix yet</h2><p>${SENTENCE}</p><button>Check again</button></div>`;
 const PANEL = '<article class="panel" aria-labelledby="guild-sharing-heading"><h2 id="guild-sharing-heading">Guild sharing</h2>';
+const INTRO = '<section class="guild-matrix" aria-labelledby="guild-matrix-heading"><h2 id="guild-matrix-heading">Addons side by side</h2>'
+  + '<p>Only your own column is filled in so far. Other members appear when your guild shares.</p>';
+const [NOT_LOADED, NO_ADDONS] = ["<p>Your collection isn't loaded, so your column is Unknown.</p></section>",
+  '<p>No addons in your collection yet. Your column fills in when you add addons on the Collection page.</p></section>'];
+const PKGS = [{ id: 'b2', name: 'TestBags', version: '3.0.1' }, { id: 'a1', name: 'GoldfixMaps', version: ' ' }] as unknown as Addon[];
+const TABLE = '<table class="cooldown-table roster-table"><thead><tr><th scope="col">Addon</th><th scope="col">You</th></tr></thead><tbody>'
+  + '<tr><th scope="row">GoldfixMaps</th><td class="unknown">Unknown<small>On this PC</small></td></tr>'
+  + '<tr><th scope="row">TestBags</th><td>3.0.1<small>On this PC</small></td></tr></tbody></table></section>';
+// The page with the matrix section swapped for [matrix], and the section itself (whose children KA-26 will add to).
+const cut = (html: string): [string, string] => { const found = html.match(/<section class="guild-matrix"[^]*?<\/section>(?=<article class="panel")/)?.[0] ?? '';
+  return [html.replace(found, '[matrix]'), found]; };
 const retry = vi.fn();
-const view = (status: GuildSharing | null, error = '') => <GuildView status={status} error={error} onRetry={retry} />;
-const markup = (status: GuildSharing | null, error = '') => renderToStaticMarkup(view(status, error)).replace(/&#x27;/g, "'");
+const view = (status: GuildSharing | null, error = '', packages: Addon[] | null = null) => <GuildView status={status} error={error} onRetry={retry} packages={packages} />;
+const markup = (status: GuildSharing | null, error = '', packages: Addon[] | null = null) => renderToStaticMarkup(view(status, error, packages)).replace(/&#x27;/g, "'");
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 function buttons(node: ReactNode): ReactElement<{ onClick: () => void; children: ReactNode }>[] { // like roster.test
   if (Array.isArray(node)) return node.flatMap(buttons);
@@ -40,28 +52,28 @@ const LOADED: [GuildSharing, string][] = [[base, 'Off. Kitguide is not connected
   [{ ...base, state: 'no_consent', reason: 'no_consent' }, 'Off. You have not agreed to share your installed addons, so nothing is shared.'],
   [{ ...base, state: 'sharing', reason: null, source: 'addon_files', observed_at: '2026-12-07T15:00:00Z' }, 'On. Your installed addons are shared with your guild.']];
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-type Shown = ReactElement<{ status: GuildSharing | null; error: string; onRetry: () => void }>;
+type Shown = ReactElement<{ status: GuildSharing | null; error: string; onRetry: () => void; packages: Addon[] | null }>;
 
 beforeEach(() => { request.mockReset(); retry.mockReset(); hooks.state = []; hooks.ref = null; hooks.effects = []; });
 
 describe('GuildView', () => {
   it('while loading shows only the heading and the panel, whose own line is the one loading line', () => {
     const html = markup(null);
-    expect(html).toBe(`${HEAD}${PANEL}<p>Checking guild sharing…</p></article></section>`);
+    expect(cut(html)[0]).toBe(`${HEAD}[matrix]${PANEL}<p>Checking guild sharing…</p></article></section>`);
     expect(html).not.toContain('class="empty');
     expect(buttons(view(null))).toEqual([]);
   });
   it('once loaded shows the K empty state, then the panel with its own sentence for the state', () => {
     for (const [status, sentence] of LOADED) {
       const html = markup(status);
-      expect(html.startsWith(`${HEAD}${EMPTY}${PANEL}`)).toBe(true);
+      expect(cut(html)[0].startsWith(`${HEAD}${EMPTY}[matrix]${PANEL}`)).toBe(true);
       expect(text(html.split(PANEL)[1])).toContain(sentence);
     }
   });
   it('on a failed read shows the empty state and the panel error notice', () => {
     const html = markup(null, 'engine stopped');
-    expect(html.startsWith(`${HEAD}${EMPTY}${PANEL}`)).toBe(true);
-    expect(html).toContain(`${PANEL}<div class="notice error" role="alert"><span>Couldn't read the guild sharing status. The guild sharing status isn't shown. `
+    expect(cut(html)[0].startsWith(`${HEAD}${EMPTY}[matrix]${PANEL}`)).toBe(true);
+    expect(html).toContain(`${PANEL}<div class="notice error" role="alert"><span>Couldn't read the guild sharing status. `
       + 'Try again later, or reopen Kitguide.</span><details><summary>Details</summary>engine stopped</details></div></article>');
     expect(html.split('<details')[0]).not.toContain('engine stopped');
     expect(html).not.toMatch(/Checking guild sharing|could not be read:/);
@@ -74,16 +86,26 @@ describe('GuildView', () => {
     }
   });
   it('uses sentence case and calm words on every visible string', () => {
-    for (const html of [markup(null), markup(base), markup(null, 'x'), ...LOADED.map(([status]) => markup(status))]) {
+    for (const html of [markup(null), markup(base), markup(null, 'x'), ...LOADED.map(([status]) => markup(status)), markup(base, '', []), markup(null, '', PKGS)]) {
       expect(text(html).match(/\b[A-Z]{3,}\b/g)).toBeNull(); // K is the only capital-only word, and it is one letter
-      expect(text(html)).not.toMatch(/!|N\/A|Addonwell/);
+      expect(text(html)).not.toMatch(/!|N\/A|Addonwell|Member/);
+      for (const head of html.match(/<(h[12]|th scope="col"|button|summary)[^>]*>[^<]+/g) ?? []) expect(head.split('>')[1]).toMatch(/^[A-Z][^A-Z]*$/);
     }
+  });
+  it('shows the matrix under the empty state in every state: not loaded, no addons, or one You row per addon sorted by name', () => {
+    for (const [status, error] of [[null, ''], [base, ''], [null, 'x']] as const) {
+      expect(cut(markup(status, error))[1]).toBe(`${INTRO}${NOT_LOADED}`);
+      expect(cut(markup(status, error, []))[1]).toBe(`${INTRO}${NO_ADDONS}`);
+      const section = cut(markup(status, error, PKGS))[1];
+      expect(section.startsWith(INTRO) && section.endsWith(TABLE)).toBe(true); // KA-26 may add a block between the two
+    }
+    expect(text(markup(base, '', PKGS))).not.toMatch(/(^| )0( |$)|N\/A|Member/);
   });
 });
 
 describe('GuildPage', () => {
   it('reads the saved status on open and on Check again, never ticks, keeps a failure as the error and ignores a late result', async () => {
-    const shown = () => GuildPage() as Shown;
+    const shown = () => GuildPage({ packages: PKGS }) as Shown;
     request.mockResolvedValueOnce(base);
     expect([shown().props.status, shown().props.error]).toEqual([null, '']);
     const stop = hooks.effects[0]();
@@ -99,6 +121,7 @@ describe('GuildPage', () => {
     await flush();
     expect([shown().props.status, shown().props.error]).toEqual([base, 'gone']);
     expect(request.mock.calls).toEqual([['guild_sharing_status'], ['guild_sharing_status'], ['guild_sharing_status']]);
+    expect(shown().props.packages).toBe(PKGS); // the matrix comes from the prop, with no request of its own
   });
 });
 
@@ -106,11 +129,13 @@ describe('sources, nav and style', () => {
   it('the page sends nothing, sets no timer and has no colour literal', () => {
     for (const word of ['fetch(', 'XMLHttpRequest', 'WebSocket', 'setInterval', 'setTimeout', 'tickSharing', 'refreshSharing', 'useGuildSharing', 'request(']) expect(pageSource).not.toContain(word);
     expect(pageSource).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
+    expect(pageSource).toContain('{/* KA-26 (Ring 1): the core fingerprint goes here, above the table. */}');
+    expect(pageSource).not.toMatch(/Member|fingerprint=|core_/);
   });
   it('App adds the Guild button between Raid readiness and Alt roster and the route after Raid, leaving the Page line', () => {
     const at = (line: string) => appSource.indexOf(line);
     const nav = "<button className={page === 'guild' ? 'active' : ''} onClick={() => setPage('guild')}><span>◈</span> Guild</button>";
-    const route = ": page === 'guild' ? <GuildPage /> // Reads only the saved sharing status, so it needs no game installation.";
+    const route = ": page === 'guild' ? <GuildPage packages={data?.packages ?? null} /> // Reads only the saved sharing status and shows your loaded collection, so it needs no game installation.";
     expect(appSource).toContain("type Page = 'updates' | 'collection' | 'settings' | 'features' | 'professions' | 'raid';");
     expect(appSource).toContain("import GuildPage from './GuildPage';");
     expect(appSource).toContain("useState<Page | 'roster' | 'guild'>('updates')");
@@ -118,12 +143,13 @@ describe('sources, nav and style', () => {
     expect([at(": page === 'raid' ? <RaidReadinessPage />"), at(route), at(": page === 'roster' ? <RosterPage />"), at(': !data?.game ? <section className="welcome">')]
       .every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);
   });
-  it('the guild style rule spaces the empty state from the panel with a token only', () => {
+  it('the guild style rules space the empty state and the matrix and mute the source line, with tokens only', () => {
     const css: string = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
     // A Windows checkout (core.autocrlf) gives CRLF, so split on either ending; the CRLF copy proves it.
     const rules = (text: string) => text.split(/\r?\n/).filter(line => line.includes('.guild'));
     const guild = rules(css);
-    expect(guild).toEqual(['.guild .empty{margin-bottom:var(--space-4)}']);
+    expect(guild).toEqual(['.guild .empty{margin-bottom:var(--space-4)}', '.guild-matrix{margin-bottom:var(--space-4)}.guild-matrix td small{display:block;color:var(--muted)}'
+      + '.guild-matrix tbody th{color:var(--text);font-size:var(--text-md)}']);
     expect(rules(css.replace(/\r?\n/g, '\r\n'))).toEqual(guild);
     expect(guild.join('')).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
   });

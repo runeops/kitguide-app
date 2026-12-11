@@ -15,7 +15,7 @@
         {
           "block": ["Guild sharing", null],
           "contains": [
-            "Couldn't read the guild sharing status. The guild sharing status isn't shown. Try again later, or reopen Kitguide.",
+            "Couldn't read the guild sharing status. Try again later, or reopen Kitguide.",
             "Details"
           ],
           "absent": ["could not be read:", "Synthetic e2e failure"]

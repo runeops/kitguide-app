@@ -93,3 +93,4 @@ dialog h3{overflow-wrap:anywhere}
 .roster-table{background:var(--surface);border:1px solid var(--border)}.roster-table thead th{position:sticky;top:0;background:var(--surface-raised);font-size:var(--text-md)}.roster-table tbody tr:hover{background:var(--surface-raised)}
 .roster-table td{color:var(--text)}.roster-table td.unknown{color:var(--muted)}.roster .notice details{flex-basis:100%}.roster .empty-symbol{color:var(--gold-text);font-family:var(--font-serif)}
 .guild .empty{margin-bottom:var(--space-4)}
+.guild-matrix{margin-bottom:var(--space-4)}.guild-matrix td small{display:block;color:var(--muted)}.guild-matrix tbody th{color:var(--text);font-size:var(--text-md)}

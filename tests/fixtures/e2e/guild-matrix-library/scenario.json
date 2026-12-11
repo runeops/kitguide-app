@@ -1,6 +1,6 @@
 {
   "id": "guild-matrix-library",
-  "description": "A saved collection of three Goldfix and Test addons, seeded from library/ (a synthetic game folder and collection; the engine adds an empty Wow.exe and answers its build, so the installation is connected). The inbox file is the same collection, listed so the page traces it.",
+  "description": "A saved collection of three Goldfix and Test addons, seeded from library/ (a synthetic game folder and collection; the engine adds an empty Wow.exe and answers its build, so the installation is connected). The inbox file is the same collection, listed so the pages trace it. The Guild page shows it as the You column of the matrix, under the settled K empty state.",
   "provenance": "synthetic",
   "clock": "2026-12-07T18:00:00Z",
   "browser_timezone": "Pacific/Kiritimati",
@@ -24,6 +24,28 @@
                     "guild-matrix-library.json#/packages/102e947f257f3c5bed613379bc5d146c/name=\"GoldfixMaps\"",
                     "guild-matrix-library.json#/packages/102e947f257f3c5bed613379bc5d146c/version=\"2.1.0\""]
         }
+      ]
+    },
+    {
+      "id": "guild",
+      "nav": "Guild",
+      "wait_for": "GoldfixTimers",
+      "expect": [
+        {"block": ["Your guild", "Addons side by side"], "contains": ["No guild matrix yet", "Check again"]},
+        {
+          "block": ["Addons side by side", "Guild sharing"],
+          "contains": ["Addons side by side", "Only your own column is filled in so far. Other members appear when your guild shares.",
+                       "On this PC", "On this PC", "On this PC"],
+          "rows": [["Addon", "You"], ["GoldfixMaps", "2.1.0"], ["GoldfixTimers", "1.4.2"], ["TestBags", "3.0.1"]],
+          "trace": ["guild-matrix-library.json#/packages/a28b3b0ffb8a4a4aefaf31694ed32442/name=\"GoldfixTimers\"",
+                    "guild-matrix-library.json#/packages/a28b3b0ffb8a4a4aefaf31694ed32442/version=\"1.4.2\"",
+                    "guild-matrix-library.json#/packages/ac9b5968f6b86e468456c973b5bbba15/name=\"TestBags\"",
+                    "guild-matrix-library.json#/packages/ac9b5968f6b86e468456c973b5bbba15/version=\"3.0.1\"",
+                    "guild-matrix-library.json#/packages/102e947f257f3c5bed613379bc5d146c/name=\"GoldfixMaps\"",
+                    "guild-matrix-library.json#/packages/102e947f257f3c5bed613379bc5d146c/version=\"2.1.0\""],
+          "absent": ["Unknown"]
+        },
+        {"block": ["Addon\tYou", "Guild sharing"], "absent": ["Unknown", "Member"]}
       ]
     }
   ]

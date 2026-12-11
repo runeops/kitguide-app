@@ -12,8 +12,8 @@ import { readFileSync } from 'node:fs';
 const NOW = Date.parse('2027-01-15T08:00:00Z');
 const base: GuildSharing = { state: 'off', reason: 'hub_not_configured', source: null, observed_at: null, received_at: null, expires_at: null };
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-const [UNREAD, NOT_SHOWN, STALE, TODO] = ["Couldn't read the guild sharing status.", "The guild sharing status isn't shown.",
-  'The guild sharing panel may be out of date.', 'Try again later, or reopen Kitguide.'];
+// Lead's copy decision (2026-12-11): the read-error sentence is these two sentences for every case, with no middle part.
+const [UNREAD, TODO] = ["Couldn't read the guild sharing status.", 'Try again later, or reopen Kitguide.'];
 const render = (status: GuildSharing | null, error = '') => renderToStaticMarkup(<GuildSharingStatus status={status} error={error} now={NOW}/>);
 
 afterEach(() => { invoke.mockReset(); vi.unstubAllGlobals(); });
@@ -95,16 +95,17 @@ describe('GuildSharingStatus states', () => {
   it('a status that cannot be read is an error notice', () => {
     const html = render(null, 'Engine stopped');
     expect(html).toContain('notice error');
-    expect(html.replace(/&#x27;/g, "'")).toContain(`<div class="notice error" role="alert"><span>${UNREAD} ${NOT_SHOWN} ${TODO}</span><details><summary>Details</summary>Engine stopped</details></div>`);
-    expect(text(html)).toContain(`${UNREAD} ${NOT_SHOWN} ${TODO} Details Engine stopped`);
+    expect(html.replace(/&#x27;/g, "'")).toContain(`<div class="notice error" role="alert"><span>${UNREAD} ${TODO}</span><details><summary>Details</summary>Engine stopped</details></div>`);
+    expect(text(html)).toContain(`${UNREAD} ${TODO} Details Engine stopped`);
+    expect(html).not.toMatch(/isn&#x27;t shown|out of date/);
     expect(html.split('<details')[0]).not.toContain('Engine stopped');
     expect(html).not.toMatch(/<details open|Checking guild sharing|could not be read:/);
   });
 
-  it('a failed refresh with an earlier status says the panel may be out of date and keeps the status', () => {
+  it('a failed refresh with an earlier status shows the same sentence and keeps the status', () => {
     const html = render({ ...base, state: 'ready', reason: null }, 'Engine <b>stopped</b> & gone');
     const [banner, rest] = html.split('</details></div>');
-    expect(text(banner)).toBe(`Guild sharing ${UNREAD} ${STALE} ${TODO} Details Engine &lt;b&gt;stopped&lt;/b&gt; & gone`);
+    expect(text(banner)).toBe(`Guild sharing ${UNREAD} ${TODO} Details Engine &lt;b&gt;stopped&lt;/b&gt; & gone`);
     expect(banner).toContain('<summary>Details</summary>Engine &lt;b&gt;stopped&lt;/b&gt; &amp; gone');
     expect(banner.split('<details')[0]).not.toMatch(/stopped|gone/);
     expect(banner).toContain('role="alert"');

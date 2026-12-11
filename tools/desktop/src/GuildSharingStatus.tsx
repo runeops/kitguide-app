@@ -93,7 +93,7 @@ function body(status: GuildSharing, now: number) {
 export default function GuildSharingStatus({ status, error, now = Date.now() }: { status: GuildSharing | null; error: string; now?: number }) {
   return <article className="panel" aria-labelledby="guild-sharing-heading">
     <h2 id="guild-sharing-heading">Guild sharing</h2>
-    {error && <div className="notice error" role="alert"><span>Couldn't read the guild sharing status. {status ? 'The guild sharing panel may be out of date.' : 'The guild sharing status isn\'t shown.'} Try again later, or reopen Kitguide.</span>
+    {error && <div className="notice error" role="alert"><span>Couldn't read the guild sharing status. Try again later, or reopen Kitguide.</span>
       <details><summary>Details</summary>{error}</details></div>}
     {status ? body(status, now) : !error && <p>Checking guild sharing…</p>}
   </article>;
