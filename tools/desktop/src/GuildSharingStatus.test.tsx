@@ -5,10 +5,13 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 import GuildSharingStatus, { loadSharing, refreshSharing, tickSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
+import source from './GuildSharingStatus.tsx?raw';
 
 const NOW = Date.parse('2027-01-15T08:00:00Z');
 const base: GuildSharing = { state: 'off', reason: 'hub_not_configured', source: null, observed_at: null, received_at: null, expires_at: null };
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const [UNREAD, NOT_SHOWN, STALE, TODO] = ["Couldn't read the guild sharing status.", "The guild sharing status isn't shown.",
+  'The guild sharing panel may be out of date.', 'Try again later, or reopen Kitguide.'];
 const render = (status: GuildSharing | null, error = '') => renderToStaticMarkup(<GuildSharingStatus status={status} error={error} now={NOW}/>);
 
 afterEach(() => { invoke.mockReset(); vi.unstubAllGlobals(); });
@@ -90,7 +93,28 @@ describe('GuildSharingStatus states', () => {
   it('a status that cannot be read is an error notice', () => {
     const html = render(null, 'Engine stopped');
     expect(html).toContain('notice error');
-    expect(text(html)).toContain('Guild sharing status could not be read: Engine stopped');
+    expect(html.replace(/&#x27;/g, "'")).toContain(`<div class="notice error" role="alert"><p>${UNREAD} ${NOT_SHOWN} ${TODO}</p><details><summary>Details</summary>Engine stopped</details></div>`);
+    expect(text(html)).toContain(`${UNREAD} ${NOT_SHOWN} ${TODO} Details Engine stopped`);
+    expect(html.split('<details')[0]).not.toContain('Engine stopped');
+    expect(html).not.toMatch(/<details open|Checking guild sharing|could not be read:/);
+  });
+
+  it('a failed refresh with an earlier status says the panel may be out of date and keeps the status', () => {
+    const html = render({ ...base, state: 'ready', reason: null }, 'Engine <b>stopped</b> & gone');
+    const [banner, rest] = html.split('</details></div>');
+    expect(text(banner)).toBe(`Guild sharing ${UNREAD} ${STALE} ${TODO} Details Engine &lt;b&gt;stopped&lt;/b&gt; & gone`);
+    expect(banner).toContain('<summary>Details</summary>Engine &lt;b&gt;stopped&lt;/b&gt; &amp; gone');
+    expect(banner.split('<details')[0]).not.toMatch(/stopped|gone/);
+    expect(banner).toContain('role="alert"');
+    expect(text(rest)).toBe('On. Kitguide shares your installed addons at its next check.');
+  });
+
+  it('the read-error banner uses sentence case, calm words and no raw colour', () => {
+    const banner = text(render(null, 'x'));
+    expect(banner.match(/\b[A-Z]{3,}\b/g)).toBeNull();
+    expect(banner).not.toMatch(/!|N\/A|Addonwell|Oops/);
+    expect(render(null, 'x')).toMatch(/<summary>[A-Z][a-z]*<\/summary>/);
+    expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
   });
 
   it('shows a loading line before the first status, and has nothing to focus or animate', () => {

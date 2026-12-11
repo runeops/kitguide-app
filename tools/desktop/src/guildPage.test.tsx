@@ -61,8 +61,10 @@ describe('GuildView', () => {
   it('on a failed read shows the empty state and the panel error notice', () => {
     const html = markup(null, 'engine stopped');
     expect(html.startsWith(`${HEAD}${EMPTY}${PANEL}`)).toBe(true);
-    expect(html).toContain('<div class="notice error" role="alert">Guild sharing status could not be read: engine stopped</div>');
-    expect(html).not.toContain('Checking guild sharing');
+    expect(html).toContain(`${PANEL}<div class="notice error" role="alert"><p>Couldn't read the guild sharing status. The guild sharing status isn't shown. `
+      + 'Try again later, or reopen Kitguide.</p><details><summary>Details</summary>engine stopped</details></div></article>');
+    expect(html.split('<details')[0]).not.toContain('engine stopped');
+    expect(html).not.toMatch(/Checking guild sharing|could not be read:/);
   });
   it('has one button, Check again, wired to onRetry', () => {
     for (const [status, error] of [[base, ''], [null, 'x']] as const) {

@@ -79,6 +79,10 @@ def main():
     os.environ["HOME"] = os.environ["USERPROFILE"] = str(paths["user"])  # feature_exchange.inbox_directory
     sys.path.insert(0, str(ROOT / "tools"))
     import desktop_bridge
+    if Path(args.scenario).resolve().parent.name == "guild-sharing-error":  # exactly this folder: its read fails, so the App shows the error banner
+        def refuse_sharing_status(_self):
+            raise RuntimeError("Synthetic e2e failure: the guild sharing status read failed.")
+        desktop_bridge.Desktop.guild_sharing_status = refuse_sharing_status
     @contextlib.contextmanager
     def no_lock(_path):
         yield

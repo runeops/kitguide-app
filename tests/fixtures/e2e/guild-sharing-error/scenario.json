@@ -1,0 +1,26 @@
+{
+  "id": "guild-sharing-error",
+  "description": "The guild sharing status read fails: the Guild page shows the three-part error banner with its Details closed.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [],
+  "pages": [
+    {
+      "id": "guild",
+      "nav": "Guild",
+      "wait_for": "Couldn't read the guild sharing status",
+      "fixtureless": true,
+      "expect": [
+        {
+          "block": ["Guild sharing", null],
+          "contains": [
+            "Couldn't read the guild sharing status. The guild sharing status isn't shown. Try again later, or reopen Kitguide.",
+            "Details"
+          ],
+          "absent": ["could not be read:", "Synthetic e2e failure"]
+        }
+      ]
+    }
+  ]
+}
