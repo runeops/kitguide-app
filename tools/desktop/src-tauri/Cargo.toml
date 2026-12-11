@@ -4,7 +4,7 @@ version = "0.6.8"
 description = "Kitguide"
 license = "Apache-2.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.90"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -9,7 +9,7 @@ $env:CARGO_HOME = Join-Path $build 'cargo'
 $env:RUSTUP_HOME = Join-Path $build 'rustup'
 $env:CARGO_TARGET_DIR = Join-Path $build 'target'
 $env:PATH = (Join-Path $env:CARGO_HOME 'bin') + ';' + $env:PATH
-if (-not (Test-Path -LiteralPath (Join-Path $env:CARGO_HOME 'bin/cargo.exe'))) { throw 'Install the project-local Rust MSVC toolchain first.' }
+if (-not (Test-Path -LiteralPath (Join-Path $env:CARGO_HOME 'bin/cargo.exe'))) { throw 'Install the project-local Rust MSVC toolchain (Rust 1.90 or newer) first.' }
 Push-Location $workspace
 try {
     if (-not $SkipEngine) {
