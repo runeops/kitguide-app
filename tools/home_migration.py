@@ -85,6 +85,25 @@ def _overlap(old: Path, new: Path) -> bool:
     return old == new or old in new.parents or new in old.parents
 
 
+def precheck(old: str | Path, new: str | Path) -> Outcome | None:
+    """migrate_home's refusals, writing and comparing nothing, for a caller that trusts a plain done marker over the
+    content (the engine edits its own files): same_folder, then refused_link (a link in or above either folder, skipped
+    names included), then conflict for a done marker that is not a plain file, already_migrated for a plain one, else
+    None. OSError for a folder that cannot be listed."""
+    try:
+        old, new = safe_path(old), safe_path(new)
+        if _overlap(old, new):
+            return Outcome("same_folder")
+        for root in (old, new):
+            if root.is_dir():
+                _files(root)
+    except StewardError:
+        return Outcome("refused_link")
+    if _marker(new / DONE):
+        return Outcome("already_migrated")
+    return Outcome("conflict") if os.path.lexists(new / DONE) else None
+
+
 def migrate_home(old: str | Path, new: str | Path, copy=shutil.copy2) -> Outcome:
     """Copy `old` into `new` as described above. `copy` is only a seam for the crash tests."""
     # 1. Decide, writing nothing.

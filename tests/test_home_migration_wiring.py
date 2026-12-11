@@ -33,24 +33,30 @@ class WiringTests(unittest.TestCase):
             (self.old / rel).write_bytes(data)
         self.before = tree(self.old)
 
-    def lock(self, busy):
+    def lock(self, busy, real):
+        taken = set()
         @contextmanager
         def held(home, **_):
-            if Path(home) in busy:
+            if real:  # like exclusive: the lock file is really made, and a second take of a held one is refused
+                home.mkdir(parents=True, exist_ok=True)
+                (home / "writer.lock").open("a+b").close()
+            if Path(home) in busy or os.path.realpath(home) in taken:
                 raise StewardError("Steward is already open for this Windows account.")
+            taken.add(os.path.realpath(home))
             self.locks.append(("take", Path(home).name))
             try:
                 yield
             finally:
+                taken.discard(os.path.realpath(home))
                 self.locks.append(("free", Path(home).name))
         return held
 
-    def run_main(self, *extra, requests=1, busy=(), engine=True):
+    def run_main(self, *extra, requests=1, busy=(), engine=True, real=False):
         """main() with a fake lock, scripted stdin and captured stdout; returns the reply lines."""
         self.locks = []
         stdin = io.StringIO("".join(json.dumps({"id": n + 1, "action": "snapshot", "payload": {}}) + "\n" for n in range(requests)))
         stdout = io.StringIO()
-        with patch.object(bridge, "exclusive", self.lock(busy)), patch.object(sys, "argv", ["bridge", "--home", str(self.new), *extra]), \
+        with patch.object(bridge, "exclusive", self.lock(busy, real)), patch.object(sys, "argv", ["bridge", "--home", str(self.new), *extra]), \
                 patch.object(sys, "stdin", stdin), patch.object(sys, "stdout", stdout), \
                 patch.object(bridge, "Desktop", wraps=bridge.Desktop) as desktop:
             bridge.main()
@@ -89,12 +95,32 @@ class WiringTests(unittest.TestCase):
         self.assertEqual((self.locks, tree(self.old)), ([("take", "new-id"), ("free", "new-id")], before))
         self.assertFalse((self.new / "libraries" / "late.json").exists())
 
-    def test_a_missing_old_folder_or_the_same_folder_is_not_an_error(self):
-        for path, status in ((self.root / "never-existed", "nothing_to_migrate"), (self.new, "same_folder")):
+    def test_a_missing_old_folder_or_the_same_folder_with_its_lock_really_held_is_not_an_error(self):
+        for path, status in ((self.root / "never-existed", "nothing_to_migrate"), (self.new, "same_folder"), (self.new / "x" / "..", "same_folder")):
             with self.subTest(status):
-                reply, = self.run_main("--migrate-from", str(path))
-                self.assertEqual(reply["data"]["migration"], {"status": status, "files": 0})
+                reply, = self.run_main("--migrate-from", str(path), real=True)  # main's lock made new-id/writer.lock
+                self.assertEqual((reply["data"]["migration"], self.locks), ({"status": status, "files": 0}, [("take", "new-id"), ("free", "new-id")]))
         self.assertFalse((self.root / "never-existed").exists())
+
+    def test_a_link_or_an_odd_marker_after_the_done_marker_still_refuses(self):
+        self.run_main("--migrate-from", str(self.old))
+        (outside := self.root / "outside").mkdir()
+        for where in ("old-id/linked", "old-id/workflow/linked", "old-id/EBWebView/linked", "new-id/linked", "new-id/staging/linked"):
+            with self.subTest(where):
+                try:
+                    (self.root / where).parent.mkdir(exist_ok=True)
+                    os.symlink(outside, self.root / where, target_is_directory=True)
+                except (OSError, NotImplementedError):
+                    self.skipTest("this account cannot make symlinks")
+                replies = self.run_main("--migrate-from", str(self.old), engine=False)
+                self.assertEqual((replies[0]["migration"], replies[0]["error"]), ({"status": "refused_link", "files": 0}, bridge.STOPPED))
+                os.unlink(self.root / where)
+        (self.new / DONE).unlink()
+        (self.new / DONE).mkdir()
+        replies = self.run_main("--migrate-from", str(self.old), engine=False)
+        self.assertEqual((replies[0]["migration"], self.locks), ({"status": "conflict", "files": 0}, [("take", "new-id"), ("free", "new-id")]))
+        with patch.object(bridge, "precheck", side_effect=OSError("unlisted")):  # a folder that cannot be listed
+            self.assertEqual(self.run_main("--migrate-from", str(self.old), engine=False)[0]["migration"], {"status": "failed", "files": 0})
 
     def test_an_old_folder_that_never_ran_the_engine_is_read_without_creating_a_lock_file(self):
         (self.old / "writer.lock").unlink()

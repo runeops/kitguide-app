@@ -26,7 +26,7 @@ from portable_steward.platform import browsers, launch
 from feature_plan import FeaturePlan
 from addon_labels import display_name
 from collection_recipe import family_layout
-from home_migration import DONE, HomeMismatch, migrate_home
+from home_migration import HomeMismatch, migrate_home, precheck
 
 VERSION = "0.6.8"
 MAX_MESSAGE = 400_000
@@ -978,12 +978,13 @@ def move_old_home(home, old):
     """App ID migration, slice 2: copy the old app ID's folder into `home` (whose lock main already holds) while
     holding the old folder's lock too, so the old app cannot write during the copy. Returns {"status", "files"}: a
     migrate_home status, or old_app_running, home_mismatch or failed. The old folder is only read: its lock file is
-    opened only when it is already a plain file there, so nothing is created in it. Once the done marker is in
-    `home` the engine owns that folder and changes its files, so nothing is compared or copied again."""
-    done = home / DONE
-    if done.is_file() and not is_link(done):
-        return {"status": "already_migrated", "files": 0}
+    opened only when it is already a plain file there, so nothing is created in it. Every start runs the refusals
+    first, before any lock (one folder is same_folder; a link in either folder or a marker that is not a plain file
+    refuses); only then does a plain done marker mean already_migrated, without comparing the files the engine edits."""
     try:
+        early = precheck(old, home)
+        if early:
+            return {"status": early.status, "files": early.files}
         old = safe_path(old)
         if not old.is_dir():
             return {"status": "nothing_to_migrate", "files": 0}
