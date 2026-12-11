@@ -1,7 +1,7 @@
 """Copy the App's data folder from the old app ID's folder to the new one (KITGUIDE D-019, the app ID migration).
 
 Tauri names the data folder after the app ID, so changing the ID would make the App look empty. This module is the
-tested mover; nothing calls it yet. The rules, each pinned by tests/test_home_migration.py:
+tested mover; the engine bridge calls it before it starts (desktop_bridge.move_old_home). The rules, each pinned by tests/test_home_migration.py:
 
 - Copy, never move: the old folder is only read, so it stays whole for rollback. Nothing is deleted anywhere.
 - Crash-safe: a "started" marker goes in first, every file is copied beside its final name and renamed into place,
@@ -12,8 +12,9 @@ tested mover; nothing calls it yet. The rules, each pinned by tests/test_home_mi
   with no file to copy is nothing_to_migrate, done marker or not. A new folder (or a plain file at its place) that
   holds data of its own but no started marker is never merged into (conflict). A link or reparse point in either
   folder (a skipped name or inside EBWebView too), or above either one, refuses the whole copy, even on a rerun. A folder that cannot be listed raises OSError before anything is written, never a short copy.
-- Not copied: the lock files (they belong to a running process), the web view's profile (EBWebView) and the two
-  markers, all at the top of the folder only. Empty folders are not copied.
+- Not copied: the lock files (they belong to a running process), the web view's profile (EBWebView), the caches
+  and scratch folders the engine rebuilds (CACHES) and the two markers, all at the top of the folder only. Empty
+  folders are not copied.
 Outcomes are returned, not raised, except an OSError from the disk, which the caller reports (the old folder is intact).
 """
 from __future__ import annotations
@@ -28,7 +29,8 @@ from addon_files import StewardError, digest, is_link, safe_path, write_json
 
 OLD_APP_ID = "io.addonwell.desktop"
 STARTED, DONE = "home-migration-started.json", "home-migration-done.json"
-SKIPPED = frozenset({"writer.lock", "update-job.lock", "guild-sharing.lock", "EBWebView", STARTED, DONE})
+CACHES = ("staging", "workflow", "ai-scratch", "publisher-scratch", "summary-scratch")  # downloads and scratch, all rebuilt
+SKIPPED = frozenset({"writer.lock", "update-job.lock", "guild-sharing.lock", "EBWebView", *CACHES, STARTED, DONE})
 
 
 @dataclass(frozen=True)
@@ -59,7 +61,7 @@ def _files(root: Path) -> list[Path]:
         rel = base.relative_to(root)
         if not rel.parts:
             found += [Path(name) for name in names if name not in SKIPPED]
-        elif rel.parts[0] not in SKIPPED:  # a skipped folder (EBWebView) is walked for links only, never copied
+        elif rel.parts[0] not in SKIPPED:  # a skipped folder (EBWebView, CACHES) is walked for links only, never copied
             found += [rel / name for name in names]
     return sorted(found)
 

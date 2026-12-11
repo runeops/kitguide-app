@@ -76,6 +76,16 @@ class HomeMigrationTests(unittest.TestCase):
         for old in ("missing", "empty"):
             self.assertEqual(migrate_home(self.root / old, self.new), Outcome("nothing_to_migrate"))
         self.assertEqual(snap(self.new), after)
+    def test_the_caches_and_scratch_folders_are_left_behind_but_a_link_in_one_still_refuses(self):
+        for name in hm.CACHES:
+            (self.old / name / "deep").mkdir(parents=True)
+            (self.old / name / "deep" / "big.zip").write_bytes(b"cache")
+        self.assertEqual(migrate_home(self.old, self.new), MIGRATED)
+        self.assertEqual([p.name for p in self.new.iterdir() if p.name in hm.CACHES], [])
+        (outside := self.root / "outside").write_bytes(b"x")
+        try_link(outside, self.old / "workflow" / "linked")
+        self.assertEqual(migrate_home(self.old, self.root / "other"), Outcome("refused_link"))
+        self.assertFalse((self.root / "other").exists())
     def test_a_link_inside_the_web_view_profile_is_refused_in_old_and_in_new(self):  # N2: EBWebView is walked, never copied
         (outside := self.root / "outside").mkdir()
         for folder in ("old-in", "new-in"):
@@ -176,9 +186,9 @@ class HomeMigrationTests(unittest.TestCase):
         self.assertEqual(migrate_home(self.old, self.new), MIGRATED)
         self.assertNotIn(str(self.root), (self.new / DONE).read_text(encoding="utf-8"))
         self.assertEqual((self.root.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()), self.root.resolve().is_relative_to(REPO)), (True, False))
-        mine = {Path(__file__).resolve(), Path(hm.__file__).resolve()}
+        mine = {Path(__file__).resolve(), Path(hm.__file__).resolve(), REPO / "tools" / "desktop_bridge.py", REPO / "tests" / "test_home_migration_wiring.py"}
         self.assertEqual([p.name for p in [*(REPO / "tools").rglob("*.py"), *(REPO / "tests").glob("*.py")] if p.resolve() not in mine
-                          and "home_migration" in p.read_text(encoding="utf-8", errors="replace")], [])  # wiring is a later slice
+                          and "home_migration" in p.read_text(encoding="utf-8", errors="replace")], [])  # only the engine bridge (slice 2) calls it
 
 if __name__ == "__main__":
     unittest.main()
