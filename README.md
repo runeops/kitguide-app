@@ -65,6 +65,29 @@ and recovery copies use. Kitguide checks space before downloading, reviewing,
 and placing addon files. It can reuse an exact GitHub ZIP when the publisher
 provides a SHA-256 checksum and the saved copy passes review.
 
+## Characters and guild
+
+Professions, Raid readiness, and Alt roster read files Waypoint saves in your
+**Waypoint inbox** folder (shown in **Tools & settings**). Kitguide only reads
+them and never acts in the game.
+
+- **Professions** lists each character's profession cooldowns with the time
+  each is ready, and their profession skills with the saved daily history. The
+  Professions button counts the cooldowns that are ready now, from the saved
+  cooldowns file.
+- **Raid readiness** shows, for each character, the lowest equipped durability,
+  free bag space, the saved Polestar to-do list (unverified), instance runs, and
+  profession cooldowns. It names characters with low durability or bag space.
+- **Alt roster** lists your characters from the profession skills file with
+  their newest saved gold, when each was last saved, and their professions, then
+  what changed since the previous saved day and a gold trend.
+- **Guild** shows the addons in your loaded collection, with their versions, as
+  the You column of the guild matrix. Only your own column is filled in so far.
+  The page also explains why there is no guild matrix yet. Its **Guild
+  sharing** panel, also in **Tools & settings**, shows Kitguide's saved sharing
+  status. If that status can't be read, the panel says so, what to try, and the
+  details.
+
 ## Publisher downloads and existing addons
 
 - **GitHub and CurseForge.** Kitguide uses publisher releases. In **Tools &
