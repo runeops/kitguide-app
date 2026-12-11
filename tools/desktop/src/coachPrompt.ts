@@ -1,0 +1,24 @@
+import type { SkillsCharacter, SkillsView } from './skills';
+import { formatGoldShort, latestGold, professionText } from './roster';
+import { formatCt } from './cooldowns';
+import { ageLabel } from './age';
+
+// The coach prompt for one character, built only from that character's facts in the profession skills file. Pure: the
+// caller passes now; nothing here reads a clock or the page, or copies anything. A missing value is the word Unknown, never
+// 0 or blank, and the source line carries the file's age. Names and values go in as saved (the engine already rejects
+// control characters, so a name cannot add a line); no other character, file name, path or guild data is included.
+export const sourceAge = (view: SkillsView, nowMs: number) => `Source: your profession skills file, ${ageLabel(view.generated_at, nowMs)}.`;
+
+export function coachPrompt(view: SkillsView, character: SkillsCharacter, nowMs: number): string {
+  const gold = latestGold(character.history);
+  const professions = character.professions?.length ? character.professions.map(professionText).join(', ') : 'Unknown';
+  return ['You are a coach for World of Warcraft: Forever. Give advice only: suggest what I could do next, and never automate gameplay or act in the game for me.',
+    '',
+    `Character: ${character.display_name}`,
+    `Professions: ${professions}`,
+    `Gold: ${gold === null ? 'Unknown' : `${formatGoldShort(gold.copper)} (${gold.date})`}`,
+    `Last saved: ${character.updated === null ? 'Unknown' : formatCt(character.updated)}`,
+    sourceAge(view, nowMs),
+    '',
+    'What is the next useful step for this character? Base it on the facts above, say Unknown for anything missing, and name the source and age.'].join('\n');
+}

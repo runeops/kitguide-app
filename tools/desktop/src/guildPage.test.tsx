@@ -153,7 +153,7 @@ describe('sources, nav and style', () => {
     const route = ": page === 'guild' ? <GuildPage packages={data?.packages ?? null} /> // Reads only the saved sharing status and shows your loaded collection, so it needs no game installation.";
     expect(appSource).toContain("type Page = 'updates' | 'collection' | 'settings' | 'features' | 'professions' | 'raid';");
     expect(appSource).toContain("import GuildPage from './GuildPage';");
-    expect(appSource).toContain("useState<Page | 'roster' | 'guild'>('updates')");
+    expect(appSource).toContain("useState<Page | 'roster' | 'guild' | 'today'>('updates')");
     expect([at('</span> Raid readiness</button>'), at(nav), at('</span> Alt roster</button>')].every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);
     expect([at(": page === 'raid' ? <RaidReadinessPage />"), at(route), at(": page === 'roster' ? <RosterPage />"), at(': !data?.game ? <section className="welcome">')]
       .every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);

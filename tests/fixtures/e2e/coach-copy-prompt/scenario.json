@@ -1,0 +1,21 @@
+{
+  "id": "coach-copy-prompt",
+  "description": "The Today page at noon CT on Mon, Dec 7, opened with no game selected: the four characters of the alt-roster skills file in the picker in file order, the first chosen, its coach prompt in a read-only box and the Copy coach prompt button. The page text the gate reads leaves out a text box's contents, so the exact prompt is proven by vitest and seen in the screenshot; nothing is copied until the button is clicked.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [{"file": "inbox/profession-skills-2026-12-07.json"}],
+  "pages": [{
+    "id": "today", "nav": "Today", "wait_for": "Testo Druid",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]", "[role=alert]"],
+    "expect": [
+      {"block": ["Copy a coach prompt", null],
+       "contains": ["Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.",
+                    "Character", "Testo Druid", "Testa Shaman", "Testu Mage", "Testi Ghost", "Copy coach prompt"],
+       "absent": ["Copied.", "Couldn't copy", "Reading your profession skills file", "No characters yet", "No profession skills file yet"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testo Druid\"",
+                 "profession-skills-2026-12-07.json#/characters/1/display_name=\"Testa Shaman\"",
+                 "profession-skills-2026-12-07.json#/characters/2/display_name=\"Testu Mage\"",
+                 "profession-skills-2026-12-07.json#/characters/3/display_name=\"Testi Ghost\""]},
+      {"block": ["Coach", "Copy a coach prompt"], "contains": ["Coach", "Today"]}
+    ]
+  }]
+}
