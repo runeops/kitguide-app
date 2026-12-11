@@ -1,14 +1,13 @@
 """App ID migration, slice 2: --migrate-from in the engine bridge, against synthetic folders in a scratch dir only."""
 from contextlib import contextmanager
-import hashlib, io, json, os
+import hashlib, io, json, os, re, shutil, sys, tempfile, unittest
 from pathlib import Path
-import re, sys, tempfile, unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 import desktop_bridge as bridge
-from addon_files import StewardError
+from addon_files import LinkedPath, StewardError
 from home_migration import DONE, HomeMismatch, Outcome
 
 FILES = {"desktop.json": b"{}", "libraries/a.json": b"[1]", "recovery/t1/receipt.json": b"{}", "writer.lock": b"",
@@ -124,8 +123,7 @@ class WiringTests(unittest.TestCase):
         replies = self.run_main("--migrate-from", str(self.old), engine=False)
         self.assertEqual(replies[0]["migration"], {"status": "conflict", "files": 0})
         self.assertEqual((tree(self.old), tree(self.new)), (self.before, mine))
-        (self.new / "libraries" / "own.json").unlink()
-        (self.new / "libraries").rmdir()
+        shutil.rmtree(self.new / "libraries")
         replies = self.run_main("--migrate-from", str(self.old), busy=(self.old,), engine=False)
         self.assertEqual((replies[0]["migration"], replies[0]["error"]), ({"status": "old_app_running", "files": 0}, bridge.STOPPED))
         self.assertEqual((tree(self.old), tree(self.new)), (self.before, {}))
@@ -144,6 +142,16 @@ class WiringTests(unittest.TestCase):
                 replies = self.run_main("--migrate-from", str(self.root / old), engine=False)
                 self.assertEqual(replies[0]["migration"], {"status": "refused_link", "files": 0})
         self.assertEqual((tree(self.old), tree(self.new)), (self.before, {}))
+
+    def test_the_old_lock_home_is_link_checked_again_right_before_it_is_locked(self):
+        real, calls = bridge.safe_path, []  # KG-01g: a link put in place after the first check is caught at the lock
+        def late_link(path):
+            calls.append(Path(path))
+            return real(path) if calls.count(self.old) < 2 else Mock(side_effect=LinkedPath("linked"))()
+        with patch.object(bridge, "safe_path", late_link):
+            replies = self.run_main("--migrate-from", str(self.old), engine=False)
+        self.assertEqual((replies[0]["migration"], replies[0]["error"]), ({"status": "refused_link", "files": 0}, bridge.STOPPED))
+        self.assertEqual((self.locks, tree(self.old), tree(self.new)), ([("take", "new-id"), ("free", "new-id")], self.before, {}))
 
     def test_a_garbled_request_line_still_gets_the_stopped_reply(self):
         out, outcome = [], {"status": "failed", "files": 0}

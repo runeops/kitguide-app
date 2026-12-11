@@ -17,7 +17,7 @@ import sys
 from threading import Event, Lock, Thread, current_thread
 from uuid import uuid4
 
-from addon_files import StewardError, read_json, safe_path, write_json, is_link
+from addon_files import LinkedPath, StewardError, read_json, safe_path, write_json, is_link
 from addon_workflow import Workflow, identity, recovery_status, undo_history, undo_preview
 from portable_steward.library import Game, Library, exclusive, require
 from portable_steward import publishers
@@ -996,7 +996,9 @@ def move_old_home(home, old):
     with ExitStack() as stack:
         try:
             if held:
-                stack.enter_context(exclusive(old))
+                stack.enter_context(exclusive(safe_path(old)))  # KG-01g: link-checked again right before the lock
+        except LinkedPath:  # a link put in place since the check above
+            return {"status": "refused_link", "files": 0}
         except StewardError:  # the old app holds its lock
             return {"status": "old_app_running", "files": 0}
         except OSError:
