@@ -6,6 +6,8 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 import GuildSharingStatus, { loadSharing, refreshSharing, tickSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
 import source from './GuildSharingStatus.tsx?raw';
+// @ts-expect-error -- Vitest runs on Node; the desktop tsconfig carries no Node types (as in guildPage.test.tsx).
+import { readFileSync } from 'node:fs';
 
 const NOW = Date.parse('2027-01-15T08:00:00Z');
 const base: GuildSharing = { state: 'off', reason: 'hub_not_configured', source: null, observed_at: null, received_at: null, expires_at: null };
@@ -93,7 +95,7 @@ describe('GuildSharingStatus states', () => {
   it('a status that cannot be read is an error notice', () => {
     const html = render(null, 'Engine stopped');
     expect(html).toContain('notice error');
-    expect(html.replace(/&#x27;/g, "'")).toContain(`<div class="notice error" role="alert"><p>${UNREAD} ${NOT_SHOWN} ${TODO}</p><details><summary>Details</summary>Engine stopped</details></div>`);
+    expect(html.replace(/&#x27;/g, "'")).toContain(`<div class="notice error" role="alert"><span>${UNREAD} ${NOT_SHOWN} ${TODO}</span><details><summary>Details</summary>Engine stopped</details></div>`);
     expect(text(html)).toContain(`${UNREAD} ${NOT_SHOWN} ${TODO} Details Engine stopped`);
     expect(html.split('<details')[0]).not.toContain('Engine stopped');
     expect(html).not.toMatch(/<details open|Checking guild sharing|could not be read:/);
@@ -115,6 +117,19 @@ describe('GuildSharingStatus states', () => {
     expect(banner).not.toMatch(/!|N\/A|Addonwell|Oops/);
     expect(render(null, 'x')).toMatch(/<summary>[A-Z][a-z]*<\/summary>/);
     expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
+  });
+
+  it('the read-error sentence takes the error text colour, not the panel paragraph colour', () => {
+    // .panel p sets its own colour, so a <p> in the banner would lose the --error-text colour of .notice.error.
+    const [css, tokens] = ['style.css', 'tokens.css'].map(name => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8') as string);
+    expect(css).toMatch(/\.panel p\{color:/);
+    const errorText = tokens.match(/--error-text:([^;]+);/)?.[1];
+    expect(css).toContain(`.notice.error{background:#492d29;border-color:#a26a59;color:${errorText}}`);
+    for (const status of [null, { ...base, state: 'ready', reason: null }] as const) {
+      const banner = render(status, 'x').split('<div class="notice error" role="alert">')[1].split('</div>')[0];
+      expect(banner).toMatch(/^<span>Couldn&#x27;t read/);
+      expect(banner).not.toMatch(/<p[ >]/);
+    }
   });
 
   it('shows a loading line before the first status, and has nothing to focus or animate', () => {
