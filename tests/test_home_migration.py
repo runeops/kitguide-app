@@ -15,7 +15,6 @@ FIXTURE = {"desktop.json": b"{}", "libraries/a.json": b"[1]", "libraries/b.json"
            "writer.lock": b"", "update-job.lock": b"", "guild-sharing.lock": b"", "EBWebView/Default/x": b"web",
            STARTED: b"stale", DONE: b"stale"}
 
-
 def snap(root):
     """(sha256 of every file, mtime_ns of every file and folder) by relative path: any write or new entry shows."""
     found = sorted(Path(root).rglob("*"))
@@ -72,6 +71,21 @@ class HomeMigrationTests(unittest.TestCase):
         for old in ("missing", "empty", "locks", "a-file"):
             self.assertEqual(migrate_home(self.root / old, self.new), Outcome("nothing_to_migrate"))
         self.assertFalse(self.new.exists())
+    def test_a_done_marker_over_no_old_files_is_still_nothing_to_migrate(self):  # N1
+        (self.root / "empty").mkdir(); self.new.mkdir(); (self.new / DONE).write_bytes(b"{}"); after = snap(self.new)
+        for old in ("missing", "empty"):
+            self.assertEqual(migrate_home(self.root / old, self.new), Outcome("nothing_to_migrate"))
+        self.assertEqual(snap(self.new), after)
+    def test_a_link_inside_the_web_view_profile_is_refused_in_old_and_in_new(self):  # N2: EBWebView is walked, never copied
+        (outside := self.root / "outside").mkdir()
+        for folder in ("old-in", "new-in"):
+            (self.root / folder / "EBWebView" / "Default").mkdir(parents=True)
+            try_link(outside, self.root / folder / "EBWebView" / "Default" / "linked")
+        (self.root / "old-in" / "desktop.json").write_bytes(b"{}")
+        for old, new in ((self.root / "old-in", "fresh"), (self.old, "new-in")):
+            self.assertEqual(migrate_home(old, self.root / new), Outcome("refused_link"))
+        self.assertEqual((list(outside.iterdir()), (self.root / "fresh").exists(), (self.root / "new-in" / STARTED).exists()), ([], False, False))
+        self.assertOldWhole()
     def test_a_new_folder_with_data_of_its_own_is_never_merged(self):
         (self.new / "deep").mkdir(parents=True); (self.new / "deep" / "desktop.json").write_bytes(b'{"own": 1}')
         plain, own = self.root / "plain-file", tree(self.new)

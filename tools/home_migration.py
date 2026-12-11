@@ -8,10 +8,10 @@ tested mover; nothing calls it yet. The rules, each pinned by tests/test_home_mi
   and the "done" marker is written last, after every file is read back and compared by SHA-256. A crash leaves the
   old folder untouched and a started marker; running again carries on and skips files already identical.
 - Idempotent: once the done marker (a plain file, never a link) is there and the new folder still holds every old
-  file unchanged, nothing is written; if it does not, HomeMismatch is raised and nothing is touched. A new folder
-  (or a plain file at its place) that holds data of its own but no started marker is never merged into (conflict).
-  A link or reparse point in either folder (under a skipped name too), or above either one, refuses the whole copy,
-  even on a rerun. A folder that cannot be listed raises OSError before anything is written, never a short copy.
+  file unchanged, nothing is written; if it does not, HomeMismatch is raised and nothing is touched. An old folder
+  with no file to copy is nothing_to_migrate, done marker or not. A new folder (or a plain file at its place) that
+  holds data of its own but no started marker is never merged into (conflict). A link or reparse point in either
+  folder (a skipped name or inside EBWebView too), or above either one, refuses the whole copy, even on a rerun. A folder that cannot be listed raises OSError before anything is written, never a short copy.
 - Not copied: the lock files (they belong to a running process), the web view's profile (EBWebView) and the two
   markers, all at the top of the folder only. Empty folders are not copied.
 Outcomes are returned, not raised, except an OSError from the disk, which the caller reports (the old folder is intact).
@@ -50,16 +50,17 @@ def _unlisted(error: OSError):
 
 def _files(root: Path) -> list[Path]:
     """Every file under root, relative and sorted, minus SKIPPED at the top. A link anywhere, a skipped name
-    included, raises StewardError; a folder that cannot be listed raises OSError."""
+    or anything inside a skipped folder included, raises StewardError; a folder that cannot be listed raises OSError."""
     found = []
     for base, folders, names in os.walk(root, onerror=_unlisted):
         base = Path(base)
         if any(is_link(base / name) for name in folders + names):  # before SKIPPED is left out
             raise StewardError("A link in the data folder.")
-        top = base == root
-        if top:
-            folders[:] = [name for name in folders if name not in SKIPPED]
-        found += [(base / name).relative_to(root) for name in names if not (top and name in SKIPPED)]
+        rel = base.relative_to(root)
+        if not rel.parts:
+            found += [Path(name) for name in names if name not in SKIPPED]
+        elif rel.parts[0] not in SKIPPED:  # a skipped folder (EBWebView) is walked for links only, never copied
+            found += [rel / name for name in names]
     return sorted(found)
 
 
@@ -94,12 +95,12 @@ def migrate_home(old: str | Path, new: str | Path, copy=shutil.copy2) -> Outcome
         own = _files(new) if new.is_dir() else []  # every run: catches a link planted after a crash or done
     except StewardError:
         return Outcome("refused_link")
+    if not sources:  # before the done marker: no old files is never "already migrated" (all() of nothing is True)
+        return Outcome("nothing_to_migrate")
     if done:  # only over a copy that still holds every old file; anything else is loud and touches nothing
         if all(_same(old, new, rel) for rel in sources):
             return Outcome("already_migrated")
         raise HomeMismatch("The done marker is there, but the new data folder does not match the old one.")
-    if not sources:
-        return Outcome("nothing_to_migrate")
     started = _marker(new / STARTED)
     if (new.exists() and not new.is_dir()) or (own and not started):
         return Outcome("conflict")
