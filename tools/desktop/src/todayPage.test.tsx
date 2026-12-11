@@ -112,12 +112,16 @@ describe('sources, nav and style', () => {
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
   });
   it('App adds Today directly before Alt roster and its route before the welcome check, leaving the Page line', () => {
-    const at = (line: string) => appSource.indexOf(line);
-    const nav = "<button className={page === 'today' ? 'active' : ''} onClick={() => setPage('today')}><span>◷</span> Today</button>\n        <button className={page === 'roster' ?";
-    for (const line of ["type Page = 'updates' | 'collection' | 'settings' | 'features' | 'professions' | 'raid';", "import TodayPage from './TodayPage';"]) expect(appSource).toContain(line);
-    expect(at(nav)).toBeGreaterThan(at('</span> Guild</button>'));
-    expect([at(": page === 'roster' ? <RosterPage />"), at(": page === 'today' ? <TodayPage />"), at(': !data?.game ? <section className="welcome">')]
-      .every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);
+    // A Windows checkout may turn App.tsx into CRLF, so the two-line nav pin reads it with line endings made LF.
+    for (const raw of [appSource, appSource.replace(/\r?\n/g, '\r\n')]) {
+      const source = raw.replace(/\r\n/g, '\n'), at = (line: string) => source.indexOf(line);
+      const nav = "<button className={page === 'today' ? 'active' : ''} onClick={() => setPage('today')}><span>◷</span> Today</button>\n        <button className={page === 'roster' ?";
+      for (const line of ["type Page = 'updates' | 'collection' | 'settings' | 'features' | 'professions' | 'raid';", "import TodayPage from './TodayPage';"]) expect(source).toContain(line);
+      expect(at('</span> Guild</button>')).toBeGreaterThan(-1);
+      expect(at(nav)).toBeGreaterThan(at('</span> Guild</button>'));
+      expect([at(": page === 'roster' ? <RosterPage />"), at(": page === 'today' ? <TodayPage />"), at(': !data?.game ? <section className="welcome">')]
+        .every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);
+    }
   });
   it('styles only the picker and the prompt box, with tokens and a visible focus', () => {
     const css: string = readFileSync(new URL('./style.css', import.meta.url), 'utf8'), rules = (source: string) => source.split(/\r?\n/).filter(line => line.includes('.today'));
