@@ -1,5 +1,6 @@
-"""App ID migration, slice 1: the data-folder copy, against synthetic folders in a scratch dir only."""
-import hashlib, json, os
+"""App ID migration, slices 1 and 2a: the data-folder copy and its closed state table, in a scratch dir only."""
+from contextlib import contextmanager
+import hashlib, io, json, os
 from pathlib import Path
 import shutil, sys, tempfile, unittest
 from unittest.mock import Mock, patch
@@ -54,28 +55,36 @@ class HomeMigrationTests(unittest.TestCase):
         self.assertEqual(migrate_home(self.old, self.new), Outcome("already_migrated"))  # a second run changes nothing
         self.assertEqual(snap(self.new), after)
         self.assertOldWhole()
-    def test_done_but_no_longer_the_old_data_aborts_loudly_and_touches_nothing(self):
+    def test_after_done_the_engine_may_edit_remove_or_add_files_and_old_may_change_and_nothing_is_written(self):  # rows D1, D2
         migrate_home(self.old, self.new)
-        for data in (b"changed", None):  # changed, then missing (None: the test removes its own scratch copy)
-            (self.new / "libraries" / "a.json").write_bytes(data) if data else (self.new / "libraries" / "a.json").unlink()
-            after = snap(self.new)
-            self.assertRaises(hm.HomeMismatch, migrate_home, self.old, self.new)  # loud, and nothing is touched
-            self.assertEqual(snap(self.new), after)
-        (self.new / "libraries" / "a.json").write_bytes(b"[1]")
-        self.assertEqual(migrate_home(self.old, self.new), Outcome("already_migrated"))
-        self.assertOldWhole()
+        for row, change in (("D1-edit", lambda: (self.new / "libraries" / "a.json").write_bytes(b"edited")), ("D1-remove", lambda: (self.new / "libraries" / "a.json").unlink()),
+                            ("D1-add", lambda: (self.new / "own.json").write_bytes(b"engine")), ("D2", lambda: (self.old / "libraries" / "b.json").write_bytes(b"[22]"))):
+            with self.subTest(row=row):
+                change()  # the test edits its own scratch copy, as the engine would
+                after = (snap(self.new), snap(self.old))
+                self.assertEqual((hm.plan(self.old, self.new), migrate_home(self.old, self.new)), (Outcome("already_migrated"),) * 2)
+                self.assertEqual((snap(self.new), snap(self.old)), after)  # content is never compared and nothing is written
     def test_nothing_to_copy_creates_nothing(self):
         for folder in ("empty/only-folders", "locks/EBWebView"): (self.root / folder).mkdir(parents=True)
         (self.root / "locks" / "writer.lock").write_bytes(b"")
         (self.root / "a-file").write_bytes(b"x")
-        for old in ("missing", "empty", "locks", "a-file"):
+        for old in ("missing", "empty", "locks"):
             self.assertEqual(migrate_home(self.root / old, self.new), Outcome("nothing_to_migrate"))
+        self.assertEqual(migrate_home(self.root / "a-file", self.new), Outcome("failed"))  # row O2: not a folder, fail closed
         self.assertFalse(self.new.exists())
     def test_a_done_marker_over_no_old_files_is_still_nothing_to_migrate(self):  # N1
         (self.root / "empty").mkdir(); self.new.mkdir(); (self.new / DONE).write_bytes(b"{}"); after = snap(self.new)
         for old in ("missing", "empty"):
             self.assertEqual(migrate_home(self.root / old, self.new), Outcome("nothing_to_migrate"))
         self.assertEqual(snap(self.new), after)
+    def test_R_the_caches_and_scratch_folders_are_left_behind_but_a_link_in_one_still_refuses(self):  # row R6
+        for name in hm.CACHES:
+            (self.old / name / "deep").mkdir(parents=True); (self.old / name / "deep" / "big.zip").write_bytes(b"cache")
+        self.assertEqual(migrate_home(self.old, self.new), MIGRATED)
+        self.assertEqual([p.name for p in self.new.iterdir() if p.name in hm.CACHES], [])
+        try_link(self.old / "desktop.json", self.old / "workflow" / "linked")
+        self.assertEqual(migrate_home(self.old, self.root / "other"), Outcome("refused_link"))
+        self.assertFalse((self.root / "other").exists())
     def test_a_link_inside_the_web_view_profile_is_refused_in_old_and_in_new(self):  # N2: EBWebView is walked, never copied
         (outside := self.root / "outside").mkdir()
         for folder in ("old-in", "new-in"):
@@ -179,6 +188,142 @@ class HomeMigrationTests(unittest.TestCase):
         mine = {Path(__file__).resolve(), Path(hm.__file__).resolve()}
         self.assertEqual([p.name for p in [*(REPO / "tools").rglob("*.py"), *(REPO / "tests").glob("*.py")] if p.resolve() not in mine
                           and "home_migration" in p.read_text(encoding="utf-8", errors="replace")], [])  # wiring is a later slice
+
+
+KINDS = ("missing", "file", "dir", "other")
+# The done x started matrix (old holds files, nothing else wrong): row -> (done, started, outcome). "other" is a link here.
+MATRIX = {"M1": ("missing", "missing", "migrated"), "M2": ("missing", "file", "migrated"), "M3": ("missing", "dir", "conflict"), "M4": ("missing", "other", "refused_link"),
+          "M5": ("file", "missing", "conflict"), "M6": ("file", "file", "already_migrated"), "M7": ("file", "dir", "conflict"), "M8": ("file", "other", "refused_link"),
+          "M9": ("dir", "missing", "conflict"), "M10": ("dir", "file", "conflict"), "M11": ("dir", "dir", "conflict"), "M12": ("dir", "other", "refused_link"),
+          "M13": ("other", "missing", "refused_link"), "M14": ("other", "file", "refused_link"), "M15": ("other", "dir", "refused_link"), "M16": ("other", "other", "refused_link")}
+
+
+class ClosedTableTests(unittest.TestCase):
+    """The closed state table of slice 2a (TABLE.md), one subTest per row id. Symlink rows skip where links cannot be made."""
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.old, self.new, self.outside = self.root / "old-id", self.root / "new-id", self.root / "outside"
+        (self.old / "libraries").mkdir(parents=True); self.outside.mkdir()
+        (self.old / "desktop.json").write_bytes(b"{}"); (self.old / "libraries" / "a.json").write_bytes(b"[1]")
+    def put(self, path, kind):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        {"missing": lambda: None, "file": lambda: path.write_bytes(b"{}"), "dir": path.mkdir, "other": lambda: try_link(self.outside, path)}[kind]()
+    def check(self, row, old, new, want, scope=None):
+        """One row: plan() and migrate_home() both give `want`; plan() never writes, and nor does anything but a copy."""
+        scope = scope or self.root
+        with self.subTest(row=row):
+            before = snap(scope)
+            self.assertEqual(hm.plan(old, new), None if want == "migrated" else Outcome(want))
+            self.assertEqual(snap(scope), before)
+            self.assertEqual(migrate_home(old, new).status, want)
+            if want != "migrated":
+                self.assertEqual(snap(scope), before)
+    def test_V_an_empty_blank_relative_or_wrong_typed_path_is_failed_and_touches_nothing(self):  # rows V1-V6
+        for row, old, new in (("V1", "", self.new), ("V2", "  ", self.new), ("V3", f"{self.old}\0x", self.new), ("V4", "old-id", self.new),
+                              ("V5", None, self.new), ("V5-int", 7, self.new), ("V5-bytes", os.fsencode(self.old), self.new),
+                              ("V6", self.old, ""), ("V6-none", self.old, None)):
+            self.check(row, old, new, "failed")
+        self.assertFalse(self.new.exists())
+    def test_L_a_link_at_or_above_old_or_new_is_refused_before_and_after_done(self):  # rows L1, L2 (+done)
+        self.new.mkdir()
+        try_link(self.old, self.root / "via-old"); try_link(self.new, self.root / "via-new")
+        for done in ("", "+done"):
+            if done:
+                self.assertEqual(migrate_home(self.old, self.new), Outcome("migrated", 2))
+            for row, old, new in (("L1", self.root / "via-old", self.new), ("L1-above", self.root / "via-old" / "libraries", self.new),
+                                  ("L2", self.old, self.root / "via-new"), ("L2-above", self.old, self.root / "via-new" / "inner")):
+                self.check(row + done, old, new, "refused_link")
+    def test_L_a_link_anywhere_in_either_folder_is_refused_before_and_after_done(self):  # rows L3-L9 (+done)
+        for row, side, folder in (("L3", "old", "libraries"), ("L4", "old", "EBWebView"), ("L5", "old", "staging"), ("L6", "new", "libraries"),
+                                  ("L7", "new", "EBWebView"), ("L8", "new", "workflow"), ("L9", "new", ".")):
+            for done in ("", "+done"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    old, new = Path(tmp) / "o", Path(tmp) / "n"
+                    shutil.copytree(self.old, old)
+                    if done:
+                        self.assertEqual(migrate_home(old, new), Outcome("migrated", 2))
+                    (old if side == "old" else new).joinpath(folder).mkdir(parents=True, exist_ok=True)
+                    try_link(self.outside, (old if side == "old" else new) / folder / "linked")
+                    self.check(row + done, old, new, "refused_link", scope=Path(tmp))
+        self.assertEqual(list(self.outside.iterdir()), [])
+    def test_S_the_same_folder_by_resolved_path_is_same_folder_before_any_marker(self):  # rows S1-S5
+        for row, new in (("S1", self.old), ("S2", str(self.old / "libraries" / "..")), ("S3", self.old / "libraries"), ("S4", self.root)):
+            self.check(row, self.old, new, "same_folder")
+        self.put(self.old / DONE, "dir")  # a done folder without started is conflict (M9) anywhere else
+        self.check("S5", self.old, self.old, "same_folder")
+    def test_K_real_held_locks_change_nothing_and_the_mover_never_opens_a_lock_file(self):  # rows K1-K3
+        for folder in (self.old, self.new):
+            folder.mkdir(exist_ok=True); (folder / "writer.lock").write_bytes(b"held")
+        before, opened = snap(self.old), []
+        spy = lambda real: lambda file, *a, **k: (isinstance(file, int) or opened.append(str(file)), real(file, *a, **k))[1]  # records every path opened
+        with hold(self.old / "writer.lock"), hold(self.new / "writer.lock"):  # no snap() in here: msvcrt locks block reads
+            with patch("builtins.open", spy(open)), patch("io.open", spy(io.open)), patch("os.open", spy(os.open)):
+                with self.subTest(row="K1"):
+                    self.assertEqual((hm.plan(self.old, self.new), migrate_home(self.old, self.new)), (None, Outcome("migrated", 2)))
+                with self.subTest(row="K3"):  # main()'s own held lock is never taken twice
+                    self.assertEqual((hm.plan(self.new, self.new), migrate_home(self.new, self.new)), (Outcome("same_folder"),) * 2)
+        with self.subTest(row="K2"):
+            self.assertTrue(opened)  # the spy saw the copy
+            self.assertEqual(([f for f in opened if f.endswith(".lock")], snap(self.old)), ([], before))
+            self.assertEqual((self.new / "writer.lock").read_bytes(), b"held")
+    def test_O_no_old_folder_or_only_skipped_names_is_nothing_to_migrate_and_a_non_folder_is_failed(self):  # rows O1-O3
+        (self.root / "a-file").write_bytes(b"x")
+        for name in ("EBWebView/Default", "staging/deep", "empty-folder"): (self.root / "skipped" / name).mkdir(parents=True)
+        (self.root / "skipped" / "writer.lock").write_bytes(b""); (self.root / "skipped" / "staging" / "deep" / "big.zip").write_bytes(b"cache")
+        self.new.mkdir(); self.put(self.new / DONE, "dir")  # a done folder: conflict (M9) if the markers were read first
+        cases = [("O1", "never", "nothing_to_migrate"), ("O2", "a-file", "failed"), ("O3", "skipped", "nothing_to_migrate")]
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(self.root / "a-pipe"); cases.append(("O2-pipe", "a-pipe", "failed"))  # worksheet X3
+        for row, old, want in cases:
+            self.check(row, self.root / old, self.new, want)
+        self.assertFalse((self.root / "never").exists())
+    def test_M_every_done_and_started_combination_has_exactly_its_outcome(self):  # rows M1-M16
+        self.assertEqual({cell[:2] for cell in MATRIX.values()}, {(d, s) for d in KINDS for s in KINDS})  # all 16 cells, once each
+        for row, (done, started, want) in MATRIX.items():
+            with self.subTest(row=row), tempfile.TemporaryDirectory() as tmp:  # a skipped link skips this row only
+                new = Path(tmp) / "new-id"; new.mkdir()
+                self.put(new / DONE, done); self.put(new / STARTED, started)
+                self.assertEqual((hm._kind(new / DONE), hm._kind(new / STARTED)), (done, started))  # a link is never trusted as a marker
+                self.check(row, self.old, new, want, scope=Path(tmp))
+    def test_M1_a_fresh_new_folder_migrates_but_its_own_data_or_a_plain_file_at_its_place_conflicts(self):  # rows M1a-M1c
+        self.check("M1a-absent", self.old, self.new, "migrated")
+        for name in ("EBWebView/Default", "staging/deep"): (self.root / "quiet" / name).mkdir(parents=True)
+        (self.root / "quiet" / "writer.lock").write_bytes(b""); (self.root / "quiet" / "staging" / "deep" / "big.zip").write_bytes(b"cache")
+        self.check("M1a-quiet", self.old, self.root / "quiet", "migrated")
+        (self.root / "own").mkdir(); (self.root / "own" / "x.json").write_bytes(b"own"); (self.root / "plain").write_bytes(b"own")
+        self.check("M1b", self.old, self.root / "own", "conflict"); self.check("M1c", self.old, self.root / "plain", "conflict")
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "this system has no named pipes")
+    def test_M17_a_marker_that_is_a_special_file_and_not_a_link_conflicts(self):  # row M17
+        for row, done, started in (("M17-done", "pipe", "file"), ("M17-started", "missing", "pipe")):
+            with tempfile.TemporaryDirectory() as tmp:
+                new = Path(tmp) / "new-id"; new.mkdir()
+                for name, kind in ((DONE, done), (STARTED, started)):
+                    os.mkfifo(new / name) if kind == "pipe" else self.put(new / name, kind)
+                self.check(row, self.old, new, "conflict", scope=Path(tmp))
+    def test_X1_a_plain_file_above_new_raises_oserror_and_writes_nothing(self):  # worksheet row X1; the caller maps OSError to failed
+        (self.root / "a-file").write_bytes(b"x"); before = snap(self.root)
+        with self.subTest(row="X1"), self.assertRaises(OSError):
+            migrate_home(self.old, self.root / "a-file" / "new-id")
+        self.assertEqual(snap(self.root), before)
+
+
+@contextmanager
+def hold(path):
+    """A real OS lock on the file's first byte, held the way main() holds writer.lock (msvcrt on Windows, flock elsewhere)."""
+    with path.open("a+b") as stream:
+        stream.seek(0)
+        if os.name == "nt":
+            import msvcrt; msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl; fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1) if os.name == "nt" else fcntl.flock(stream, fcntl.LOCK_UN)
+
 
 if __name__ == "__main__":
     unittest.main()
