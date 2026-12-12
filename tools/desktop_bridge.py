@@ -6,8 +6,10 @@ The desktop host owns this process and the existing Workflow owns file changes.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
+import errno
 import json
 from pathlib import Path
 import re
@@ -16,7 +18,7 @@ import sys
 from threading import Event, Lock, Thread, current_thread
 from uuid import uuid4
 
-from addon_files import StewardError, read_json, safe_path, write_json, is_link
+from addon_files import LinkedPath, StewardError, read_json, safe_path, write_json, is_link
 from addon_workflow import Workflow, identity, recovery_status, undo_history, undo_preview
 from portable_steward.library import Game, Library, exclusive, require
 from portable_steward import publishers
@@ -25,9 +27,15 @@ from portable_steward.platform import browsers, launch
 from feature_plan import FeaturePlan
 from addon_labels import display_name
 from collection_recipe import family_layout
+import home_migration
 
 VERSION = "0.6.8"
 MAX_MESSAGE = 400_000
+MOVED = frozenset({"migrated", "already_migrated", "nothing_to_migrate", "same_folder"})  # the engine may start on these only
+GATE = frozenset({"failed", "refused_link", "conflict", "same_folder", "nothing_to_migrate", "already_migrated"})  # plan()'s answers
+AFTER_COPY = frozenset({"migrated", "verify_failed", "conflict", "refused_link", "failed"})  # migrate_home's once plan() said copy
+STOPPED = ("Kitguide couldn't copy your data from its old folder, so it can't open yet. Your old data is untouched. "
+           "Close any other Kitguide window, then restart Kitguide to try again.")
 # Only actions that write nothing. Inbox review, dismiss and create write the plan, the seen
 # list or a folder, so they are tracked like feature_import.
 READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
@@ -65,10 +73,11 @@ class UpdateUnfinished(StewardError):
 
 
 class Desktop:
-    def __init__(self, home, emit=None, channel="desktop"):
+    def __init__(self, home, emit=None, channel="desktop", migration=None):
         require(channel in ("desktop", "dashboard"), "Unknown interface.")
         self.home = safe_path(home)
         self.home.mkdir(parents=True, exist_ok=True)
+        self.migration = migration  # {"status", "files"} of the copy from the old app ID's folder; None without --migrate-from
         self.downloads_dir = None  # AW-CF-S1: None is the user's Downloads known folder; tests inject a temp dir.
         self.emit = emit or (lambda value: None)
         self.channel = channel
@@ -414,7 +423,7 @@ class Desktop:
                 "pending": bool(pending), "fingerprint": identity({"packages": packages, "updates": cache}),
                 "checked_at": cache.get("checked_at"), "checked_at_confirmed": bool(cache.get("checked_at_confirmed")),
                 "last_attempt_at": cache.get("last_attempt_at"),
-                "job": self.job_status(), "last_update": self.last_update(), "startup_error": self.startup_error, "browsers": browsers(),
+                "job": self.job_status(), "last_update": self.last_update(), "startup_error": self.startup_error, "migration": self.migration, "browsers": browsers(),
                 "browser_preference": read_json(self.home / "browser-preference.json").get("browser") if (self.home / "browser-preference.json").exists() else None,
                 "codex_available": bool(shutil.which("codex.cmd") or shutil.which("codex.exe"))}
 
@@ -968,9 +977,70 @@ class Desktop:
             self._brief_worker.join()
 
 
+class OldAppRunning(Exception):
+    """old/writer.lock is locked by another process: EACCES from the lock call, nothing else. Not a StewardError."""
+
+
+@contextmanager
+def exclusive_existing(home):
+    """old/writer.lock locked like exclusive() does, but opened "r+b": a missing folder or file is an OSError, never made.
+    The open is outside the lock's try, so its errors (EACCES too) are never contention; any other lock error is raised."""
+    import msvcrt
+    with safe_path(Path(home) / "writer.lock").open("r+b") as stream:  # a fresh stream is at byte 0
+        try:
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            if error.errno == errno.EACCES:
+                raise OldAppRunning() from error
+            raise
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def _typed(outcome, allowed):
+    """The outcome as {"status", "files"} when this phase may answer its status; anything else is failed."""
+    return {"status": outcome.status, "files": outcome.files} if outcome.status in allowed else {"status": "failed", "files": 0}
+
+
+def move_old_home(home, old):
+    """Copy the old app ID's folder into `home` (main holds its lock); {"status", "files"}. The gate, plan(), first and
+    lock-free; only a copy takes old's lock (never created), and migrate_home decides on whatever is there under both
+    locks (N1). Exactly five expressions give a status; any other exception, a failed unlock included, is failed."""
+    try:
+        early = home_migration.plan(old, home)  # an Outcome, or None to copy
+        if early is not None:
+            return _typed(early, GATE)
+        with exclusive_existing(old):
+            return _typed(home_migration.migrate_home(old, home), AFTER_COPY)
+    except LinkedPath:  # old or its lock became a link after the gate
+        return {"status": "refused_link", "files": 0}
+    except OldAppRunning:
+        return {"status": "old_app_running", "files": 0}
+    except Exception:  # the catch-all
+        return {"status": "failed", "files": 0}
+
+
+def refuse_to_start(migration, lines, output):
+    """The data did not move, so no Desktop is built: every request gets STOPPED and the typed outcome."""
+    try:
+        getattr(lines, "reconfigure", lambda **_: None)(errors="replace")  # bytes that are not UTF-8 are a garbled line too
+        for line in iter(lambda: lines.readline(MAX_MESSAGE + 1), ""):
+            try:
+                request_id = json.loads(line).get("id") if len(line) <= MAX_MESSAGE else None
+            except Exception:  # any line that does not parse (bad JSON, nesting too deep, not an object) has no id
+                request_id = None
+            output({"id": request_id if type(request_id) is int else None, "ok": False, "error": STOPPED, "migration": migration})
+    except OSError:  # a closed pipe on read or write (BrokenPipeError, or EINVAL on Windows)
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", required=True)
+    parser.add_argument("--migrate-from")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
@@ -978,7 +1048,10 @@ def main():
     def output(value):
         print(json.dumps(value, ensure_ascii=False), flush=True)
     with exclusive(safe_path(args.home)):
-        app = Desktop(args.home, lambda value: output({"event": "progress", "data": value}))
+        migration = move_old_home(safe_path(args.home), args.migrate_from) if args.migrate_from is not None else None
+        if migration is not None and migration["status"] not in MOVED:
+            return refuse_to_start(migration, sys.stdin, output)
+        app = Desktop(args.home, lambda value: output({"event": "progress", "data": value}), migration=migration)
         try:
             app.resume_deferred()
         except Exception:

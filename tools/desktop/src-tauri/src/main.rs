@@ -26,6 +26,14 @@ struct Bridge {
 struct Engine { bridge: Mutex<Option<Bridge>>, closing: AtomicBool }
 impl Engine { fn new() -> Self { Self { bridge: Mutex::new(None), closing: AtomicBool::new(false) } } }
 
+const OLD_APP_ID: &str = "io.addonwell.desktop";
+
+/// The old app ID's data folder beside this one; None while the identifier is unchanged. Path logic only.
+fn old_home(home: &std::path::Path) -> Option<PathBuf> {
+    let old = home.parent()?.join(OLD_APP_ID);
+    (old != home).then_some(old)
+}
+
 fn start(app: &tauri::AppHandle) -> Result<Bridge, String> {
     let home = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
@@ -36,6 +44,7 @@ fn start(app: &tauri::AppHandle) -> Result<Bridge, String> {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/addonwell-engine-x86_64-pc-windows-msvc.exe")
     } else { return Err("Kitguide's bundled engine is missing. Reinstall Kitguide.".into()); };
     let mut command = Command::new(bundled);
+    if let Some(old) = old_home(&home) { command.arg("--migrate-from").arg(old); }
     command.arg("--home").arg(home).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)] { use std::os::windows::process::CommandExt; command.creation_flags(0x08000000); }
     let mut child = command.spawn().map_err(|e| format!("Could not start the bundled engine: {e}"))?;
@@ -313,6 +322,10 @@ fn main() {
 mod tests {
     use super::*;
     fn parts(items: &[&str]) -> PathBuf { items.iter().collect() }
+    #[test] fn the_old_data_folder_is_asked_for_only_when_this_folder_has_another_name() {
+        assert_eq!(old_home(&parts(&["data", "new-id"])), Some(parts(&["data", OLD_APP_ID])));
+        assert_eq!(old_home(&parts(&["data", OLD_APP_ID])), None);
+    }
     #[test] fn engine_exit_errors_have_a_stable_code_and_keep_their_messages() {
         for message in [
             "The engine stopped. Restart Kitguide; interrupted changes remain recoverable.",
