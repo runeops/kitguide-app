@@ -144,9 +144,9 @@ class WiringTests(unittest.TestCase):
         self.assertFalse((self.new / "libraries" / "late.json").exists())
 
     def test_G6_an_unlisted_gate_answer_or_a_gate_error_is_failed(self):
-        answers = [Outcome(s, 3) for s in ("migrated", "verify_failed", "old_app_running", "unknown")]
+        answers = [Outcome(s, 3) for s in ("migrated", "verify_failed", "old_app_running", "unknown")] + [Mock(status="same_folder", files=0)]
         for answer in answers + [OSError(errno.EIO, str(self.root)), RuntimeError(str(self.root)), StewardError(str(self.root))]:
-            effect = {"return_value": answer} if isinstance(answer, Outcome) else {"side_effect": answer}
+            effect = {"side_effect": answer} if isinstance(answer, BaseException) else {"return_value": answer}
             with self.subTest(answer=repr(answer)), patch.object(hm, "plan", **effect), patch.object(hm, "migrate_home") as mover:
                 self.stopped("failed", self.old)
                 mover.assert_not_called()
@@ -186,14 +186,12 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(bridge.move_old_home(self.new, str(self.old)), FAILED)  # S5: EACCES at the open is not contention
         self.assertEqual(self.tried, ["old-id"] * 2)  # the last row's attempt, then the open's
 
-    def test_K3_a_link_at_the_lock_is_refused(self):
+    def test_K3_K4_a_link_is_refused_no_folder_or_lock_file_is_failed_and_nothing_is_made(self):
         with self.old_lock(), patch.object(bridge, "safe_path", side_effect=LinkedPath(str(self.root))), \
                 patch.dict(sys.modules, msvcrt=Mock()), patch.object(hm, "migrate_home") as mover:
             self.assertEqual(bridge.move_old_home(self.new, str(self.old)), {"status": "refused_link", "files": 0})
         mover.assert_not_called()
         self.assertNotRegex(inspect.getsource(hm), r"LinkedPath|safe_path")  # the gate and the mover never raise it: only the lock
-
-    def test_K4_no_folder_or_lock_file_is_failed_and_nothing_is_made(self):
         changes = {"missing lock": None, "renamed away": lambda: self.old.rename(self.root / "moved"),
                    "lock removed": lambda: (self.old / "writer.lock").unlink(),
                    "lock is a folder": lambda: ((self.old / "writer.lock").unlink(), (self.old / "writer.lock").mkdir())}
@@ -207,12 +205,10 @@ class WiringTests(unittest.TestCase):
                 self.assertEqual((self.old.exists(), self.tried, tree(self.new)), (name != "renamed away", ["old-id"], {}))
                 self.setUp()
 
-    def test_C2_verify_failed(self):
+    def test_C2_C3_C4_only_five_answers_pass_under_the_lock(self):
         with patch.object(hm, "migrate_home", return_value=Outcome("verify_failed", 3)):
             self.stopped("verify_failed", self.old, files=3, requests=2)
         self.assertEqual(self.locks, BOTH)
-
-    def test_C3_C4_only_five_answers_pass_under_the_lock(self):
         for status in ("conflict", "refused_link", "failed", "nothing_to_migrate", "already_migrated", "same_folder",
                        "old_app_running", "unknown"):
             with self.subTest(status), patch.object(hm, "migrate_home", return_value=Outcome(status)):
@@ -223,8 +219,9 @@ class WiringTests(unittest.TestCase):
         self.assertEqual((self.locks, tree(self.new)), (BOTH, {}))
 
     def test_C5_any_exception_from_the_copy_or_the_unlock_is_failed(self):
-        for answer in (OSError(errno.EIO, str(self.root)), StewardError(str(self.root)), RuntimeError(str(self.root)), None):
-            effect = {"side_effect": answer} if answer else {"return_value": None}
+        for answer in (OSError(errno.EIO, str(self.root)), StewardError(str(self.root)), RuntimeError(str(self.root)), None,
+                       Mock(status="migrated", files=3)):  # not an Outcome, though it looks like one (review-1 High)
+            effect = {"side_effect": answer} if isinstance(answer, BaseException) else {"return_value": answer}
             with self.subTest(answer=repr(answer)), patch.object(hm, "migrate_home", **effect):
                 self.stopped("failed", self.old, requests=2)
                 self.assertEqual(self.locks, BOTH)

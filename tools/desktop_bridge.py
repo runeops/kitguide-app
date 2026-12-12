@@ -1001,8 +1001,9 @@ def exclusive_existing(home):
 
 
 def _typed(outcome, allowed):
-    """The outcome as {"status", "files"} when this phase may answer its status; anything else is failed."""
-    return {"status": outcome.status, "files": outcome.files} if outcome.status in allowed else {"status": "failed", "files": 0}
+    """{"status", "files"} only for an Outcome whose status this phase may answer; anything else, a look-alike too, is failed."""
+    typed = isinstance(outcome, home_migration.Outcome) and outcome.status in allowed
+    return {"status": outcome.status, "files": outcome.files} if typed else {"status": "failed", "files": 0}
 
 
 def move_old_home(home, old):
