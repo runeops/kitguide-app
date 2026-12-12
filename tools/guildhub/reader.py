@@ -38,7 +38,7 @@ import unicodedata
 READER_ID = "guildhub-share/1"
 # runeops/kitguide-hub commit the vendored folder was copied from, and the sha256 of its DIGESTS.txt.
 HUB_SHA = "f2bff670368fcf4a9cf2e8d9561731eba092c17b"
-DIGESTS_SHA256 = "ded72407d0dfa6b45ecaa45f6329f71986cac71de488a35e19fa9563303cfcf1"
+DIGESTS_SHA256 = "8ac2a098bd545a20b5a615f588ab7b8b88f03d4ca643f8f01e2b119d7ffaecac"
 # sha256 of vendor/v1/catalog.json: its line in DIGESTS.txt.
 CATALOG_SHA256 = "d11d41d2bd791e2d16076d6e2635970786bd134f7ead5a530a46930ebfc73ff3"
 # Local kill list. If READER_ID is in it, every call returns reader_disabled.

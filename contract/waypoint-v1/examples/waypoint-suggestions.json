@@ -165,7 +165,7 @@
         "url": "https://www.curseforge.com/wow/addons/sonah-forever",
         "external": false
       },
-      "reason": "The only spell advisor whose code names EllesmereUI action bars. It already has Forever shaman changes (Lava Burst removed, Riptide, Call of Thunder) for Elemental and Resto, and it covers priest specs for Soulmender. Turn off Suggest buffs and pets and Buff reminder text, because EUI owns those. Optional: turn off Sonah Users sharing, and turn off Group Sync once DBM is back so interrupt alerts are not doubled.",
+      "reason": "The only spell advisor whose code names EllesmereUI action bars. It already has Forever shaman changes (Lava Burst removed, Riptide, Call of Thunder) for Elemental and Resto, and it covers priest specs for Testchar. Turn off Suggest buffs and pets and Buff reminder text, because EUI owns those. Optional: turn off Sonah Users sharing, and turn off Group Sync once DBM is back so interrupt alerts are not doubled.",
       "recommendation": "add",
       "version_seen": "1.2.9",
       "forever_file_verified": true,

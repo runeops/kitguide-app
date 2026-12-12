@@ -30,9 +30,9 @@ ARROW_URL = "https://github.com/example/arrow"
 STAGED_URL = "https://github.com/example/staged"
 TOTEM_URL = "https://www.curseforge.com/wow/addons/forevertotems"
 MISSING_URL = "https://github.com/example/missing"
-VENDORED_COMMIT = "38d7685b1ec2d17f86eeed4587f3985ba9c9127b"  # kitguide-data; see contract/waypoint-v1.SOURCE.md.
+VENDORED_COMMIT = "bd34e4486688981458ed70c6b7c722a1ca90e1d2"  # kitguide-data; see contract/waypoint-v1.SOURCE.md.
 # Official vendor-set digest at VENDORED_COMMIT (kitguide-data contract/vendor-set.json), checked non-strict until C2.
-CONTRACT_DIGEST = "sha256:58743191cb501912c5d60640831e3d21696c4cc7ced8562ec0d164130705f397"
+CONTRACT_DIGEST = "sha256:ffb1b91a20ecb078012c1df5cb997c9433faa4005c98431abfd184ba5c64bc8f"
 VENDOR_SET = ("waypoint-suggestions.schema.json", "feature-owner-map.schema.json", "feature-plan-proposals.schema.json",
               "addon-checks.schema.json", "examples/waypoint-suggestions.json", "examples/feature-owner-map.json",
               "examples/feature-plan-proposals.json", "examples/addon-checks.json", "profession-cooldowns.schema.json",
@@ -41,7 +41,7 @@ VENDOR_SET = ("waypoint-suggestions.schema.json", "feature-owner-map.schema.json
 CARRIED_EXTRAS = {"README.md", "ah-prices.schema.json", "daily-snapshot.schema.json", "seed/feature-catalog.json"}
 VENDORED = {  # sha256 of each file in contract/waypoint-v1, copied unaltered from kitguide-data at VENDORED_COMMIT.
     "README.md": "7ac43d0ca2ba907c8b9d81f1fcbef4901a83217de55cda515e5bd54e4cf4864d",
-    "addon-checks.schema.json": "7fec6a90503d81dbacfee0ceaaa8b7afef55f51563678574b660be3e751130d8",
+    "addon-checks.schema.json": "c2acabf7073fd9b556b22309b02a4bf40bc6f4353ac3bf2b2124e4f4f3e1591d",
     "ah-prices.schema.json": "b8610d338ee51fd8eb52cc6048238b7684b0f0a2b4986e26c65d71b846635374",
     "companion/schema/v2.json": "f1edc3ab6f73d8b6e0a6ee0e29089026d2a4f4b59dcbbb1ff7b6f30063e539a0",
     "companion/schema/v3.json": "d38aebaebaaf3efceea29bf68a38c22c04ba8b5665fa69610395bee7e7aa1dc7",
@@ -52,13 +52,13 @@ VENDORED = {  # sha256 of each file in contract/waypoint-v1, copied unaltered fr
     "examples/addon-checks.json": "501b480d21fdedd021fd6ad1db673a2a753462b9395aa5135740446f3d8b43c0",
     "examples/feature-owner-map.json": "2f984abe136be5bbb74b9b8293bcda58e1d07e5c64f606c2024636b4cf9cb42f",
     "examples/feature-plan-proposals.json": "eba2dae382661e75e13dca82d9d2b41bc8b5e4810ba4b5387d40cf37227d2c55",
-    "examples/waypoint-suggestions.json": "8decefdf109276497f151d699ab1b0f788d39a178f12208524a72bc5f1030b84",
+    "examples/waypoint-suggestions.json": "e49e8af1231ea6e368270b18cea264dc763f6f81f7d0a7f7c3790ede914157c7",
     "feature-owner-map.schema.json": "bfc454a124307ad4a1bcf9dcfea9e792bd42e9efe6fb01b11a4da712eff61260",
     "feature-plan-proposals.schema.json": "6bd2b46b512cb688df8d1512420536018fe93c11edd792818f347f79d3ca20a1",
     "profession-cooldowns.schema.json": "33eef5ae227455f749f2a1d2f79f2a4f2931689d65f94a2366e40c35d0624473",
     "profession-skills.schema.json": "dd4f0d62904f80032d7d61cd2ee5701954bfea6e05a7b112e8f855456a715620",
     "raid-readiness.schema.json": "1786cce96ca5a5430be467a1e40aa705183a7c1af194ead7117b022a97656c2d",
-    "seed/feature-catalog.json": "57700212847698e32e8fadca0649ce7b4b327510a5d38b2b1415d6d7a727742e",
+    "seed/feature-catalog.json": "26921b0e7fa7297530c43cffccc428d245ed828623184d8456724c29d0a8f85d",
     "waypoint-suggestions.schema.json": "698edb936caec735af4ab74bb1be5888816abcf0e5cf5c68e842f50b7f388c23",
 }
 
