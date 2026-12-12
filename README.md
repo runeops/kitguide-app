@@ -67,9 +67,9 @@ provides a SHA-256 checksum and the saved copy passes review.
 
 ## Characters and guild
 
-Professions, Raid readiness, and Alt roster read files Waypoint saves in your
-**Waypoint inbox** folder (shown in **Tools & settings**). Kitguide only reads
-them and never acts in the game.
+Professions, Raid readiness, Alt roster, and Today read files Waypoint saves in
+your **Waypoint inbox** folder (shown in **Tools & settings**). Kitguide only
+reads them and never acts in the game.
 
 - **Professions** lists each character's profession cooldowns with the time
   each is ready, and their profession skills with the saved daily history. The
@@ -81,12 +81,21 @@ them and never acts in the game.
 - **Alt roster** lists your characters from the profession skills file with
   their newest saved gold, when each was last saved, and their professions, then
   what changed since the previous saved day and a gold trend.
+- **Today** builds a coach prompt for one character you choose, from the
+  profession skills file: professions, newest saved gold, when it was last
+  saved, and the file's age. Missing professions, gold, or save time show as
+  Unknown. Choose **Copy
+  coach prompt** and paste it into ChatGPT or another chatbot. Kitguide sends
+  nothing itself.
 - **Guild** shows the addons in your loaded collection, with their versions, as
-  the You column of the guild matrix. Only your own column is filled in so far.
-  The page also explains why there is no guild matrix yet. Its **Guild
-  sharing** panel, also in **Tools & settings**, shows Kitguide's saved sharing
-  status. If that status can't be read, the panel says so, what to try, and the
-  details.
+  the You column of the guild matrix. Only your own column is filled in so far;
+  the page says other members appear once this PC is paired with a guild hub
+  and sharing is on. Under the You header, a line from the saved sharing status
+  says whether your guild has your list and, when the read time is recorded,
+  how old that copy is. Its
+  **Guild sharing** panel, also in **Tools & settings**, shows Kitguide's saved
+  sharing status. If that status can't be read, the panel says so, what to try,
+  and the details.
 
 ## Publisher downloads and existing addons
 
