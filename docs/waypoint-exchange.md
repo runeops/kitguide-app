@@ -214,7 +214,7 @@ with control characters.
 The contract is vendored unaltered in `contract/waypoint-v1/`: the official
 kitguide-data vendor-set (exchange schemas, their examples, and the companion
 v2 and v3 schemas, and the profession cooldowns, profession skills and raid readiness schemas and examples) plus the README, seed and
-schemas this repo already carried, copied from kitguide-data 38d7685 (see
+schemas this repo already carried, copied from kitguide-data bd34e44 (see
 `contract/waypoint-v1.SOURCE.md`). It is the only schema copy in this
 repository. Do not edit it here; copy a newer kitguide-data vendor-set over it
 instead. `tests/test_feature_exchange.py` checks the files' sha256 values and
