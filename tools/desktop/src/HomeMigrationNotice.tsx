@@ -6,7 +6,7 @@ const MOVED = 'Kitguide moved your data. The old folder is kept as a backup. Cha
 const AFFECTS = "Kitguide can't open yet, and your old data is untouched.";
 export const COPY: Record<string, { happened: string; action: string; detail: string }> = {
   conflict: { happened: "Kitguide's new data folder already has data, so it didn't copy your old data over it.",
-    action: 'Nothing was copied and your old data is untouched. Try again, or ask for help and give the status under Details.',
+    action: 'Try again, or ask for help and give the status under Details.',
     detail: 'The new data folder already has data of its own.' },
   refused_link: { happened: "Kitguide found a shortcut or link inside a data folder, so it didn't copy anything.",
     action: 'Replace the link with the real folder, then try again, or ask for help and give the status under Details.',

@@ -178,7 +178,7 @@ describe('KG-UX-manual-zip: App wiring', () => {
   });
   it('adds no bridge command and no new styling', () => {
     const commands = [...api.matchAll(/invoke(?:<[^>]*>)?\('([a-z_]+)'/g)].map(match => match[1]).sort();
-    expect(commands).toEqual(['choose_game', 'import_zip', 'open_publisher', 'read_collection', 'read_waypoint_file', 'request', 'resume_update', 'save_collection', 'save_feature_plan']);
+    expect(commands).toEqual(['choose_game', 'import_zip', 'open_publisher', 'read_collection', 'read_waypoint_file', 'request', 'resume_update', 'retry_home_move', 'save_collection', 'save_feature_plan']);
     expect(app).not.toMatch(/invoke\(/);
     const added = [card.slice(card.indexOf("{manualImport(step, value) === 'review' && ")), rowAction.slice(rowAction.indexOf('{manualDownloadOnly(row, latestUpdate) && '))]
       .map(text => text.slice(0, text.indexOf(`>${REVIEW}</button>`)));
