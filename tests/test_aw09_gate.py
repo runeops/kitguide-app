@@ -32,12 +32,12 @@ ENGINE_TIERS = ("fixture", "engine_test")
 RUN_ID = "0123456789abcdef" * 2
 INSTALL = "D:\\Games\\World of Warcraft\\_retail_"
 BUILDER = {"account_sha256": wa.account_digest("S-1-5-21-1000-1000-1000-1001"), "profile_path": "C:\\Users\\builder",
-           "home_path": "C:\\Users\\builder\\AppData\\Local\\io.addonwell.desktop", "local_data_path": "C:\\Users\\builder\\AppData\\Local",
+           "home_path": "C:\\Users\\builder\\AppData\\Local\\io.kitguide.desktop", "local_data_path": "C:\\Users\\builder\\AppData\\Local",
            "roaming_data_path": "C:\\Users\\builder\\AppData\\Roaming", "game_installation_paths": ["C:\\Games\\World of Warcraft\\_retail_"]}
 RECIPIENT = {"account_sha256": wa.account_digest("S-1-5-21-1000-1000-1000-1002"), "profile_path": "C:\\Users\\friend",
-             "home_path": "C:\\Users\\friend\\AppData\\Local\\io.addonwell.desktop", "local_data_path": "C:\\Users\\friend\\AppData\\Local",
+             "home_path": "C:\\Users\\friend\\AppData\\Local\\io.kitguide.desktop", "local_data_path": "C:\\Users\\friend\\AppData\\Local",
              "roaming_data_path": "C:\\Users\\friend\\AppData\\Roaming"}
-ROOTS = {"app_local": RECIPIENT["home_path"], "app_roaming": "C:\\Users\\friend\\AppData\\Roaming\\io.addonwell.desktop",
+ROOTS = {"app_local": RECIPIENT["home_path"], "app_roaming": "C:\\Users\\friend\\AppData\\Roaming\\io.kitguide.desktop",
          "local_addonwell": "C:\\Users\\friend\\AppData\\Local\\Kitguide", "roaming_addonwell": "C:\\Users\\friend\\AppData\\Roaming\\Kitguide"}
 
 

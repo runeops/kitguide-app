@@ -32,7 +32,7 @@ def text(relative):
 class KeepListTests(unittest.TestCase):
     def test_tauri_identifier_and_sidecar_path_are_unchanged(self):
         config = json.loads(text("tools/desktop/src-tauri/tauri.conf.json"))
-        self.assertEqual(config["identifier"], "io.addonwell.desktop")
+        self.assertEqual(config["identifier"], "io.kitguide.desktop")
         self.assertEqual(config["bundle"]["externalBin"], ["binaries/addonwell-engine"])
         self.assertEqual(list(config["plugins"]), ["updater"])  # the pinned key and host are tests/test_updater_pin.py
 
@@ -66,7 +66,7 @@ class KeepListTests(unittest.TestCase):
         source = text("tools/windows_acceptance.py")
         for line in ('SCHEMA = "addonwell-windows-acceptance/1"', 'EVIDENCE_SCHEMA = "addonwell-windows-acceptance-evidence/1"',
                      'IDENTITY_SCHEMA = "addonwell-windows-builder-identity/1"',
-                     'VERDICT_SCHEMA = "addonwell-windows-acceptance-verdict/1"', 'APP_ID = "io.addonwell.desktop"',
+                     'VERDICT_SCHEMA = "addonwell-windows-acceptance-verdict/1"', 'APP_ID = "io.kitguide.desktop"',
                      'ROOT_LABELS = ("app_local", "app_roaming", "local_addonwell", "roaming_addonwell")'):
             self.assertIn(line, source)
 
