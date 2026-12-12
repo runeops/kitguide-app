@@ -23,9 +23,9 @@ VENDOR = ROOT / "tools" / "guildhub" / "vendor" / "v1"
 SOURCE = VENDOR.parent / "v1.SOURCE.md"
 REFUSE = VENDOR / "fixtures" / "refuse-family"
 EXAMPLES = ROOT / "contract" / "waypoint-v1" / "examples"
-KITGUIDE_DATA_SHA = "38d7685b1ec2d17f86eeed4587f3985ba9c9127b"  # same pin as contract/waypoint-v1.SOURCE.md
+KITGUIDE_DATA_SHA = "bd34e4486688981458ed70c6b7c722a1ca90e1d2"  # same pin as contract/waypoint-v1.SOURCE.md
 HUB_SHA = "f2bff670368fcf4a9cf2e8d9561731eba092c17b"
-DIGESTS_SHA256 = "ded72407d0dfa6b45ecaa45f6329f71986cac71de488a35e19fa9563303cfcf1"
+DIGESTS_SHA256 = "8ac2a098bd545a20b5a615f588ab7b8b88f03d4ca643f8f01e2b119d7ffaecac"
 DIGESTS = "DIGESTS.txt"
 # sha256sum format: 64 lowercase hex, two spaces, a relative POSIX path. LF only.
 DIGEST_LINE = re.compile(r"^([0-9a-f]{64})  ([^\s/][^\r\n]*)$")
