@@ -22,6 +22,7 @@ struct Bridge {
     output: BufReader<ChildStdout>,
     sequence: u64,
     update_active: bool,
+    stopped: bool, // it refused to start (a stopped app ID move); only retry_home_move ends it
 }
 struct Engine { bridge: Mutex<Option<Bridge>>, closing: AtomicBool }
 impl Engine { fn new() -> Self { Self { bridge: Mutex::new(None), closing: AtomicBool::new(false) } } }
@@ -50,18 +51,19 @@ fn start(app: &tauri::AppHandle) -> Result<Bridge, String> {
     let mut child = command.spawn().map_err(|e| format!("Could not start the bundled engine: {e}"))?;
     let input = child.stdin.take().ok_or("Missing engine input")?;
     let output = BufReader::new(child.stdout.take().ok_or("Missing engine output")?);
-    Ok(Bridge { child, input, output, sequence: 0, update_active: false })
+    Ok(Bridge { child, input, output, sequence: 0, update_active: false, stopped: false })
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "snake_case")]
-enum EngineErrorCode { EngineStopped }
+enum EngineErrorCode { EngineStopped, HomeMigrationStopped }
 
 #[derive(Serialize)]
 #[serde(untagged)]
 enum ExchangeError {
     Message(String),
     Coded { code: EngineErrorCode, message: &'static str },
+    Migration { code: EngineErrorCode, message: String, migration: Value },
 }
 
 impl ExchangeError {
@@ -73,6 +75,7 @@ impl ExchangeError {
         match self {
             Self::Message(message) => message,
             Self::Coded { message, .. } => message.to_owned(),
+            Self::Migration { message, .. } => message,
         }
     }
 }
@@ -83,6 +86,13 @@ impl From<String> for ExchangeError {
 
 impl From<&str> for ExchangeError {
     fn from(message: &str) -> Self { message.to_owned().into() }
+}
+
+/// The stopped engine's reply (refuse_to_start) carries the move's typed outcome; any other error reply is None.
+fn stopped_move(response: &Value) -> Option<ExchangeError> {
+    let migration = response.get("migration").filter(|value| value.is_object())?;
+    Some(ExchangeError::Migration { code: EngineErrorCode::HomeMigrationStopped,
+        message: response["error"].as_str().unwrap_or("Action failed").to_owned(), migration: migration.clone() })
 }
 
 fn exchange(app: &tauri::AppHandle, action: &str, payload: Value) -> Result<Value, String> {
@@ -135,6 +145,11 @@ fn exchange_with_code(app: &tauri::AppHandle, action: &str, payload: Value) -> R
             return Ok(data);
         }
         bridge.update_active = previous_update;
+        // Kept: it answers every later request the same way, so nothing restarts it or reruns the move without a click.
+        if let Some(error) = stopped_move(&response) {
+            bridge.stopped = true;
+            return Err(error);
+        }
         return Err(response["error"].as_str().unwrap_or("Action failed").into());
     }
 }
@@ -288,6 +303,23 @@ async fn read_waypoint_file(app: tauri::AppHandle) -> Result<Value, String> {
     }).await.map_err(|e| e.to_string())?
 }
 
+/// Try again drops an engine only when it refused to start; no engine, or a running one, is left alone.
+fn retry_drops(stopped: Option<bool>) -> bool { stopped == Some(true) }
+
+/// Only from the banner's Try again click. Ends the engine this shell spawned and marked stopped, by its Child handle
+/// (never by name or process id), so the next request starts a fresh engine that runs the move again.
+#[tauri::command]
+async fn retry_home_move(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let state = app.state::<Engine>();
+        let mut slot = state.bridge.lock().map_err(|_| "Restart Kitguide to reconnect to its engine.".to_string())?;
+        if !retry_drops(slot.as_ref().map(|bridge| bridge.stopped)) { return Ok(()); }
+        if let Some(bridge) = slot.as_mut() { let _ = bridge.child.kill(); let _ = bridge.child.wait(); }
+        *slot = None;
+        Ok(())
+    }).await.map_err(|e| e.to_string())?
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| { if let Some(window) = app.get_webview_window("main") { let _ = window.unminimize(); let _ = window.set_focus(); } }))
@@ -295,7 +327,7 @@ fn main() {
         // Default builder: installs a release only when its version is newer, so replays and downgrades are refused.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Engine::new())
-        .invoke_handler(tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file])
+        .invoke_handler(tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Engine>();
@@ -335,6 +367,20 @@ mod tests {
             assert_eq!(serde_json::to_value(error).unwrap(), json!({"code": "engine_stopped", "message": message}));
         }
         assert_eq!(serde_json::to_value(ExchangeError::Message("Temporary error".into())).unwrap(), json!("Temporary error"));
+    }
+    #[test] fn rust_r1_r2_a_stopped_move_keeps_its_typed_outcome_and_other_error_replies_do_not() {
+        let migration = json!({"status": "conflict", "files": 0});
+        let reply = json!({"id": 1, "ok": false, "error": "Stopped.", "migration": migration});
+        assert_eq!(serde_json::to_value(stopped_move(&reply).unwrap()).unwrap(), json!({"code": "home_migration_stopped", "message": "Stopped.", "migration": migration}));
+        assert_eq!(stopped_move(&reply).unwrap().into_message(), "Stopped.");
+        assert_eq!(serde_json::to_value(stopped_move(&json!({"ok": false, "migration": migration})).unwrap()).unwrap()["message"], "Action failed");
+        for other in [json!({"ok": false, "error": "x"}), json!({"ok": false, "error": "x", "migration": null}), json!({"ok": false, "error": "x", "migration": "conflict"}), json!({"ok": false, "error": "x", "migration": [1]})] {
+            assert!(stopped_move(&other).is_none());
+        }
+    }
+    #[test] fn rust_r3_r4_try_again_drops_only_an_engine_marked_stopped() {
+        assert!(retry_drops(Some(true)));
+        assert!(!retry_drops(Some(false)) && !retry_drops(None));
     }
     #[test] fn feature_plan_exports_never_go_into_the_waypoint_inbox() {
         assert!(in_waypoint_inbox(&parts(&["Users", "x", "Downloads", "Waypoint", "feature-owner-map.json"])));

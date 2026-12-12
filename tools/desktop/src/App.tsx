@@ -9,6 +9,7 @@ import TodayPage from './TodayPage';
 import GuildPage from './GuildPage';
 import FeatureEditor from './FeatureEditor';
 import GuildSharingStatus, { useGuildSharing } from './GuildSharingStatus';
+import { HomeMigrationBanner, HomeMigrationNotice } from './HomeMigrationNotice';
 import InboxBanner, { discardStaleDraft, dismissInbox, watchInbox } from './InboxBanner';
 import type { ReviewResult, StaleDraft } from './InboxBanner';
 import { observeJobPoll } from './jobPolling';
@@ -24,6 +25,7 @@ import type { LibraryView, RowFocus } from './libraryView';
 import { DetailNav, LibraryViewOptions, StatusText, VersionText } from './LibraryControls';
 import { useRowFocus } from './useRowFocus';
 import { undoControls, undoNeedsRecovery, undoSettingsNote } from './undoReview';
+import { retryHomeMove, stoppedMove, type HomeMigration } from './api';
 import type { Addon, BriefSource, Job, JobNotes, ChangeHistory, ChangeNote, UpdateIssue, Snapshot, Resolved, Plan, RecipePreview, PreparedCollection, SourceDiscovery, WaypointInbox, StorageSummary, StorageTotal, RecoveryFolder, RecoveryResult, RecoveryStatus, UndoEntry, UndoFolder, UndoHistory, UndoPreview, UndoResult } from './api';
 
 type Page = 'updates' | 'collection' | 'settings' | 'features' | 'professions' | 'raid';
@@ -99,6 +101,7 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [homeStopped, setHomeStopped] = useState<HomeMigration | null>(null); // a stopped app ID move: the engine answers nothing else
   const [job, setJob] = useState<Job | null>(null);
   const [stoppedJobId, setStoppedJobId] = useState<string | null>(null);
   const [lastUpdate, setLastUpdate] = useState<Job | null>(null);
@@ -246,7 +249,7 @@ export default function App() {
       const canRefresh = (!snapshot.job || (snapshot.job.action === 'check' && snapshot.job.state === 'complete'))
         && (!snapshot.last_update || snapshot.last_update.state === 'complete');
       if (mayAutoRefresh(snapshot) && canRefresh && checkIsStale) await startJob('check');
-    })().catch(reason => { if (!disposed) setError(String(reason)); });
+    })().catch(reason => { if (disposed) return; const move = stoppedMove(reason); if (move) setHomeStopped(move); else setError(String(reason)); });
     return () => {
       disposed = true;
       for (const listener of listeners) void listener.then(stop => stop()).catch(() => {});
@@ -489,6 +492,8 @@ export default function App() {
     </aside>
     <main>
       <header className="topbar"><span /><div className="actions"><button disabled={busy || !liveGame} onClick={() => add()}>＋ Add addon</button><button disabled={busy || !liveGame} onClick={() => void startJob('check')}>↻ Check for updates</button></div></header>
+      <HomeMigrationBanner migration={homeStopped} onRetry={() => void retryHomeMove().then(() => window.location.reload(), reason => setError(String(reason)))} />
+      <HomeMigrationNotice migration={data?.migration} />
       <ErrorNotice error={error} onDismiss={() => setError('')}/>
       {message && <div className="notice success" role="status">{message}</div>}
       <InboxBanner inbox={inbox} error={inboxError} busy={busy} notes={inboxErrors} onClearNotes={() => setInboxErrors([])} staleDraft={staleDraft} onDiscard={() => staleDraft && void reviewInbox(staleDraft.id)} onReview={() => void reviewInbox()} onDismiss={() => void run(() => dismissInbox(inbox), value => { setInbox(value); setInboxError(''); setInboxErrors([]); setStaleDraft(null); })} />

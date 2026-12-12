@@ -323,6 +323,21 @@ class E2EEngineParityTests(unittest.TestCase):
                 Desktop(str(Path(tmp) / "direct"), lambda value: None).request("no_such_action", {})
             self.assertEqual(answers["no_such_action"], {"id": 4, "ok": False, "error": str(shipped.exception)})
 
+    def test_the_two_home_scenarios_move_a_synthetic_old_folder_inside_the_profile_only(self):
+        import desktop_bridge
+        for folder, want in (("home-moved", {"ok": True, "migration": {"status": "migrated", "files": 1}}),
+                             ("home-stopped", {"ok": False, "error": desktop_bridge.STOPPED, "migration": {"status": "conflict", "files": 0}})):
+            with self.subTest(folder), tempfile.TemporaryDirectory() as tmp:
+                profile = Path(tmp) / "p"
+                with subprocess.Popen([sys.executable, "-B", str(ENGINE), "--scenario", str(FIXTURES / folder / "scenario.json"), "--profile", str(profile)],
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", cwd=ROOT) as process:
+                    reply, _ = process.communicate(json.dumps({"id": 1, "action": "snapshot", "payload": {}}) + "\n", timeout=60)
+                reply = json.loads(reply.splitlines()[-1])
+                self.assertEqual({key: reply["data"]["migration"] if key == "migration" and reply["ok"] else reply[key] for key in want}, want)
+                self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["p"])  # nothing outside the profile
+                self.assertEqual(sorted(p.name for p in (profile / "old-id").iterdir()), ["synthetic-note.txt", "writer.lock"])  # the old folder is only read
+                self.assertEqual((profile / "home" / "synthetic-note.txt").is_file(), folder == "home-moved")
+
 
 class E2EHygieneTests(unittest.TestCase):
     def test_the_tree_is_clean_and_the_scan_covers_this_file_with_no_exemption(self):

@@ -70,6 +70,19 @@ def prepare_profile(scenario_path, profile_dir, root=ROOT):
     return paths
 
 
+def old_home(folder, profile, home):
+    """Exactly home-moved and home-stopped: a synthetic old app ID folder inside the profile for --migrate-from. home-stopped's
+    new folder already has a file of its own, so the gate answers conflict. Any other scenario starts with no old folder."""
+    if folder not in ("home-moved", "home-stopped"):
+        return []
+    (old := profile.absolute() / "old-id").mkdir()
+    (old / "synthetic-note.txt").write_text("synthetic e2e file\n", encoding="utf-8")
+    (old / "writer.lock").write_bytes(b"")  # never copied; the no-op lock never opens it
+    if folder == "home-stopped":
+        (home / "synthetic-own.txt").write_text("synthetic e2e file\n", encoding="utf-8")
+    return ["--migrate-from", str(old)]
+
+
 def main():
     parser = argparse.ArgumentParser()
     for name in ("--scenario", "--profile"):
@@ -86,8 +99,8 @@ def main():
     @contextlib.contextmanager
     def no_lock(_path):
         yield
-    desktop_bridge.exclusive = no_lock
-    sys.argv = ["desktop_bridge.py", "--home", str(paths["home"])]
+    desktop_bridge.exclusive = desktop_bridge.exclusive_existing = no_lock  # the real old lock is test_home_migration_wiring's job
+    sys.argv = ["desktop_bridge.py", "--home", str(paths["home"]), *old_home(Path(args.scenario).resolve().parent.name, Path(args.profile), paths["home"])]
     desktop_bridge.main()
 
 

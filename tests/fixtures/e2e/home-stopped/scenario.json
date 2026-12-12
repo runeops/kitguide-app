@@ -1,0 +1,28 @@
+{
+  "id": "home-stopped",
+  "description": "The new data folder already has data, so the move stopped (conflict): the Updates page shows the three-part banner, Details closed, and Try again.",
+  "provenance": "synthetic",
+  "clock": "2026-12-11T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [],
+  "pages": [
+    {
+      "id": "updates",
+      "nav": "Updates",
+      "wait_for": "Kitguide can't open yet",
+      "fixtureless": true,
+      "forbid_selectors": ["details[open]"],
+      "expect": [
+        {
+          "block": ["Kitguide's new data folder already has data", null],
+          "contains": [
+            "Kitguide's new data folder already has data, so it didn't copy your old data over it. Kitguide can't open yet, and your old data is untouched. Nothing was copied and your old data is untouched. Try again, or ask for help and give the status under Details.",
+            "Details",
+            "Try again"
+          ],
+          "absent": ["conflict", "home_migration_stopped", "Status:", "The new data folder already has data of its own."]
+        }
+      ]
+    }
+  ]
+}

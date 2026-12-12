@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ageLabel } from './age';
-import { updatable, progressPercent, itemProgressPercent, jobOutcome, jobContinuation, retryPlan, retryableItems, retryPayload, publisherProject, request, elapsedAge, updateCounts, mayAutoRefresh, heroCopy } from './api';
+import { updatable, progressPercent, itemProgressPercent, jobOutcome, jobContinuation, retryPlan, retryableItems, retryPayload, publisherProject, request, elapsedAge, updateCounts, mayAutoRefresh, heroCopy, retryHomeMove, stoppedMove } from './api';
 import type { Addon, Continuation, Job, JobItem, Snapshot } from './api';
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
@@ -12,6 +12,27 @@ describe('Visible update decisions', () => {
     try { await request('job_status'); } catch (reason) { caught = reason; }
     expect(caught).toMatchObject({ code: 'engine_stopped', message });
     expect(String(caught)).toBe(message);
+  });
+  it('api.S: stoppedMove takes only the exact typed outcome; anything else is null and stays the existing error (B7)', () => {
+    const ok = { code: 'home_migration_stopped', message: 'Stopped.', migration: { status: 'conflict', files: 0 } };
+    expect([stoppedMove(ok), stoppedMove({ ...ok, migration: { status: 'moved_elsewhere', files: 2, extra: 'x' } })]).toEqual([ok.migration, { status: 'moved_elsewhere', files: 2 }]);
+    for (const migration of [undefined, null, 'conflict', [], {}, { files: 0 }, { status: 7, files: 0 }, { status: 'conflict' }, { status: 'conflict', files: '0' },
+      { status: 'conflict', files: NaN }, { status: 'conflict', files: Infinity }]) expect(stoppedMove({ ...ok, migration })).toBeNull();
+    for (const reason of [null, undefined, 'home_migration_stopped', 7, new Error('Stopped.'), { ...ok, code: 'engine_stopped' }, { message: 'Stopped.', migration: ok.migration }])
+      expect(stoppedMove(reason)).toBeNull();
+  });
+  it('api.S: request() keeps the typed outcome on a coded rejection, throws other rejections unchanged, and retryHomeMove asks the shell', async () => {
+    const message = 'Stopped.', migration = { status: 'conflict', files: 0 };
+    invoke.mockRejectedValueOnce({ code: 'home_migration_stopped', message, migration });
+    const caught = await request('snapshot').catch(reason => reason);
+    expect([caught instanceof Error, String(caught), stoppedMove(caught)]).toEqual([true, message, migration]);
+    invoke.mockRejectedValueOnce({ code: 'engine_stopped', message });
+    expect('migration' in await request<object>('snapshot').catch((reason: object) => reason)).toBe(false);
+    for (const reason of ['Temporary error', { code: 7, message }, { code: 'home_migration_stopped', migration }]) {
+      invoke.mockRejectedValueOnce(reason); expect(await request('snapshot').catch(caught => caught)).toBe(reason);
+    }
+    invoke.mockResolvedValueOnce(null); await retryHomeMove();
+    expect(invoke.mock.lastCall).toEqual(['retry_home_move']);
   });
   it('keeps exact release links on the same saved publisher', () => {
     expect(publisherProject('https://github.com/Author/Addon/releases/tag/v2')).toBe(publisherProject('https://github.com/author/addon'));

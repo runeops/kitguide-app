@@ -35,7 +35,7 @@ function startEngine(scenarioFile, profile) {
       const w = waiting.get(message.id); // progress events carry no id
       if (!w) continue;
       waiting.delete(message.id); clearTimeout(w.timer);
-      message.ok ? w.resolve(message.data) : w.reject(new Error(message.error));
+      message.ok ? w.resolve(message.data) : w.reject(Object.assign(new Error(message.error), { migration: message.migration }));
     }
   });
   const ask = (action, payload) => new Promise((resolve, reject) => {
@@ -74,7 +74,8 @@ function tauriStub() {
   let callback = 0;
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = { transformCallback: () => ++callback, unregisterCallback() {}, invoke: async (cmd, args) => {
-    if (cmd === 'request') return window.__e2eRequest(args.action, args.payload);
+    if (cmd === 'request') { const reply = await window.__e2eRequest(args.action, args.payload); if ('stopped' in reply) throw reply.stopped; return reply.data; }
+    if (cmd === 'retry_home_move') return null; // the shell's guarded command; the harness keeps its engine and does not reload
     if (cmd.startsWith('plugin:event|')) return 0;
     console.error('unstubbed command: ' + cmd);
     throw new Error('unstubbed command: ' + cmd);
@@ -107,7 +108,13 @@ async function runScenario(browser, file, report) {
     page.on('pageerror', error => problems.push(`uncaught page error: ${error.message}`));
     await page.clock.setFixedTime(new Date(scenario.clock));
     await page.exposeFunction('__e2eRequest', async (action, payload) => {
-      try { return await engine.ask(action, payload); } catch (error) { if (error.missing) problems.push(error.message); throw error; }
+      try { return { data: await engine.ask(action, payload) }; } catch (error) {
+        if (error.missing) problems.push(error.message);
+        // Like the Rust shell: a reply with a migration object is the coded rejection. Returned, because a thrown error loses its properties here.
+        const { migration } = error;
+        if (migration && typeof migration === 'object' && !Array.isArray(migration)) return { stopped: { code: 'home_migration_stopped', message: error.message, migration } };
+        throw error;
+      }
     });
     await page.addInitScript(tauriStub);
     await page.route('http://kitguide.test/**', serve);

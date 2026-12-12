@@ -69,7 +69,7 @@ export type Continuation = {
   launch: { state: LaunchState; requested: boolean; message?: string | null; observed?: boolean; already_running?: boolean; play_invoked?: boolean; deferred?: boolean };
   brief: { state: BriefState; requested: boolean; message?: string };
 };
-// The engine's copy of the old app ID's folder (--migrate-from); the last five come in its stopped reply. No UI reads it yet.
+// The engine's copy of the old app ID's folder (--migrate-from); the last five come in its stopped reply. HomeMigrationNotice.tsx shows it.
 export type HomeMigration = { status: 'migrated' | 'already_migrated' | 'nothing_to_migrate' | 'same_folder' | 'conflict' | 'refused_link' | 'verify_failed' | 'old_app_running' | 'failed'; files: number };
 export type Snapshot = { version: string; game: { path: string; build: string | null } | null; installation_state: 'not_selected' | 'connected' | 'unavailable'; cache_state: 'missing' | 'saved'; presence_mismatch_count: number | null; packages: Addon[]; counts?: CollectionCounts; external: { folder: string; name: string; version: string }[]; pending: boolean; fingerprint: string; checked_at?: string; checked_at_confirmed?: boolean; last_attempt_at?: string; job: Job | null; last_update?: Job | null; startup_error: string; migration?: HomeMigration | null; browsers: string[]; browser_preference?: string | null; codex_available: boolean };
 export type Resolved = { intent: { source: string }; releases: Release[]; manual: boolean; message?: string; url?: string };
@@ -88,11 +88,19 @@ export async function request<T>(action: Action | 'undo_history' | 'undo_preview
     if (reason && typeof reason === 'object' && 'code' in reason && typeof reason.code === 'string'
         && 'message' in reason && typeof reason.message === 'string') {
       const { code, message } = reason;
-      throw Object.assign(new Error(message), { code, toString: () => message });
+      throw Object.assign(new Error(message), { code, toString: () => message }, 'migration' in reason && { migration: reason.migration });
     }
     throw reason;
   }
 }
+// The stopped move's typed outcome, from the shell's home_migration_stopped rejection; null for any other reason (B7).
+export function stoppedMove(reason: unknown): HomeMigration | null {
+  if (!reason || typeof reason !== 'object' || !('code' in reason) || reason.code !== 'home_migration_stopped' || !('migration' in reason)) return null;
+  const { status, files } = (reason.migration && typeof reason.migration === 'object' ? reason.migration : {}) as Record<string, unknown>;
+  return typeof status === 'string' && typeof files === 'number' && Number.isFinite(files) ? { status: status as HomeMigration['status'], files } : null;
+}
+// Only from the banner's Try again click: the shell ends the stopped engine, so the next request starts one that moves again.
+export const retryHomeMove = (): Promise<void> => invoke('retry_home_move');
 export const chooseGame = (): Promise<Snapshot | null> => invoke('choose_game');
 export const importZip = (source: string, packageId?: string): Promise<Plan | null> => invoke('import_zip', { source, packageId: packageId || null });
 export const resumeUpdate = (jobId: string, packageId: string): Promise<Job | null> => invoke('resume_update', { jobId, packageId });
