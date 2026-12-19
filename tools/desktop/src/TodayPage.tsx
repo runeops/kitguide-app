@@ -30,8 +30,10 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   // A missing copy API throws inside the executor, so it becomes the failure text like a rejection, never a thrown error.
   const onCopy = () => void new Promise(resolve => resolve(write(prompt))).then(() => setCopied({ text: prompt, ok: true }), () => setCopied({ text: prompt, ok: false }));
   // Review 1, Option B: a context read that failed while skills worked is a banner with Try again; the prompt and Copy stay.
-  const failed = context ? ([['cooldowns file', context.cooldowns], ['raid readiness file', context.raid], ...(guild && context.sharing ? [['guild sharing status', context.sharing] as const] : [])] as const)
+  // Review 2, Option A: every failed read Today ran is listed, guild sharing too, whatever "Include guild data" says.
+  const failed = context ? ([['cooldowns file', context.cooldowns], ['raid readiness file', context.raid], ...(context.sharing ? [['guild sharing status', context.sharing] as const] : [])] as const)
     .map(([file, read]) => [file, read.error || (read.view && 'error' in read.view ? read.view.error : '')] as const).filter(([, reason]) => reason) : [];
+  const hidden = !guild && failed.some(([file]) => file === 'guild sharing status');
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
     <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
@@ -40,7 +42,7 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
       : people.length === 0 ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
         <p>{view.found ? 'Your profession skills file lists no characters.' : 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
         <button onClick={onRetry}>Check again</button></div>
-      : <>{failed.length > 0 ? <div className="notice error" role="alert"><p>Couldn't read your {failed.map(([file]) => file).join(' and your ')}. The coach prompt says Unknown there. Try again.</p>
+      : <>{failed.length > 0 ? <div className="notice error" role="alert"><p>Couldn't read your {failed.map(([file]) => file).join(' and your ')}. The coach prompt says Unknown there{hidden ? ', or leaves it out while guild data is off' : ''}. Try again.</p>
           <details><summary>Details</summary>{failed.map(([, reason]) => reason).join(' ')}</details><button onClick={onRetry}>Try again</button></div> : null}
         <label className="field">Character<select value={at} onChange={event => { setChosen(Number(event.target.value)); setCopied(null); }}>
           {people.map((person, index) => <option key={index} value={index}>{person.display_name}</option>)}</select></label>

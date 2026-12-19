@@ -20,9 +20,11 @@ type FileView = { found: boolean; generated_at: string; error: string };
 // One section from an exchange file: lines returns null when the chosen character isn't in the file.
 function fileSection<T extends FileView>(title: string, file: string, source: string, { view, error }: Read<T>, nowMs: number,
   empty: (view: T) => boolean, lines: (view: T) => string[] | null): string[] {
-  if (error || view?.error) return [`${title}: Unknown (your ${file} file couldn't be read).`];
-  if (view === null) return [`${title}: Unknown (your ${file} file isn't read yet).`];
-  if (!view.found) return [`${title}: Unknown (there is no ${file} file yet).`];
+  // Review 2, Option A: an Unknown section still ends with its source and age (C7), the age Unknown.
+  const gone = (reason: string, state: string) => [`${title}: Unknown (${reason}).`, `Source: your ${source} file (${state}), age Unknown.`];
+  if (error || view?.error) return gone(`your ${file} file couldn't be read`, 'unavailable');
+  if (view === null) return gone(`your ${file} file isn't read yet`, 'not read yet');
+  if (!view.found) return gone(`there is no ${file} file yet`, 'not found');
   const none = empty(view), mine = none ? [] : lines(view);
   return [none ? `${title}: none listed.` : mine === null ? `${title}: Unknown (this character isn't in your ${file} file).` : `${title}:`, ...(mine ?? []),
     `Source: your ${source} file, ${ageLabel(view.generated_at, nowMs)}.`];
@@ -31,6 +33,7 @@ function fileSection<T extends FileView>(title: string, file: string, source: st
 const saved = <B extends { scanned_at: string | null }>(block: B | null, text: (block: B) => string) =>
   block === null ? 'Unknown (not saved)' : `${text(block)} (${block.scanned_at === null ? 'save time Unknown' : `saved ${block.scanned_at}`})`;
 const NOT_LOADED = "Unknown (your collection isn't loaded)";
+const COLLECTION = (addons: Packages | null) => `your collection on this PC${addons === null ? ' (not loaded), age Unknown' : ''}`;
 
 export function contextSections({ cooldowns, raid, addons, sharing }: CoachContext, name: string, nowMs: number): string[][] {
   const cooldownSection = fileSection('Cooldowns', 'cooldowns', 'profession cooldowns', cooldowns, nowMs, view => view.rows.length === 0, view => {
@@ -43,11 +46,12 @@ export function contextSections({ cooldowns, raid, addons, sharing }: CoachConte
       `Bags: ${saved(person.bags, bags => `${bags.free} of ${bags.total} free`)}`,
       `Attunements: ${saved(person.attune_guide_steps_raw, steps => steps.entries.map(entry => entry.attunement).join(', ') || 'none listed')}`];
   });
-  const addonSection = addons === null ? [`Your addons: ${NOT_LOADED}.`] : [addons.length === 0 ? 'Your addons: none in your collection.' : 'Your addons:',
-    ...matrixRows(addons).map(row => `- ${row.name}: ${row.cells.you.version ?? 'Unknown'}`), 'Source: your collection on this PC.'];
+  const addonSection = addons === null ? [`Your addons: ${NOT_LOADED}.`, `Source: ${COLLECTION(addons)}.`] : [addons.length === 0 ? 'Your addons: none in your collection.' : 'Your addons:',
+    ...matrixRows(addons).map(row => `- ${row.name}: ${row.cells.you.version ?? 'Unknown'}`), `Source: ${COLLECTION(addons)}.`];
   const count = addons === null ? NOT_LOADED : `${addons.length} ${addons.length === 1 ? 'addon' : 'addons'} on this PC`;
+  const unread = sharing !== null && (sharing.error !== '' || sharing.view === null);
   const guildSection = sharing === null ? [] : [['Guild:', `Guild sharing: ${sharing.error ? "Unknown (your guild sharing status couldn't be read)" : shareHeader(sharing.view, nowMs)}`,
-    `Your addon list: ${count}`, 'Source: your guild sharing status and your collection on this PC.']];
+    `Your addon list: ${count}`, `Source: your guild sharing status${unread ? ' (unavailable), age Unknown,' : ''} and ${COLLECTION(addons)}.`]];
   return [cooldownSection, raidSection, addonSection, ...guildSection];
 }
 

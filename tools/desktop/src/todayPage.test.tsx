@@ -120,8 +120,18 @@ describe('TodayView', () => {
     }
     hooks.state = []; const guildDown = { ...CTX, cooldowns: ok, sharing: { view: null, error: 'hub gone' } };
     expect(markup({ view: FULL, context: { ...CTX, cooldowns: ok } }).includes('notice')).toBe(false); // every read fine: no banner
-    find(shown({ view: FULL, context: guildDown }), 'input')[0].props.onChange!({}); // guild off: that read isn't in the prompt
-    expect(markup({ view: FULL, context: guildDown }).includes('notice')).toBe(false);
+    // Review 2 (C8c): with Include guild data off, the failed guild sharing read still shows the banner and its Try again.
+    for (const context of [guildDown, { ...guildDown, raid: { view: null, error: 'raid gone' } }]) {
+      hooks.state = []; retry.mockReset(); copy.mockReset().mockResolvedValue(undefined);
+      find(shown({ view: FULL, context }), 'input')[0].props.onChange!({});
+      const files = context.raid.error ? 'raid readiness file and your guild sharing status' : 'guild sharing status';
+      expect(markup({ view: FULL, context })).toContain(banner(files, context.raid.error ? 'raid gone hub gone' : 'hub gone')
+        .replace('says Unknown there.', 'says Unknown there, or leaves it out while guild data is off.'));
+      const page = shown({ view: FULL, context }), [again, copyButton] = find(page, 'button');
+      again.props.onClick!(); copyButton.props.onClick!(); await flush();
+      const off = coachPrompt(FULL, shaman, NOW, { ...context, sharing: null });
+      expect([retry.mock.calls.length, copy.mock.calls, find(page, 'textarea')[0].props.value, off.includes('Guild:')]).toEqual([1, [[off]], off, false]);
+    }
     expect([markup({ view: null, error: 'engine stopped', context: CTX }), markup({ view: view([]), context: CTX }).includes('notice')]).toEqual([ERROR('engine stopped'), false]);
   });
 });

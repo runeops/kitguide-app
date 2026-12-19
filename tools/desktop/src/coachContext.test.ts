@@ -22,6 +22,8 @@ const build = (context: CoachContext, name = 'Testa Shaman') => contextSections(
 const ADDONS = ['Your addons:', '- GoldfixMaps: 2.1.0', '- TestBags: Unknown', 'Source: your collection on this PC.'];
 const GUILD = (sharing: string, list = 'Your addon list: 2 addons on this PC') => ['Guild:', `Guild sharing: ${sharing}`, list, 'Source: your guild sharing status and your collection on this PC.'];
 const [COOL_SOURCE, RAID_SOURCE] = ['Source: your profession cooldowns file, 1 h old.', 'Source: your raid readiness file, 3 h old.'];
+const GONE = (state: string) => [`Source: your profession cooldowns file (${state}), age Unknown.`, `Source: your raid readiness file (${state}), age Unknown.`];
+const UNLOADED = 'Source: your collection on this PC (not loaded), age Unknown.';
 
 describe('contextSections', () => {
   it('builds cooldowns, raid readiness, your addons and guild for the chosen character only, in order, each with its source and age', () => {
@@ -37,19 +39,28 @@ describe('contextSections', () => {
   });
   it('says Unknown with a reason for a file not read, unreadable, missing, empty or without the character; guild off leaves Guild out', () => {
     const cases: [Partial<CoachContext>, string, string[], string[]][] = [
-      [{ cooldowns: { view: null, error: '' }, raid: { view: null, error: '' } }, 'Testa Shaman', ["Cooldowns: Unknown (your cooldowns file isn't read yet)."], ["Raid readiness: Unknown (your raid readiness file isn't read yet)."]],
+      [{ cooldowns: { view: null, error: '' }, raid: { view: null, error: '' } }, 'Testa Shaman', ["Cooldowns: Unknown (your cooldowns file isn't read yet).", GONE('not read yet')[0]], ["Raid readiness: Unknown (your raid readiness file isn't read yet).", GONE('not read yet')[1]]],
       [{ cooldowns: { view: COOL, error: 'engine stopped at C:\\x' }, raid: { view: { ...RAID, error: 'bad file' }, error: '' } }, 'Testa Shaman',
-        ["Cooldowns: Unknown (your cooldowns file couldn't be read)."], ["Raid readiness: Unknown (your raid readiness file couldn't be read)."]],
+        ["Cooldowns: Unknown (your cooldowns file couldn't be read).", GONE('unavailable')[0]], ["Raid readiness: Unknown (your raid readiness file couldn't be read).", GONE('unavailable')[1]]],
       [{ cooldowns: { view: { ...COOL, found: false }, error: '' }, raid: { view: { ...RAID, found: false }, error: '' } }, 'Testa Shaman',
-        ['Cooldowns: Unknown (there is no cooldowns file yet).'], ['Raid readiness: Unknown (there is no raid readiness file yet).']],
+        ['Cooldowns: Unknown (there is no cooldowns file yet).', GONE('not found')[0]], ['Raid readiness: Unknown (there is no raid readiness file yet).', GONE('not found')[1]]],
       [{ cooldowns: { view: { ...COOL, rows: [] }, error: '' }, raid: { view: { ...RAID, characters: [], generated_at: '2026-12-07T15:00:00' }, error: '' } }, 'Testa Shaman',
         ['Cooldowns: none listed.', COOL_SOURCE], ['Raid readiness: none listed.', 'Source: your raid readiness file, age Unknown.']],
       [{}, 'Testi Ghost', ["Cooldowns: Unknown (this character isn't in your cooldowns file).", COOL_SOURCE], ["Raid readiness: Unknown (this character isn't in your raid readiness file).", RAID_SOURCE]]];
     for (const [change, name, cooldowns, raid] of cases) expect(build({ ...CTX, ...change }, name).slice(0, 2)).toEqual([cooldowns, raid]);
-    expect(build({ ...CTX, addons: null, sharing: { view: OFF, error: 'gone' } }).slice(2)).toEqual([["Your addons: Unknown (your collection isn't loaded)."],
-      GUILD("Unknown (your guild sharing status couldn't be read)", "Your addon list: Unknown (your collection isn't loaded)")]);
+    // C7b: every section, read or not, ends with its source and an age (an age in words, Unknown, or the Guild line's own age).
+    const states: Partial<CoachContext>[] = [...cases.map(c => c[0]), { addons: null }, { sharing: { view: null, error: 'x' } }, { sharing: { view: null, error: '' } }];
+    for (const change of states) for (const section of build({ ...CTX, ...change })) {
+      expect(section.at(-1)).toMatch(/^Source: your [^]*(\d+ h old|age Unknown)[^]*\.$|^Source: your guild sharing status and your collection on this PC\.$|^Source: your collection on this PC\.$/);
+    }
+    const guildGone = (sharing: string, list: string, collection: string) => ['Guild:', `Guild sharing: ${sharing}`, list,
+      `Source: your guild sharing status (unavailable), age Unknown, and ${collection}.`];
+    expect(build({ ...CTX, addons: null, sharing: { view: OFF, error: 'gone' } }).slice(2)).toEqual([["Your addons: Unknown (your collection isn't loaded).", UNLOADED],
+      guildGone("Unknown (your guild sharing status couldn't be read)", "Your addon list: Unknown (your collection isn't loaded)", UNLOADED.slice(8, -1))]);
     expect(build({ ...CTX, addons: [], sharing: { view: null, error: '' } }).slice(2)).toEqual([['Your addons: none in your collection.', 'Source: your collection on this PC.'],
-      GUILD('Unknown (sharing status not loaded)', 'Your addon list: 0 addons on this PC')]);
+      guildGone('Unknown (sharing status not loaded)', 'Your addon list: 0 addons on this PC', 'your collection on this PC')]);
+    expect(build({ ...CTX, addons: null })[3]).toEqual(GUILD('Not shared', "Your addon list: Unknown (your collection isn't loaded)").map(line =>
+      line.replace('your collection on this PC.', UNLOADED.slice(8))));
     expect(build({ ...CTX, addons: CTX.addons!.slice(1), sharing: { view: { ...OFF, state: 'sharing', observed_at: '2026-12-07T15:00:00Z' }, error: '' } })[3])
       .toEqual(GUILD('Shared · 3 h old · fresh', 'Your addon list: 1 addon on this PC'));
     expect(build({ ...CTX, sharing: null }).map(s => s[0])).toEqual(['Cooldowns:', 'Raid readiness:', 'Your addons:']);
