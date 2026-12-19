@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ request })); // cooldowns.ts (formatCt) imports it; the builder must never call it
 import { coachPrompt, sourceAge } from './coachPrompt';
+import { CAP_BYTES, LEFT_OUT, type CoachContext } from './coachContext';
 import type { SkillsCharacter, SkillsView } from './skills';
 import source from './coachPrompt.ts?raw';
 
@@ -41,7 +42,21 @@ describe('coachPrompt', () => {
   });
   it('is pure: no api import, no clock, no DOM, no clipboard, no colour literal', () => {
     expect(source).not.toMatch(/from '\.\/api'|Date\.now|new Date|document|window|navigator|clipboard|localStorage|fetch\(|invoke|#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
-    expect([...source.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1])).toEqual(['./skills', './roster', './cooldowns', './age']);
+    expect([...source.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1])).toEqual(['./skills', './roster', './cooldowns', './age', './coachContext', './coachContext']);
     expect(source).toContain("import type { SkillsCharacter, SkillsView } from './skills';");
+  });
+  it('with no context is exactly the slice 1 text; with context the sections go after Source in order and the closing question stays last', () => {
+    const slice1 = build(shaman).split('\n'), none = { view: null, error: '' };
+    expect(coachPrompt(view('2026-12-07T15:00:00Z'), shaman, NOW, undefined).replace(/ /g, ' ')).toBe(build(shaman));
+    const context: CoachContext = { cooldowns: none, raid: { view: null, error: 'x' }, addons: null, sharing: none };
+    expect(coachPrompt(view('2026-12-07T15:00:00Z'), shaman, NOW, context).replace(/ /g, ' ').split('\n')).toEqual([...slice1.slice(0, 7),
+      '', "Cooldowns: Unknown (your cooldowns file isn't read yet).", '', "Raid readiness: Unknown (your raid readiness file couldn't be read).",
+      '', "Your addons: Unknown (your collection isn't loaded).", '', 'Guild:', 'Guild sharing: Unknown (sharing status not loaded)',
+      "Your addon list: Unknown (your collection isn't loaded)", 'Source: your guild sharing status and your collection on this PC.', ...slice1.slice(7)]);
+    const big = Array.from({ length: 900 }, (_, i) => ({ id: `${i}`, name: `Goldfix Addon ${i}`, version: '1.0.0' })); // about 20 KB of addon lines
+    const capped = coachPrompt(view('2026-12-07T15:00:00Z'), shaman, NOW, { ...context, addons: big }).replace(/\u202f/g, ' ').split('\n');
+    expect([capped.slice(-3), capped.includes('Your addons:'), capped.includes('Guild:'), capped.slice(0, 7).join('\n') === slice1.slice(0, 7).join('\n')])
+      .toEqual([[LEFT_OUT, ...slice1.slice(7)], false, false, true]);
+    expect(new TextEncoder().encode(capped.join('\n')).length).toBeLessThanOrEqual(CAP_BYTES);
   });
 });

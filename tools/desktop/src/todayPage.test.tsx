@@ -3,7 +3,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 // @ts-expect-error -- Vitest runs on Node; the desktop tsconfig carries no Node types (as in libraryView.test.ts).
 import { readFileSync } from 'node:fs';
-const request = vi.hoisted(() => vi.fn()); // loadSkills sends request('skills_view'); nothing else may be sent
+const request = vi.hoisted(() => vi.fn()); // the four load calls send their view actions; nothing else may be sent
 vi.mock('./api', () => ({ request }));
 // No DOM here, so the hooks run on a stand-in: state slots in call order (reset per render), one ref, effects run by hand.
 const hooks = vi.hoisted(() => ({ state: [] as unknown[], at: 0, ref: null as { current: unknown } | null, effects: [] as (() => () => void)[] }));
@@ -14,6 +14,8 @@ vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: u
 import TodayPage, { TodayView } from './TodayPage';
 import { coachPrompt } from './coachPrompt';
 import type { SkillsCharacter, SkillsView } from './skills';
+import type { CoachContext } from './coachContext';
+import contextSource from './coachContext.ts?raw';
 import pageSource from './TodayPage.tsx?raw';
 import promptSource from './coachPrompt.ts?raw';
 import appSource from './App.tsx?raw';
@@ -25,7 +27,9 @@ const view = (characters: SkillsCharacter[], extra: Partial<SkillsView> = {}): S
 const NOW = Date.parse('2026-12-07T18:00:00Z');
 const FULL = view([shaman, druid, ghost]); // file order, not sorted
 const retry = vi.fn(), copy = vi.fn();
-type Props = { view: SkillsView | null; error?: string; copy?: (text: string) => Promise<unknown> };
+type Props = { view: SkillsView | null; error?: string; copy?: (text: string) => Promise<unknown>; context?: CoachContext };
+const SHARING = { state: 'off' as const, reason: null, source: null, observed_at: null, received_at: null, expires_at: null };
+const CTX: CoachContext = { cooldowns: { view: null, error: 'gone' }, raid: { view: null, error: '' }, addons: [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }], sharing: { view: SHARING, error: '' } };
 const shown = ({ error = '', ...props }: Props) => { hooks.at = 0; return TodayView({ error, onRetry: retry, now: NOW, copy, ...props }); };
 const markup = ({ error = '', ...props }: Props) => { hooks.at = 0; return renderToStaticMarkup(<TodayView error={error} onRetry={retry} now={NOW} copy={copy} {...props} />).replace(/&#x27;/g, "'"); };
 type Found = ReactElement<{ children?: ReactNode; onClick?: () => void; onChange?: (event: object) => void; value?: unknown }>;
@@ -87,29 +91,49 @@ describe('TodayView', () => {
     expect(markup({ view: view([ghost]) })).toContain('Professions: Unknown\nGold: Unknown\nLast saved: Unknown');
     find(shown({ view: FULL }), 'select')[0].props.onChange!({ target: { value: '2' } }); expect(copy).not.toHaveBeenCalled();
   });
+  it('with context: Include guild data is on by default and unchecking leaves Guild out, unsaved; a failed read keeps the prompt; Copy copies the shown text', async () => {
+    const box = () => find(shown({ view: FULL, context: CTX }), 'textarea')[0].props.value as string;
+    expect(markup({ view: FULL, context: CTX })).toContain('</select></label><label class="checkbox"><input type="checkbox" checked=""/>Include guild data</label><textarea');
+    expect([box(), box().includes('\nGuild:\n'), box().includes("Cooldowns: Unknown (your cooldowns file couldn't be read).")]).toEqual([coachPrompt(FULL, shaman, NOW, CTX), true, true]);
+    find(shown({ view: FULL, context: CTX }), 'input')[0].props.onChange!({});
+    expect([box(), box().includes('Guild:'), markup({ view: FULL, context: CTX }).includes('<input type="checkbox"/>Include guild data')])
+      .toEqual([coachPrompt(FULL, shaman, NOW, { ...CTX, sharing: null }), false, true]);
+    find(shown({ view: FULL, context: CTX, copy }), 'button')[0].props.onClick!(); await flush();
+    expect(copy.mock.calls).toEqual([[box()]]);
+    expect(markup({ view: FULL }).includes('Include guild data')).toBe(false); // no context passed: the slice 1 page exactly
+  });
 });
 describe('TodayPage', () => {
-  it('reads skills_view on open, focus and Try again only, never copies, and ignores a late result after closing', async () => {
-    const listeners: Record<string, () => void> = {};
+  it('reads the four views on open, focus and Try again only, never the tick or a copy, passes the collection, and ignores a late result', async () => {
+    const listeners: Record<string, () => void> = {}, packages = [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }];
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
     vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: (name: string) => { delete listeners[name]; } });
-    const page = () => { hooks.at = 0; return TodayPage() as ReactElement<Props & { onRetry: () => void }>; };
-    request.mockResolvedValueOnce(FULL).mockRejectedValueOnce(new Error('gone')).mockResolvedValueOnce(view([]));
+    const page = () => { hooks.at = 0; return TodayPage({ packages }) as ReactElement<Props & { onRetry: () => void }>; };
+    const COOL = { found: true, name: 'c.json', generated_at: '2026-12-07T17:00:00Z', rows: [], error: '' };
+    const answers: Record<string, unknown> = { skills_view: FULL, cooldowns_view: COOL, raid_readiness_view: new Error('raid gone'), guild_sharing_status: SHARING };
+    request.mockImplementation((action: string) => answers[action] instanceof Error ? Promise.reject(answers[action]) : Promise.resolve(answers[action]));
     expect(page().props.view).toBeNull(); const stop = hooks.effects[0](); await flush();
-    expect(page().props.view).toBe(FULL);
-    listeners.focus(); await flush();
+    expect([page().props.view, page().props.context]).toEqual([FULL, { cooldowns: { view: COOL, error: '' }, raid: { view: null, error: 'raid gone' }, addons: packages, sharing: { view: SHARING, error: '' } }]);
+    expect(markup(page().props)).toContain("Raid readiness: Unknown (your raid readiness file couldn't be read)."); // the prompt stays, its section says Unknown
+    answers.skills_view = new Error('gone'); listeners.focus(); await flush();
     expect([page().props.view, page().props.error]).toEqual([FULL, 'gone']);
-    page().props.onRetry(); stop(); await flush(); // closed before the read came back
+    answers.skills_view = view([]); page().props.onRetry(); stop(); await flush(); // closed before the reads came back
     expect([page().props.view, page().props.error, listeners.focus]).toEqual([FULL, 'gone', undefined]);
-    expect(request.mock.calls).toEqual([['skills_view'], ['skills_view'], ['skills_view']]);
+    expect(request.mock.calls).toEqual(Array(3).fill([['skills_view'], ['cooldowns_view'], ['raid_readiness_view'], ['guild_sharing_status']]).flat());
     expect(copy).not.toHaveBeenCalled(); vi.unstubAllGlobals();
   });
 });
 describe('sources, nav and style', () => {
-  it('the new sources write nothing but the one clipboard call, set no timer and hold no colour literal', () => {
-    const banned = /CVar|Config\.wtf|WTF|SavedVariables|AddOns|localStorage|sessionStorage|cookie|fetch\(|XMLHttpRequest|WebSocket|invoke|request\(|setTimeout|setInterval/i;
-    for (const source of [pageSource, promptSource]) expect(source).not.toMatch(new RegExp(`${banned.source}|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i'));
+  it('the new sources write nothing but the one clipboard call, read only the four views, set no timer and hold no colour literal', () => {
+    // AddOns (the game folder) is matched with its case, so the section title "Your addons" may appear; every other word ignores case.
+    const banned = /CVar|Config\.wtf|WTF|SavedVariables|localStorage|sessionStorage|cookie|fetch\(|XMLHttpRequest|WebSocket|invoke|request\(|setTimeout|setInterval|_tick|tickSharing|refreshSharing|useGuildSharing/i;
+    for (const source of [pageSource, promptSource, contextSource]) {
+      expect(source).not.toMatch(new RegExp(`${banned.source}|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i'));
+      expect(source).not.toMatch(/AddOns|Interface\\/);
+    }
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
+    expect([...pageSource.matchAll(/^import \{ ([^}]+) \} from '([^']+)';$/gm)].map(m => `${m[2]} ${m[1]}`)).toEqual(['react useCallback, useEffect, useRef, useState',
+      './skills loadSkills', './cooldowns loadCooldowns', './raidReadiness loadRaidReadiness', './GuildSharingStatus loadSharing', './coachPrompt coachPrompt']);
   });
   it('App adds Today directly before Alt roster and its route before the welcome check, leaving the Page line', () => {
     // A Windows checkout may turn App.tsx into CRLF, so the two-line nav pin reads it with line endings made LF.
@@ -119,14 +143,14 @@ describe('sources, nav and style', () => {
       for (const line of ["type Page = 'updates' | 'collection' | 'settings' | 'features' | 'professions' | 'raid';", "import TodayPage from './TodayPage';"]) expect(source).toContain(line);
       expect(at('</span> Guild</button>')).toBeGreaterThan(-1);
       expect(at(nav)).toBeGreaterThan(at('</span> Guild</button>'));
-      expect([at(": page === 'roster' ? <RosterPage />"), at(": page === 'today' ? <TodayPage />"), at(': !data?.game ? <section className="welcome">')]
+      expect([at(": page === 'roster' ? <RosterPage />"), at(": page === 'today' ? <TodayPage packages={data?.packages ?? null} />"), at(': !data?.game ? <section className="welcome">')]
         .every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);
     }
   });
-  it('styles only the picker and the prompt box, with tokens and a visible focus', () => {
+  it('styles only the picker, the prompt box and the guild checkbox, with tokens and a visible focus', () => {
     const css: string = readFileSync(new URL('./style.css', import.meta.url), 'utf8'), rules = (source: string) => source.split(/\r?\n/).filter(line => line.includes('.today'));
     expect(rules(css)).toEqual(['.today select{background:var(--field);border:1px solid var(--border);border-radius:var(--radius-md);color:var(--text);padding:var(--space-2)}'
-      + '.today select:focus-visible{outline:2px solid var(--gold)}.today textarea{min-height:calc(var(--space-7) * 5)}']);
+      + '.today select:focus-visible{outline:2px solid var(--gold)}.today textarea{min-height:calc(var(--space-7) * 5)}', '.today .checkbox{margin:var(--space-3) 0}']);
     expect(rules(css.replace(/\r?\n/g, '\r\n'))).toEqual(rules(css));
     expect(rules(css).join('')).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|outline:none/i);
   });

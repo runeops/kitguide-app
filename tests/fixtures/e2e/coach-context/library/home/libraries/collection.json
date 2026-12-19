@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "packages": {
+    "a28b3b0ffb8a4a4aefaf31694ed32442": {"name": "GoldfixTimers", "source": "https://github.com/example/GoldfixTimers", "version": "1.4.2", "asset": null, "folders": {"GoldfixTimers": "3244792011c65c05455f80e1d6b81ff8bd50234ea8af0acb361bce0ff12830b1"}, "archive_sha256": "61b571d32879dd8e5e74f62633ca5748dc5a39d9c0ed2bbb1c17c3fb6db0b552"},
+    "ac9b5968f6b86e468456c973b5bbba15": {"name": "TestBags", "source": "https://github.com/example/TestBags", "version": "3.0.1", "asset": null, "folders": {"TestBags": "fc4e8fd0edf2e8fe05e89e5a3c7f812cbb018a61932817bf765d1edb51199f68"}, "archive_sha256": "a54f4a1bc2bdb657b83c442eeba684c5dada12e088dc50c8b6c4a021e8572f86"},
+    "102e947f257f3c5bed613379bc5d146c": {"name": "GoldfixMaps", "source": "https://github.com/example/GoldfixMaps", "version": "2.1.0", "asset": null, "folders": {"GoldfixMaps": "b9156e49d56eb790ad1b99f05cdcd37c457fdeb8934d297ad9349a39c7bd0f22"}, "archive_sha256": "6ef57cb0ab65e3484900eaa62038b3b690c70eea947cd6e255421b18d43ae93a"}
+  },
+  "pending": null
+}

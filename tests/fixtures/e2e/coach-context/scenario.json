@@ -1,0 +1,24 @@
+{
+  "id": "coach-context",
+  "description": "The Today page at noon CT on Mon, Dec 7, with the baseline skills and cooldowns files, the vendored raid readiness example and a saved collection of three Goldfix and Test addons seeded from library/ (as in guild-matrix-library). The first character is chosen, the Include guild data switch shows (on by default) and nothing is copied until the button is clicked. The page text the gate reads leaves out a text box's contents, so the cooldowns, raid readiness, addons and guild sections of the prompt are proven by vitest and seen in the screenshot.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "raid-readiness-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-skills-2026-12-07.json", "as": "profession-skills-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-cooldowns-2026-12-07.json", "as": "profession-cooldowns-2026-12-07.json"}
+  ],
+  "pages": [{
+    "id": "today", "nav": "Today", "wait_for": "Include guild data",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+    "expect": [
+      {"block": ["Copy a coach prompt", null],
+       "contains": ["Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.",
+                    "Character", "Testo Druid", "Testa Shaman", "Testi Ghost", "Include guild data", "Copy coach prompt"],
+       "absent": ["Copied.", "Couldn't copy", "Couldn't read", "Reading your profession skills file", "No characters yet", "No profession skills file yet"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testo Druid\"",
+                 "profession-skills-2026-12-07.json#/characters/1/display_name=\"Testa Shaman\"",
+                 "profession-skills-2026-12-07.json#/characters/2/display_name=\"Testi Ghost\""]},
+      {"block": ["Coach", "Copy a coach prompt"], "contains": ["Coach", "Today"]}
+    ]
+  }]
+}
