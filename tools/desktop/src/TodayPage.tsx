@@ -22,12 +22,14 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // page is open) adds or leaves out the Guild section. The banner lists failedReads, the classifier the prompt sections use,
 // so a read is listed exactly when its section says it couldn't be read; the prompt and Copy stay usable.
 // Only a successful copy is recorded, with the click's text and character; a failed record keeps Copied and adds a notice.
+// Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
+// one chain, so records keep click order. reread is the open page's log read, run after each record settles.
+const order = { click: 0, copies: Promise.resolve() as Promise<unknown>, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
 export function TodayView({ view, error, onRetry, now = Date.now(), copy, context, log, record }: TodayProps) {
   const [chosen, setChosen] = useState(0);
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
   const [guild, setGuild] = useState(true);
   const [unrecorded, setUnrecorded] = useState(false);
-  const [order] = useState({ click: 0, last: Promise.resolve() as Promise<unknown> });
   const full = context && { ...context, guild };
   const failed = full ? failedReads(full) : [];
   const problem = error || view?.error || '';
@@ -39,7 +41,7 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   // Each click takes its record slot before its copy settles, so records keep click order; only the latest click's failure shows.
   const onCopy = () => { const click = ++order.click, text = prompt, who = people[at].display_name; setUnrecorded(false);
     const wrote = new Promise(resolve => resolve(write(text))); wrote.then(() => setCopied({ text, ok: true }), () => setCopied({ text, ok: false }));
-    order.last = order.last.then(() => wrote).then(() => record?.(text, who).catch(() => { if (click === order.click) setUnrecorded(true); }), () => undefined); };
+    order.copies = order.copies.then(() => wrote).then(() => record?.(text, who).catch(() => { if (click === order.click) setUnrecorded(true); }), () => undefined); };
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
     <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
@@ -71,11 +73,11 @@ const why = (reason: unknown) => (reason instanceof Error ? reason.message : Str
 // Loads skills_view, cooldowns_view, raid_readiness_view and guild_sharing_status (never the tick that sends) when it opens,
 // when the window regains focus and on Check again or Try again, like the Alt roster. No timer. Each read fills only its
 // own slot, so one failing never hides another. The collection is the one the App already loaded.
-// What Kitguide shared is read with them (a failure drops the old list) and after each record; records chain in click order.
+// What Kitguide shared is read with them (a failure drops the old list) and after each record; records chain in click order, even across a remount.
 export default function TodayPage({ packages }: { packages: Packages | null }) {
   const [reads, setReads] = useState<Reads>({ skills: NONE, cooldowns: NONE, raid: NONE, sharing: NONE });
   const [log, setLog] = useState<Read<SharedView>>(NONE);
-  const [queue] = useState({ last: Promise.resolve() as Promise<unknown>, read: 0 });
+  const [queue] = useState({ read: 0 });
   const alive = useRef(true);
   const readLog = useCallback(() => { const n = ++queue.read, latest = () => alive.current && n === queue.read; // a late older read never wins
     void loadSharedLog().then(view => { if (latest()) setLog({ view, error: null }); }, reason => { if (latest()) setLog({ view: null, error: why(reason) }); }); }, [queue]);
@@ -83,9 +85,9 @@ export default function TodayPage({ packages }: { packages: Packages | null }) {
     view => { if (alive.current) setReads(old => ({ ...old, [key]: { view, error: null } })); },
     reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: why(reason) } })); })); readLog(); }, [readLog]);
   const record = (text: string, character: string) => {
-    const sent = queue.last.then(() => appendShared(sharedEntry(text, character))); queue.last = sent.then(readLog, readLog); return sent; };
+    const sent = order.records.then(() => appendShared(sharedEntry(text, character))); order.records = sent.then(() => order.reread(), () => order.reread()); return sent; };
   useEffect(() => {
-    alive.current = true;
+    alive.current = true; order.reread = readLog;
     load();
     window.addEventListener('focus', load);
     return () => { alive.current = false; window.removeEventListener('focus', load); };

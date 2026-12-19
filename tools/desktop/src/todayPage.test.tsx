@@ -227,8 +227,8 @@ describe('What Kitguide shared', () => {
     expect([record.mock.calls.length, markup(props()).includes(FAILED)]).toEqual([1, true]);
     record.mockImplementationOnce(() => Promise.reject(new Error('disk'))); find(shown(props()), 'button')[0].props.onClick!(); await flush(); await flush(); // W4
     expect([record.mock.calls.length, markup(props()).includes(`<p role="status">${COPIED}</p>${NOTICE}`)]).toEqual([2, true]);
-    copy.mockImplementationOnce(() => new Promise(() => undefined)); find(shown(props()), 'button')[0].props.onClick!();
-    expect([markup(props()).includes('couldn\'t record'), record.mock.calls.length]).toEqual([false, 2]); // cleared by the next click, never retried
+    let late = () => undefined as void; copy.mockImplementationOnce(() => new Promise((_, reject) => { late = () => reject(new Error('late')); })); find(shown(props()), 'button')[0].props.onClick!();
+    expect([markup(props()).includes('couldn\'t record'), record.mock.calls.length]).toEqual([false, 2]); late(); await flush(); // cleared by the next click, never retried; the order chain is shared, so settle it
   });
   it('W1/W5/W6/U10: records chain in click order, each the sharedEntry of its copy, and the log is read again after each settles; a failed re-read drops the list; a late older read never wins', async () => {
     vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
@@ -237,7 +237,7 @@ describe('What Kitguide shared', () => {
     const appends = [() => new Promise((_, reject) => { release = () => reject(new Error('disk')); }), () => Promise.resolve({ logged: true })];
     request.mockImplementation((action: string) => action === 'coach_shared_log_append' ? appends.shift()!() : action === 'coach_shared_log_view' ? logView() : Promise.resolve(null));
     const logCalls = () => request.mock.calls.filter(([action]) => String(action).startsWith('coach_shared_log'));
-    page(); hooks.effects[0](); await flush();
+    page(); const unmount = hooks.effects[0](); await flush();
     expect([page().props.log, logCalls()]).toEqual([{ view: OK, error: null }, [['coach_shared_log_view']]]);
     const first = page().props.record!('Character: one', 'Testa Shaman'), second = page().props.record!('Character: two', 'Testo Druid'); await flush();
     expect(logCalls().length).toBe(2); // the second waits for the first
@@ -250,12 +250,17 @@ describe('What Kitguide shared', () => {
     const reads: ((answer: unknown) => void)[] = []; logView = () => new Promise((resolve, reject) => reads.push(a => a instanceof Error ? reject(a) : resolve(a)));
     page().props.onRetry(); page().props.onRetry(); reads[1](OK); await flush(); reads[0](new Error('late')); await flush(); const kept = page().props.log; // a late older read never wins
     page().props.onRetry(); page().props.onRetry(); reads[3](new Error('new')); await flush(); reads[2]({ ...OK, entries: [REC] }); await flush();
-    expect([dropped, kept, page().props.log]).toEqual([{ view: null, error: NO_DETAILS }, { view: OK, error: null }, { view: null, error: 'new' }]); vi.unstubAllGlobals();
+    expect([dropped, kept, page().props.log]).toEqual([{ view: null, error: NO_DETAILS }, { view: OK, error: null }, { view: null, error: 'new' }]);
+    let views = 0; const holds: (() => void)[] = []; logView = () => Promise.resolve({ ...OK, skipped: views++ }); appends.push(...[3, 4].map(() => () => new Promise(resolve => holds.push(() => resolve({ logged: true }))))); // W5/W6 across a remount
+    const third = page().props.record!('Character: three', 'Testa Shaman'); unmount(); hooks.state = []; hooks.ref = null; hooks.effects = []; page(); hooks.effects[0](); const fourth = page().props.record!('Character: four', 'Testo Druid'); await flush();
+    const waiting = holds.length; holds[0](); await flush(); const between = page().props.log; holds[1](); await third; await fourth; await flush(); // the open page reads the log again after the record from before the remount
+    expect([waiting, between, logCalls().slice(-5).map(([action, entry]) => entry?.character ?? action), page().props.log]).toEqual([1, { view: { ...OK, skipped: 1 }, error: null },
+      ['coach_shared_log_view', 'Testa Shaman', 'coach_shared_log_view', 'Testo Druid', 'coach_shared_log_view'], { view: { ...OK, skipped: 2 }, error: null }]); vi.unstubAllGlobals();
   });
   it('W4-W6: records keep click order when a later copy settles first, and an earlier record failure never re-shows the notice after a newer click', async () => {
     const record = vi.fn((_text: string, _who: string) => Promise.resolve() as Promise<unknown>), props = () => ({ view: FULL, record, log: { view: OK, error: null } }), click = () => find(shown(props()), 'button')[0].props.onClick!();
-    const answers: (() => void)[] = []; copy.mockImplementation(() => new Promise<void>(resolve => answers.push(resolve))); click(); find(shown(props()), 'select')[0].props.onChange!({ target: { value: '1' } }); click();
-    answers[1](); await flush(); const early = [...record.mock.calls]; answers[0](); await flush(); expect([early, record.mock.calls]).toEqual([[], [[coachPrompt(FULL, shaman, NOW), 'Testa Shaman'], [coachPrompt(FULL, druid, NOW), 'Testo Druid']]]); // W6: the second click's copy settled first
+    for (const remount of [false, true]) { const answers: (() => void)[] = []; hooks.state = []; record.mockClear(); copy.mockImplementation(() => new Promise<void>(resolve => answers.push(resolve))); click(); if (remount) hooks.state = []; find(shown(props()), 'select')[0].props.onChange!({ target: { value: '1' } }); click();
+      answers[1](); await flush(); const early = [...record.mock.calls]; answers[0](); await flush(); expect([early, record.mock.calls]).toEqual([[], [[coachPrompt(FULL, shaman, NOW), 'Testa Shaman'], [coachPrompt(FULL, druid, NOW), 'Testo Druid']]]); } // W6: the second click's copy settled first, also with a fresh TodayView (leaving Today and coming back) between the clicks
     let fail = () => undefined as void; copy.mockReset().mockResolvedValue(undefined); record.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('disk')); }));
     click(); await flush(); click(); await flush(); const waiting = record.mock.calls.length; fail(); await flush(); // W4/W5: the first record fails after the second click
     expect([waiting, record.mock.calls.length, markup(props()).includes("couldn't record"), markup(props()).includes(COPIED)]).toEqual([3, 4, false, true]);
