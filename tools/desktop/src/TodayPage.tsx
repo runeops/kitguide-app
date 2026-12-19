@@ -9,8 +9,8 @@ import { loadSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
 import { coachPrompt } from './coachPrompt';
 import { failedReads, type CoachContext, type Packages, type Read } from './coachContext';
-import { appendShared, loadSharedLog, sharedEntry, type SharedView } from './sharedLog';
-import SharedLog from './SharedLog';
+import { appendShared, loadSharedLog, sharedEntry, type SharedView } from './sharedLog.ts';
+import SharedLog from './SharedLog.tsx';
 
 type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
   context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (text: string, character: string) => Promise<unknown> };

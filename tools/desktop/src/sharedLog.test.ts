@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ request }));
-import { appendShared, loadSharedLog, oneLine, sharedEntry } from './sharedLog';
+import { appendShared, loadSharedLog, oneLine, sharedEntry } from './sharedLog.ts';
 import { coachPrompt } from './coachPrompt';
 import { LEFT_OUT, type CoachContext } from './coachContext';
 import type { SkillsView } from './skills';

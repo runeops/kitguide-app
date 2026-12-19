@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 // @ts-expect-error -- Vitest runs on Node; the desktop tsconfig carries no Node types (as in libraryView.test.ts).
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 const request = vi.hoisted(() => vi.fn()); // the four load calls send their view actions; nothing else may be sent
 vi.mock('./api', () => ({ request }));
 // No DOM here, so the hooks run on a stand-in: state slots in call order (reset per render), one ref, effects run by hand.
@@ -22,7 +22,7 @@ import promptSource from './coachPrompt.ts?raw';
 import appSource from './App.tsx?raw';
 import sharedSource from './sharedLog.ts?raw';
 import sharedViewSource from './SharedLog.tsx?raw';
-import { sharedEntry, type SharedRecord, type SharedView } from './sharedLog';
+import { sharedEntry, type SharedRecord, type SharedView } from './sharedLog.ts';
 const shaman: SkillsCharacter = { display_name: 'Testa Shaman', updated: 1796600000, professions: [{ name: 'Skinning', skill: 280, max: 300 }], history: null };
 const druid: SkillsCharacter = { display_name: 'Testo Druid', updated: 1796500000, professions: [{ name: 'Tailoring', skill: 150, max: null }], history: null };
 const ghost: SkillsCharacter = { display_name: 'Testi Ghost', updated: null, professions: null, history: null };
@@ -261,8 +261,15 @@ describe('sources, nav and style', () => {
     for (const source of [pageSource, contextSource, logCalls, sharedViewSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
     expect([...new Set(pageSource.match(/\bload[A-Z]\w*/g))]).toEqual(['loadSkills', 'loadCooldowns', 'loadRaidReadiness', 'loadSharing', 'loadSharedLog']);
-    expect([pageSource.match(/from '\.\/[sS]haredLog'/g), sharedSource.match(/request\b/g)?.length, (sharedSource + sharedViewSource).match(/clipboard|writeText/)])
-      .toEqual([["from './sharedLog'", "from './SharedLog'"], 3, null]);
+    expect([pageSource.match(/from '\.\/[sS]haredLog\.tsx?'/g), sharedSource.match(/request\b/g)?.length, (sharedSource + sharedViewSource).match(/clipboard|writeText/)])
+      .toEqual([["from './sharedLog.ts'", "from './SharedLog.tsx'"], 3, null]);
+  });
+  it('every relative import finds the same file on a case-insensitive Windows disk, where ./SharedLog would load sharedLog.ts', () => {
+    const files: string[] = readdirSync(new URL('./', import.meta.url)), exts = ['', '.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+    const find = (spec: string, same: (a: string, b: string) => boolean) => exts.map(ext => files.find(f => same(f, spec + ext))).find(Boolean);
+    const specs: string[] = files.filter(f => /\.tsx?$/.test(f)).flatMap(f => [...readFileSync(new URL(`./${f}`, import.meta.url), 'utf8').matchAll(/from '\.\/([^'/?]+)/g)].map(m => m[1]));
+    expect(specs).toContain('SharedLog.tsx');
+    expect(specs.filter(spec => find(spec, (a, b) => a === b) !== find(spec, (a, b) => a.toLowerCase() === b.toLowerCase()))).toEqual([]);
   });
   it('App adds Today directly before Alt roster and its route before the welcome check, leaving the Page line', () => {
     // A Windows checkout may turn App.tsx into CRLF, so the two-line nav pin reads it with line endings made LF.

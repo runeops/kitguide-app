@@ -1,5 +1,5 @@
 import type { Read } from './coachContext';
-import { GROUP_LABELS, oneLine, type SharedView } from './sharedLog';
+import { GROUP_LABELS, oneLine, type SharedView } from './sharedLog.ts';
 
 const skippedLine = (count: number) => count === 1 ? '1 unreadable line in the log was skipped.' : `${count} unreadable lines in the log were skipped.`;
 
