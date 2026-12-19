@@ -206,6 +206,13 @@ describe('What Kitguide shared', () => {
     expect(new Date(REC.at).toLocaleString()).not.toContain('T18:00:00Z'); // the PC's local time, not the stored text
     for (const view of [null, OK, { entries: [REC], skipped: 1, older: true }]) expect(block(view)).not.toMatch(/<button|<a |Clear|Delete|Export/i);
   });
+  it('U2b: no entries, nothing skipped, older true says older entries are not shown, never "Nothing shared yet" or "No readable entries"', () => {
+    const older = block({ entries: [], skipped: 0, older: true });
+    expect(older).toBe(`${INTRO}<p role="status">No recent entries to show; older entries aren't shown.</p><small>Older entries are kept in the log file but aren't shown here.</small></div>`);
+    expect(older).not.toMatch(/Nothing shared yet|No readable entries/);
+    expect(block({ entries: [], skipped: 2, older: true })).toBe(`${INTRO}<p role="status">No readable entries in the log.</p>${SKIPPED(2)}`
+      + '<small>Older entries are kept in the log file but aren\'t shown here.</small></div>'); // U5 with older true stays U5
+  });
   it('U7/U8: a failed read is the banner with one-line Details and no button; the prompt and Copy stay, and a failed skills read keeps the log', () => {
     expect(block(null, 'engine\nstopped')).toBe(`${INTRO}<div class="notice error" role="alert"><p>Couldn't read what Kitguide shared. The list isn't shown. Your copies still work.</p>`
       + '<details><summary>Details</summary>engine stopped</details></div></div>');

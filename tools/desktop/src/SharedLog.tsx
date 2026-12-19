@@ -13,7 +13,7 @@ export default function SharedLog({ read }: { read: Read<SharedView> }) {
       <details><summary>Details</summary>{oneLine(error)}</details></div>
       : view === null ? <p role="status">Reading what Kitguide shared.</p>
       : view.entries.length === 0 && view.skipped === 0 && !view.older ? <p>Nothing shared yet. After you copy a coach prompt, it is listed here.</p>
-      : <>{view.entries.length === 0 ? <p role="status">No readable entries in the log.</p> : <ul>{view.entries.map((entry, index) => <li key={index}>
+      : <>{view.entries.length === 0 ? <p role="status">{view.skipped > 0 ? 'No readable entries in the log.' : "No recent entries to show; older entries aren't shown."}</p> : <ul>{view.entries.map((entry, index) => <li key={index}>
           <div>{`${new Date(entry.at).toLocaleString()} · Copied coach prompt · ${oneLine(entry.character)}`}</div>
           <div>{`Included: ${entry.groups.map(group => GROUP_LABELS[group]).join(', ')}${entry.trimmed ? ' · Some context was left out (16 KB limit)' : ''} · ${entry.bytes} bytes`}</div>
           {entry.sources.map((source, at) => <small key={at}>{oneLine(source.line)}</small>)}</li>)}</ul>}
