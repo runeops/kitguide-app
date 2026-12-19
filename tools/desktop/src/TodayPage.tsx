@@ -9,9 +9,11 @@ import { loadSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
 import { coachPrompt } from './coachPrompt';
 import { failedReads, type CoachContext, type Packages, type Read } from './coachContext';
+import { appendShared, loadSharedLog, sharedEntry, type SharedView } from './sharedLog';
+import SharedLog from './SharedLog';
 
 type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
-  context?: Omit<CoachContext, 'guild'> };
+  context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (text: string, character: string) => Promise<unknown> };
 
 // Today: one character's coach prompt, read-only, from the profession skills file. The shown text is the preview and the
 // Copy click is the only thing that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
@@ -19,10 +21,12 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // only shows while that same prompt is on screen. With a context, "Include guild data" (on by default, kept only while the
 // page is open) adds or leaves out the Guild section. The banner lists failedReads, the classifier the prompt sections use,
 // so a read is listed exactly when its section says it couldn't be read; the prompt and Copy stay usable.
-export function TodayView({ view, error, onRetry, now = Date.now(), copy, context }: TodayProps) {
+// Only a successful copy is recorded, with the click's text and character; a failed record keeps Copied and adds a notice.
+export function TodayView({ view, error, onRetry, now = Date.now(), copy, context, log, record }: TodayProps) {
   const [chosen, setChosen] = useState(0);
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
   const [guild, setGuild] = useState(true);
+  const [unrecorded, setUnrecorded] = useState(false);
   const full = context && { ...context, guild };
   const failed = full ? failedReads(full) : [];
   const problem = error || view?.error || '';
@@ -31,7 +35,8 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   const prompt = view !== null && people.length > 0 ? coachPrompt(view, people[at], now, full) : '';
   const write = copy ?? ((text: string) => navigator.clipboard.writeText(text));
   // A missing copy API throws inside the executor, so it becomes the failure text like a rejection, never a thrown error.
-  const onCopy = () => void new Promise(resolve => resolve(write(prompt))).then(() => setCopied({ text: prompt, ok: true }), () => setCopied({ text: prompt, ok: false }));
+  const onCopy = () => { setUnrecorded(false); void new Promise(resolve => resolve(write(prompt))).then(() => { setCopied({ text: prompt, ok: true });
+    record?.(prompt, people[at].display_name).catch(() => setUnrecorded(true)); }, () => setCopied({ text: prompt, ok: false })); };
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
     <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
@@ -48,7 +53,9 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
         {context ? <label className="checkbox"><input type="checkbox" checked={guild} onChange={() => setGuild(on => !on)} />Include guild data</label> : null}
         <textarea readOnly aria-label="Coach prompt" value={prompt} />
         <button className="primary" onClick={onCopy}>Copy coach prompt</button>
-        {copied !== null && copied.text === prompt ? <p role="status">{copied.ok ? 'Copied. Paste it into ChatGPT or another chatbot.' : "Couldn't copy the prompt. Select the text above and copy it."}</p> : null}</>}
+        {copied !== null && copied.text === prompt ? <p role="status">{copied.ok ? 'Copied. Paste it into ChatGPT or another chatbot.' : "Couldn't copy the prompt. Select the text above and copy it."}</p> : null}
+        {unrecorded ? <p className="notice" role="status">Copied, but Kitguide couldn't record it in What Kitguide shared.</p> : null}</>}
+    {log ? <SharedLog read={log} /> : null}
   </section>;
 }
 
@@ -61,18 +68,25 @@ const why = (reason: unknown) => (reason instanceof Error ? reason.message : Str
 // Loads skills_view, cooldowns_view, raid_readiness_view and guild_sharing_status (never the tick that sends) when it opens,
 // when the window regains focus and on Check again or Try again, like the Alt roster. No timer. Each read fills only its
 // own slot, so one failing never hides another. The collection is the one the App already loaded.
+// What Kitguide shared is read with them (a failure drops the old list) and after each record; records chain in click order.
 export default function TodayPage({ packages }: { packages: Packages | null }) {
   const [reads, setReads] = useState<Reads>({ skills: NONE, cooldowns: NONE, raid: NONE, sharing: NONE });
+  const [log, setLog] = useState<Read<SharedView>>(NONE);
+  const [queue] = useState({ last: Promise.resolve() as Promise<unknown> });
   const alive = useRef(true);
-  const load = useCallback(() => (Object.keys(LOADS) as (keyof Reads)[]).forEach(key => void LOADS[key]().then(
+  const readLog = useCallback(() => void loadSharedLog().then(view => { if (alive.current) setLog({ view, error: null }); },
+    reason => { if (alive.current) setLog({ view: null, error: why(reason) }); }), []);
+  const load = useCallback(() => { (Object.keys(LOADS) as (keyof Reads)[]).forEach(key => void LOADS[key]().then(
     view => { if (alive.current) setReads(old => ({ ...old, [key]: { view, error: null } })); },
-    reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: why(reason) } })); })), []);
+    reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: why(reason) } })); })); readLog(); }, [readLog]);
+  const record = (text: string, character: string) => {
+    const sent = queue.last.then(() => appendShared(sharedEntry(text, character))); queue.last = sent.then(readLog, readLog); return sent; };
   useEffect(() => {
     alive.current = true;
     load();
     window.addEventListener('focus', load);
     return () => { alive.current = false; window.removeEventListener('focus', load); };
   }, [load]);
-  return <TodayView view={reads.skills.view} error={reads.skills.error ?? ''} onRetry={load}
+  return <TodayView view={reads.skills.view} error={reads.skills.error ?? ''} onRetry={load} log={log} record={record}
     context={{ cooldowns: reads.cooldowns, raid: reads.raid, addons: packages, sharing: reads.sharing }} />;
 }

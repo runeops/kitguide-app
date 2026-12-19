@@ -1,0 +1,22 @@
+{
+  "id": "coach-shared-log",
+  "description": "The Today page at noon CT on Mon, Dec 7, copied from coach-context without its saved collection: the baseline skills and cooldowns files and the vendored raid readiness example, opened with no game selected and nothing copied yet. Below the copy area, What Kitguide shared reads the engine home's empty log and says nothing is shared yet. The gate cannot click, so the copied state and the logged entries are proven by vitest and the engine tests.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "raid-readiness-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-skills-2026-12-07.json", "as": "profession-skills-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-cooldowns-2026-12-07.json", "as": "profession-cooldowns-2026-12-07.json"}
+  ],
+  "pages": [{
+    "id": "today", "nav": "Today", "wait_for": "Nothing shared yet.",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+    "expect": [
+      {"block": ["What Kitguide shared", null],
+       "contains": ["What Kitguide shared", "Each coach prompt you copy is recorded here, on this PC only.", "Nothing shared yet. After you copy a coach prompt, it is listed here."],
+       "absent": ["Copied coach prompt", "Reading what Kitguide shared", "Couldn't read what Kitguide shared", "No readable entries", "unreadable line", "Older entries"]},
+      {"block": ["Copy a coach prompt", "What Kitguide shared"],
+       "contains": ["Character", "Testo Druid", "Include guild data", "Copy coach prompt"], "absent": ["Copied.", "Couldn't copy", "couldn't record"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testo Druid\""]}
+    ]
+  }]
+}

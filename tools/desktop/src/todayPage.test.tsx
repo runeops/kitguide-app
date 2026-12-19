@@ -20,6 +20,9 @@ import contextSource from './coachContext.ts?raw';
 import pageSource from './TodayPage.tsx?raw';
 import promptSource from './coachPrompt.ts?raw';
 import appSource from './App.tsx?raw';
+import sharedSource from './sharedLog.ts?raw';
+import sharedViewSource from './SharedLog.tsx?raw';
+import { sharedEntry, type SharedRecord, type SharedView } from './sharedLog';
 const shaman: SkillsCharacter = { display_name: 'Testa Shaman', updated: 1796600000, professions: [{ name: 'Skinning', skill: 280, max: 300 }], history: null };
 const druid: SkillsCharacter = { display_name: 'Testo Druid', updated: 1796500000, professions: [{ name: 'Tailoring', skill: 150, max: null }], history: null };
 const ghost: SkillsCharacter = { display_name: 'Testi Ghost', updated: null, professions: null, history: null };
@@ -29,7 +32,8 @@ const NOW = Date.parse('2026-12-07T18:00:00Z');
 const FULL = view([shaman, druid, ghost]); // file order, not sorted
 const retry = vi.fn(), copy = vi.fn();
 type Context = Omit<CoachContext, 'guild'>;
-type Props = { view: SkillsView | null; error?: string; copy?: (text: string) => Promise<unknown>; context?: Context };
+type Props = { view: SkillsView | null; error?: string; copy?: (text: string) => Promise<unknown>; context?: Context; log?: { view: SharedView | null; error: string | null };
+  record?: (text: string, character: string) => Promise<unknown> };
 const SHARING: GuildSharing = { state: 'off', reason: null, source: null, observed_at: null, received_at: null, expires_at: null };
 const CTX: Context = { cooldowns: { view: null, error: null }, raid: { view: null, error: null }, addons: [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }], sharing: { view: SHARING, error: null } };
 const DOWN: Context = { ...CTX, cooldowns: { view: null, error: 'gone' }, sharing: { view: null, error: 's' } };
@@ -42,6 +46,7 @@ const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const HEAD = '<section class="today roster"><div class="eyebrow">Coach</div><h1>Today</h1><p class="subtitle">Copy a coach prompt for one character '
   + 'and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>';
 const NO_DETAILS = 'No details were given.';
+const bare = (html: string) => html.replace(/<div class="shared-log">[^]*<\/section>$/, '</section>'); // the page without What Kitguide shared
 const [COPIED, FAILED] = ['Copied. Paste it into ChatGPT or another chatbot.', "Couldn't copy the prompt. Select the text above and copy it."];
 const EMPTY = (heading: string, sentence: string) => `${HEAD}<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div>`
   + `<h2>${heading}</h2><p>${sentence}</p><button>Check again</button></div></section>`;
@@ -146,7 +151,8 @@ describe('TodayPage', () => {
     vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: (name: string) => { delete listeners[name]; } });
     const page = () => { hooks.at = 0; return TodayPage({ packages }) as ReactElement<Props & { onRetry: () => void }>; };
     const apart = <T,>(fn: (props: Props) => T) => { const props = page().props, keep = hooks.state; hooks.state = []; try { return fn(props); } finally { hooks.state = keep; } }; // the view's own slots
-    const fail = (reason: unknown) => ({ fail: reason }), answers: Record<string, unknown> = { skills_view: FULL, cooldowns_view: fail(new Error('')), raid_readiness_view: fail(''), guild_sharing_status: SHARING };
+    const fail = (reason: unknown) => ({ fail: reason }), answers: Record<string, unknown> = { skills_view: FULL, cooldowns_view: fail(new Error('')), raid_readiness_view: fail(''), guild_sharing_status: SHARING,
+      coach_shared_log_view: { entries: [], skipped: 0, older: false } };
     request.mockImplementation((action: string) => { const a = answers[action] as { fail?: unknown }; return a && typeof a === 'object' && 'fail' in a ? Promise.reject(a.fail) : Promise.resolve(a); });
     expect(page().props.view).toBeNull(); const stop = hooks.effects[0](); await flush();
     expect([page().props.view, page().props.context]).toEqual([FULL, { cooldowns: { view: null, error: NO_DETAILS }, raid: { view: null, error: NO_DETAILS }, addons: packages, sharing: { view: SHARING, error: null } }]);
@@ -155,18 +161,18 @@ describe('TodayPage', () => {
       html.includes("Cooldowns: Unknown (your cooldowns file couldn't be read)."), html.includes('Copy coach prompt')]).toEqual([true, true, true]);
     apart(props => find(shown(props), 'button')[0].props.onClick!()); await flush(); // the banner's Try again reads all four again
     answers.skills_view = fail(new Error('gone')); listeners.focus(); await flush();
-    expect([page().props.view, page().props.error, apart(markup)]).toEqual([FULL, 'gone', ERROR('gone')]); // C21: only the skills banner
+    expect([page().props.view, page().props.error, bare(apart(markup))]).toEqual([FULL, 'gone', ERROR('gone')]); // C21: only the skills banner
     answers.skills_view = view([]); apart(props => find(shown(props), 'button')[0].props.onClick!()); await flush(); // its Try again reads all four too
-    expect(apart(markup)).toBe(EMPTY('No characters yet', 'Your profession skills file lists no characters.'));
+    expect(bare(apart(markup))).toBe(EMPTY('No characters yet', 'Your profession skills file lists no characters.'));
     answers.skills_view = FULL; page().props.onRetry(); stop(); await flush(); // closed before the reads came back
     expect([page().props.view, page().props.error, listeners.focus]).toEqual([view([]), '', undefined]);
-    expect(request.mock.calls).toEqual(Array(5).fill([['skills_view'], ['cooldowns_view'], ['raid_readiness_view'], ['guild_sharing_status']]).flat());
+    expect(request.mock.calls).toEqual(Array(5).fill([['skills_view'], ['cooldowns_view'], ['raid_readiness_view'], ['guild_sharing_status'], ['coach_shared_log_view']]).flat());
     expect(copy).not.toHaveBeenCalled(); vi.unstubAllGlobals();
   });
   it('SK1/SK5: an empty skills_view rejection is the error banner, on the first read and after a good one (the old prompt is not kept)', async () => {
     vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
     const page = () => { hooks.at = 0; return TodayPage({ packages: null }) as ReactElement<Props & { onRetry: () => void }>; };
-    const html = () => { const props = page().props, keep = hooks.state; hooks.state = []; try { return markup(props); } finally { hooks.state = keep; } };
+    const html = () => { const props = page().props, keep = hooks.state; hooks.state = []; try { return bare(markup(props)); } finally { hooks.state = keep; } };
     for (const empty of [new Error(''), '']) {
       hooks.state = []; hooks.effects = []; let skills: () => Promise<unknown> = () => Promise.reject(empty);
       request.mockImplementation((action: string) => (action === 'skills_view' ? skills() : Promise.resolve(SHARING)));
@@ -180,14 +186,83 @@ describe('TodayPage', () => {
     vi.unstubAllGlobals();
   });
 });
+describe('What Kitguide shared', () => {
+  const REC: SharedRecord = { v: 1, at: '2026-12-07T18:00:00Z', route: 'copy_prompt', character: 'Testa\n Shaman', groups: ['skills', 'cooldowns', 'guild'], guild_included: true,
+    sources: [{ group: 'skills', line: 'Source: <b>a</b>\u0007\r\nb.' }], trimmed: true, bytes: 812 }, OK = { entries: [], skipped: 0, older: false };
+  const INTRO = '<div class="shared-log"><h2>What Kitguide shared</h2><small>Each coach prompt you copy is recorded here, on this PC only.</small>';
+  const block = (view: SharedView | null, error: string | null = null) => markup({ view: FULL, log: { view, error } }).split('</button>').pop()!.slice(0, -'</section>'.length);
+  const SKIPPED = (n: number) => n === 1 ? '<p>1 unreadable line in the log was skipped.</p>' : `<p>${n} unreadable lines in the log were skipped.</p>`;
+  const ITEM = `<li><div>${new Date(REC.at).toLocaleString()} · Copied coach prompt · Testa Shaman</div><div>Included: Profession skills, Cooldowns, Guild · Some context was left out (16 KB limit) · 812 bytes</div>`
+    + '<small>Source: &lt;b&gt;a&lt;/b&gt; b.</small></li>';
+  it('U1-U6/U8/U9: loading, empty, the list newest first as text on one line, skipped and older notes, no Clear or Delete', () => {
+    expect(block(null)).toBe(`${INTRO}<p role="status">Reading what Kitguide shared.</p></div>`);
+    expect(block(OK)).toBe(`${INTRO}<p>Nothing shared yet. After you copy a coach prompt, it is listed here.</p></div>`);
+    const plain = { ...REC, character: 'Testo Druid', groups: ['skills'] as SharedRecord['groups'], sources: [], trimmed: false, bytes: 90 };
+    expect(block({ entries: [REC, plain], skipped: 0, older: false })).toBe(`${INTRO}<ul>${ITEM}<li><div>${new Date(REC.at).toLocaleString()} · Copied coach prompt · Testo Druid</div>`
+      + '<div>Included: Profession skills · 90 bytes</div></li></ul></div>');
+    for (const n of [1, 3]) expect(block({ entries: [REC], skipped: n, older: false })).toBe(`${INTRO}<ul>${ITEM}</ul>${SKIPPED(n)}</div>`);
+    expect(block({ entries: [], skipped: 2, older: false })).toBe(`${INTRO}<p role="status">No readable entries in the log.</p>${SKIPPED(2)}</div>`); // U5, not "Nothing shared yet"
+    expect(block({ entries: [REC], skipped: 0, older: true })).toBe(`${INTRO}<ul>${ITEM}</ul><small>Older entries are kept in the log file but aren't shown here.</small></div>`);
+    expect(new Date(REC.at).toLocaleString()).not.toContain('T18:00:00Z'); // the PC's local time, not the stored text
+    for (const view of [null, OK, { entries: [REC], skipped: 1, older: true }]) expect(block(view)).not.toMatch(/<button|<a |Clear|Delete|Export/i);
+  });
+  it('U7/U8: a failed read is the banner with one-line Details and no button; the prompt and Copy stay, and a failed skills read keeps the log', () => {
+    expect(block(null, 'engine\nstopped')).toBe(`${INTRO}<div class="notice error" role="alert"><p>Couldn't read what Kitguide shared. The list isn't shown. Your copies still work.</p>`
+      + '<details><summary>Details</summary>engine stopped</details></div></div>');
+    expect(markup({ view: FULL, log: { view: null, error: 'x' } })).toContain('<button class="primary">Copy coach prompt</button>');
+    for (const [v, error] of [[null, ''], [null, 'gone'], [view([]), ''], [view([], { found: false }), '']] as const)
+      expect(markup({ view: v, error, log: { view: OK, error: null } })).toMatch(new RegExp(`</(p|div)>${INTRO}<p>Nothing shared yet[^]*</div></section>$`));
+  });
+  it('W1-W4: only a successful copy records, once, with the copied text and the character at click time; a failed record keeps Copied and adds a notice', async () => {
+    const record = vi.fn(() => Promise.resolve()), props = () => ({ view: FULL, context: CTX, record, log: { view: OK, error: null } });
+    const NOTICE = `<p class="notice" role="status">Copied, but Kitguide couldn't record it in What Kitguide shared.</p>`;
+    copy.mockResolvedValue(undefined);
+    find(shown(props()), 'select')[0].props.onChange!({ target: { value: '1' } }); find(shown(props()), 'input')[0].props.onChange!({}); // W3
+    for (const [v, error] of [[view([]), ''], [null, 'x']] as const) find(shown({ ...props(), view: v, error }), 'button')[0].props.onClick!();
+    await flush(); expect([record.mock.calls.length, copy.mock.calls.length, retry.mock.calls.length]).toEqual([0, 0, 2]);
+    const text = find(shown(props()), 'textarea')[0].props.value as string; find(shown(props()), 'button')[0].props.onClick!(); await flush();
+    expect([record.mock.calls, text === coachPrompt(FULL, druid, NOW, { ...CTX, guild: false })]).toEqual([[[text, 'Testo Druid']], true]); // W1
+    for (const failing of [() => Promise.reject(new Error('denied')), () => { throw new Error('none'); }]) { // W2
+      copy.mockImplementationOnce(failing); find(shown(props()), 'button')[0].props.onClick!(); await flush();
+    }
+    expect([record.mock.calls.length, markup(props()).includes(FAILED)]).toEqual([1, true]);
+    record.mockImplementationOnce(() => Promise.reject(new Error('disk'))); find(shown(props()), 'button')[0].props.onClick!(); await flush(); await flush(); // W4
+    expect([record.mock.calls.length, markup(props()).includes(`<p role="status">${COPIED}</p>${NOTICE}`)]).toEqual([2, true]);
+    copy.mockImplementationOnce(() => new Promise(() => undefined)); find(shown(props()), 'button')[0].props.onClick!();
+    expect([markup(props()).includes('couldn\'t record'), record.mock.calls.length]).toEqual([false, 2]); // cleared by the next click, never retried
+  });
+  it('W1/W5/W6/U10: records chain in click order, each the sharedEntry of its copy, and the log is read again after each settles; a failed re-read drops the list', async () => {
+    vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
+    const page = () => { hooks.at = 0; return TodayPage({ packages: null }) as ReactElement<Props & { onRetry: () => void }>; };
+    let release = () => undefined as void, logView: () => Promise<unknown> = () => Promise.resolve(OK);
+    const appends = [() => new Promise((_, reject) => { release = () => reject(new Error('disk')); }), () => Promise.resolve({ logged: true })];
+    request.mockImplementation((action: string) => action === 'coach_shared_log_append' ? appends.shift()!() : action === 'coach_shared_log_view' ? logView() : Promise.resolve(null));
+    const logCalls = () => request.mock.calls.filter(([action]) => String(action).startsWith('coach_shared_log'));
+    page(); hooks.effects[0](); await flush();
+    expect([page().props.log, logCalls()]).toEqual([{ view: OK, error: null }, [['coach_shared_log_view']]]);
+    const first = page().props.record!('Character: one', 'Testa Shaman'), second = page().props.record!('Character: two', 'Testo Druid'); await flush();
+    expect(logCalls().length).toBe(2); // the second waits for the first
+    logView = () => Promise.resolve({ ...OK, entries: [REC] }); release();
+    await expect(first).rejects.toThrow('disk'); await second; await flush();
+    expect(logCalls()).toEqual([['coach_shared_log_view'], ['coach_shared_log_append', sharedEntry('Character: one', 'Testa Shaman')], ['coach_shared_log_view'],
+      ['coach_shared_log_append', sharedEntry('Character: two', 'Testo Druid')], ['coach_shared_log_view']]);
+    expect(page().props.log).toEqual({ view: { ...OK, entries: [REC] }, error: null });
+    logView = () => Promise.reject(new Error('')); page().props.onRetry(); await flush();
+    expect(page().props.log).toEqual({ view: null, error: NO_DETAILS }); vi.unstubAllGlobals();
+  });
+});
 describe('sources, nav and style', () => {
   it('the new sources write nothing but the one clipboard call, read only the four views, set no timer and hold no colour literal', () => {
     const banned = /CVar|Config\.wtf|WTF|SavedVariables|AddOns|localStorage|sessionStorage|cookie|fetch\(|XMLHttpRequest|WebSocket|invoke|request\(|setTimeout|setInterval/i;
     expect(promptSource).not.toMatch(new RegExp(`${banned.source}|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i'));
     // C10: Today and the context builder carry the field name "addons", so the game folder AddOns is matched with its case there.
-    for (const source of [pageSource, contextSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
+    // K2: Today may import the log modules, and sharedLog may call request only with the two log actions.
+    const logCalls = sharedSource.replace(/request<[^>]*>\('coach_shared_log_(append|view)'/g, '');
+    for (const source of [pageSource, contextSource, logCalls, sharedViewSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
-    expect([...new Set(pageSource.match(/\bload[A-Z]\w*/g))]).toEqual(['loadSkills', 'loadCooldowns', 'loadRaidReadiness', 'loadSharing']);
+    expect([...new Set(pageSource.match(/\bload[A-Z]\w*/g))]).toEqual(['loadSkills', 'loadCooldowns', 'loadRaidReadiness', 'loadSharing', 'loadSharedLog']);
+    expect([pageSource.match(/from '\.\/[sS]haredLog'/g), sharedSource.match(/request\b/g)?.length, (sharedSource + sharedViewSource).match(/clipboard|writeText/)])
+      .toEqual([["from './sharedLog'", "from './SharedLog'"], 3, null]);
   });
   it('App adds Today directly before Alt roster and its route before the welcome check, leaving the Page line', () => {
     // A Windows checkout may turn App.tsx into CRLF, so the two-line nav pin reads it with line endings made LF.
@@ -201,10 +276,11 @@ describe('sources, nav and style', () => {
         .every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);
     }
   });
-  it('styles only the picker, the prompt box and the guild checkbox, with tokens and a visible focus', () => {
+  it('K3: styles only the picker, the prompt box, the guild checkbox and the shared log list, with tokens and a visible focus', () => {
     const css: string = readFileSync(new URL('./style.css', import.meta.url), 'utf8'), rules = (source: string) => source.split(/\r?\n/).filter(line => line.includes('.today'));
     expect(rules(css)).toEqual(['.today select{background:var(--field);border:1px solid var(--border);border-radius:var(--radius-md);color:var(--text);padding:var(--space-2)}'
-      + '.today select:focus-visible{outline:2px solid var(--gold)}.today textarea{min-height:calc(var(--space-7) * 5)}', '.today .checkbox{margin:var(--space-3) 0}']);
+      + '.today select:focus-visible{outline:2px solid var(--gold)}.today textarea{min-height:calc(var(--space-7) * 5)}', '.today .checkbox{margin:var(--space-3) 0}',
+      '.today .shared-log{margin-top:var(--space-6)}.today .shared-log ul{list-style:none;margin:var(--space-3) 0;padding:0}.today .shared-log li{margin-bottom:var(--space-3)}.today .shared-log small{display:block}']);
     expect(rules(css.replace(/\r?\n/g, '\r\n'))).toEqual(rules(css));
     expect(rules(css).join('')).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|outline:none/i);
   });

@@ -878,6 +878,9 @@ class Desktop:
         return self._start_job("update", selection, **options)
 
     def request(self, action, payload):
+        if action in {"coach_shared_log_append", "coach_shared_log_view"}:
+            import coach_shared_log  # What Kitguide shared: engine home only, never blocked by the game or a job, never the job record
+            return coach_shared_log.append(self.home, payload) if action.endswith("append") else coach_shared_log.view(self.home)
         if action == "job_status":
             return self.job_status()
         if action == "snapshot":
