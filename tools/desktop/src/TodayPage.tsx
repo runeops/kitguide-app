@@ -55,6 +55,8 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
 type Reads = { skills: Read<SkillsView>; cooldowns: Read<CooldownsView>; raid: Read<RaidReadinessView>; sharing: Read<GuildSharing> };
 const LOADS = { skills: loadSkills, cooldowns: loadCooldowns, raid: loadRaidReadiness, sharing: loadSharing };
 const NONE = { view: null, error: null };
+// A rejection with an empty message still fails: '' would read as no error, leave Today on its loading line or keep an old prompt.
+const why = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason)) || 'No details were given.';
 
 // Loads skills_view, cooldowns_view, raid_readiness_view and guild_sharing_status (never the tick that sends) when it opens,
 // when the window regains focus and on Check again or Try again, like the Alt roster. No timer. Each read fills only its
@@ -64,7 +66,7 @@ export default function TodayPage({ packages }: { packages: Packages | null }) {
   const alive = useRef(true);
   const load = useCallback(() => (Object.keys(LOADS) as (keyof Reads)[]).forEach(key => void LOADS[key]().then(
     view => { if (alive.current) setReads(old => ({ ...old, [key]: { view, error: null } })); },
-    reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: reason instanceof Error ? reason.message : String(reason) } })); })), []);
+    reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: why(reason) } })); })), []);
   useEffect(() => {
     alive.current = true;
     load();

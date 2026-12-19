@@ -41,6 +41,7 @@ const find = (node: ReactNode, type: string): Found[] => Array.isArray(node) ? n
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const HEAD = '<section class="today roster"><div class="eyebrow">Coach</div><h1>Today</h1><p class="subtitle">Copy a coach prompt for one character '
   + 'and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>';
+const NO_DETAILS = 'No details were given.';
 const [COPIED, FAILED] = ['Copied. Paste it into ChatGPT or another chatbot.', "Couldn't copy the prompt. Select the text above and copy it."];
 const EMPTY = (heading: string, sentence: string) => `${HEAD}<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div>`
   + `<h2>${heading}</h2><p>${sentence}</p><button>Check again</button></div></section>`;
@@ -142,7 +143,7 @@ describe('TodayPage', () => {
     const fail = (reason: unknown) => ({ fail: reason }), answers: Record<string, unknown> = { skills_view: FULL, cooldowns_view: fail(new Error('')), raid_readiness_view: fail(''), guild_sharing_status: SHARING };
     request.mockImplementation((action: string) => { const a = answers[action] as { fail?: unknown }; return a && typeof a === 'object' && 'fail' in a ? Promise.reject(a.fail) : Promise.resolve(a); });
     expect(page().props.view).toBeNull(); const stop = hooks.effects[0](); await flush();
-    expect([page().props.view, page().props.context]).toEqual([FULL, { cooldowns: { view: null, error: '' }, raid: { view: null, error: '' }, addons: packages, sharing: { view: SHARING, error: null } }]);
+    expect([page().props.view, page().props.context]).toEqual([FULL, { cooldowns: { view: null, error: NO_DETAILS }, raid: { view: null, error: NO_DETAILS }, addons: packages, sharing: { view: SHARING, error: null } }]);
     const html = apart(markup); // T8: both empty rejections fail; the prompt stays with Unknown in their sections
     expect([html.includes("<p>Couldn't read your cooldowns file and your raid readiness file. The coach prompt says Unknown there. Try again.</p>"),
       html.includes("Cooldowns: Unknown (your cooldowns file couldn't be read)."), html.includes('Copy coach prompt')]).toEqual([true, true, true]);
@@ -155,6 +156,22 @@ describe('TodayPage', () => {
     expect([page().props.view, page().props.error, listeners.focus]).toEqual([view([]), '', undefined]);
     expect(request.mock.calls).toEqual(Array(5).fill([['skills_view'], ['cooldowns_view'], ['raid_readiness_view'], ['guild_sharing_status']]).flat());
     expect(copy).not.toHaveBeenCalled(); vi.unstubAllGlobals();
+  });
+  it('SK1/SK5: an empty skills_view rejection is the error banner, on the first read and after a good one (the old prompt is not kept)', async () => {
+    vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
+    const page = () => { hooks.at = 0; return TodayPage({ packages: null }) as ReactElement<Props & { onRetry: () => void }>; };
+    const html = () => { const props = page().props, keep = hooks.state; hooks.state = []; try { return markup(props); } finally { hooks.state = keep; } };
+    for (const empty of [new Error(''), '']) {
+      hooks.state = []; hooks.effects = []; let skills: () => Promise<unknown> = () => Promise.reject(empty);
+      request.mockImplementation((action: string) => (action === 'skills_view' ? skills() : Promise.resolve(SHARING)));
+      page(); hooks.effects[0](); await flush();
+      expect([page().props.error, html()]).toEqual([NO_DETAILS, ERROR(NO_DETAILS)]); // SK1: not left on the loading line
+      skills = () => Promise.resolve(FULL); page().props.onRetry(); await flush();
+      expect(html()).toContain('Copy coach prompt');
+      skills = () => Promise.reject(empty); page().props.onRetry(); await flush();
+      expect([page().props.view, html()]).toEqual([FULL, ERROR(NO_DETAILS)]); // SK5: the old prompt is hidden
+    }
+    vi.unstubAllGlobals();
   });
 });
 describe('sources, nav and style', () => {
