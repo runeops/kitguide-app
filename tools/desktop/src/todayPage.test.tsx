@@ -14,7 +14,7 @@ vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: u
 import TodayPage, { TodayView } from './TodayPage';
 import { coachPrompt } from './coachPrompt';
 import type { SkillsCharacter, SkillsView } from './skills';
-import type { CoachContext } from './coachContext';
+import { LEFT_OUT, type CoachContext } from './coachContext';
 import type { GuildSharing } from './GuildSharingStatus';
 import contextSource from './coachContext.ts?raw';
 import pageSource from './TodayPage.tsx?raw';
@@ -90,7 +90,7 @@ describe('TodayView', () => {
     for (const v of [null, FULL, view([ghost]), view([]), view([], { found: false })]) for (const context of [undefined, DOWN]) {
       const html = (markup({ view: v, context }) + markup({ view: v, error: 'x', context })).replace(/<textarea[^]*?<\/textarea>/g, ''); // the prompt is data, pinned above
       for (const label of html.match(/<(h[12]|button[^>]*|summary|div class="eyebrow"|label[^>]*)>[^<]+/g) ?? []) expect(label.split('>')[1]).toMatch(/^[A-Z][^A-Z]*$/);
-      expect(html.replace(/<[^>]+>/g, ' ').replace(/ChatGPT/g, '')).not.toMatch(/!|N\/A|Addonwell|\b[A-Z]{2,}\b/);
+      expect(html.replace(/<[^>]+>/g, ' ').replace(/ChatGPT|16 KB/g, '')).not.toMatch(/!|N\/A|Addonwell|\b[A-Z]{2,}\b/); // 16 KB: the unit, as in the prompt's note
     }
     expect(markup({ view: view([ghost]) })).toContain('Professions: Unknown\nGold: Unknown\nLast saved: Unknown');
     find(shown({ view: FULL }), 'select')[0].props.onChange!({ target: { value: '2' } }); expect(copy).not.toHaveBeenCalled();
@@ -108,8 +108,8 @@ describe('TodayView', () => {
   });
   it('T7 F1/F2/G1/G6/G7/W2: a failed context read is a banner with Try again above the prompt, guild too while the switch is off; prompt and Copy stay', async () => {
     const BAD = { found: false, name: 'c.json', generated_at: '', rows: [], error: 'This file is not a valid profession cooldowns file.' };
-    const banner = (files: string, reason: string, off: string) => `${HEAD}<div class="notice error" role="alert"><p>Couldn't read your ${files}. The coach prompt says Unknown `
-      + `there${off}. Try again.</p><details><summary>Details</summary>${reason}</details><button>Try again</button></div><label class="field">`;
+    const banner = (files: string, reason: string, off: string) => `${HEAD}<div class="notice error" role="alert"><p>Couldn't read your ${files}. Those sections say Unknown in the prompt (or are `
+      + `omitted when the 16 KB limit is reached${off}). Try again.</p><details><summary>Details</summary>${reason}</details><button>Try again</button></div><label class="field">`;
     const cases: [Partial<Context>, string, string][] = [[{ cooldowns: { view: null, error: 'engine stopped' } }, 'cooldowns file', 'engine stopped'],
       [{ cooldowns: { view: BAD, error: null } }, 'cooldowns file', BAD.error], [{ raid: { view: null, error: 'raid gone' } }, 'raid readiness file', 'raid gone'],
       [{ sharing: { view: null, error: 'hub gone' } }, 'guild sharing status', 'hub gone'],
@@ -119,11 +119,17 @@ describe('TodayView', () => {
     for (const [change, files, reason] of cases) for (const on of [true, false]) {
       hooks.state = []; retry.mockReset(); copy.mockReset().mockResolvedValue(undefined); const context = { ...CTX, ...change };
       if (!on) find(shown({ view: FULL, context }), 'input')[0].props.onChange!({});
-      expect(markup({ view: FULL, context })).toContain(banner(files, reason, !on && files.endsWith('guild sharing status') ? ', or leaves it out while guild data is off' : ''));
+      expect(markup({ view: FULL, context })).toContain(banner(files, reason, !on && files.endsWith('guild sharing status') ? ', or while guild data is off' : ''));
       const page = shown({ view: FULL, context }), [again, copyButton] = find(page, 'button'), text = coachPrompt(FULL, shaman, NOW, { ...context, guild: on });
       again.props.onClick!(); copyButton.props.onClick!(); await flush();
       expect([retry.mock.calls.length, copy.mock.calls, find(page, 'textarea')[0].props.value, text.includes('\nGuild:\n')]).toEqual([1, [[text]], text, on]);
     }
+  });
+  it('C14/C6: a failed section the 16 KB cap leaves out is still listed, and the banner does not claim it says Unknown in the prompt', () => {
+    const huge = view([{ ...shaman, professions: Array.from({ length: 900 }, (_, i) => ({ name: `Testcraft ${i}`, skill: 1, max: 300 })) }]);
+    const html = markup({ view: huge, context: DOWN }), text = coachPrompt(huge, huge.characters[0], NOW, { ...DOWN, guild: true });
+    expect([new TextEncoder().encode(text).length <= 16384, text.includes(LEFT_OUT), /\n(Cooldowns|Guild):|couldn't be read/.test(text)]).toEqual([true, true, false]);
+    expect(html).toContain("<p>Couldn't read your cooldowns file and your guild sharing status. Those sections say Unknown in the prompt (or are omitted when the 16 KB limit is reached). Try again.</p>");
   });
   it('T9 C21: no context banner while skills is loading, failed, missing or has no characters', () => {
     expect(markup({ view: null, context: DOWN })).toBe(`${HEAD}<p role="status">Reading your profession skills file.</p></section>`);
@@ -145,7 +151,7 @@ describe('TodayPage', () => {
     expect(page().props.view).toBeNull(); const stop = hooks.effects[0](); await flush();
     expect([page().props.view, page().props.context]).toEqual([FULL, { cooldowns: { view: null, error: NO_DETAILS }, raid: { view: null, error: NO_DETAILS }, addons: packages, sharing: { view: SHARING, error: null } }]);
     const html = apart(markup); // T8: both empty rejections fail; the prompt stays with Unknown in their sections
-    expect([html.includes("<p>Couldn't read your cooldowns file and your raid readiness file. The coach prompt says Unknown there. Try again.</p>"),
+    expect([html.includes("<p>Couldn't read your cooldowns file and your raid readiness file. Those sections say Unknown in the prompt (or are omitted when the 16 KB limit is reached). Try again.</p>"),
       html.includes("Cooldowns: Unknown (your cooldowns file couldn't be read)."), html.includes('Copy coach prompt')]).toEqual([true, true, true]);
     apart(props => find(shown(props), 'button')[0].props.onClick!()); await flush(); // the banner's Try again reads all four again
     answers.skills_view = fail(new Error('gone')); listeners.focus(); await flush();

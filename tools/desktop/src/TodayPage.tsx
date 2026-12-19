@@ -40,8 +40,8 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
       : people.length === 0 ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
         <p>{view.found ? 'Your profession skills file lists no characters.' : 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
         <button onClick={onRetry}>Check again</button></div>
-      : <>{failed.length > 0 ? <div className="notice error" role="alert"><p>Couldn't read your {failed.map(read => read.what).join(' and your ')}. The coach prompt says Unknown
-          there{!guild && failed.some(read => read.what === 'guild sharing status') ? ', or leaves it out while guild data is off' : ''}. Try again.</p>
+      : <>{failed.length > 0 ? <div className="notice error" role="alert"><p>Couldn't read your {failed.map(read => read.what).join(' and your ')}. Those sections say Unknown in the prompt (or are
+          omitted when the 16 KB limit is reached{!guild && failed.some(read => read.what === 'guild sharing status') ? ', or while guild data is off' : ''}). Try again.</p>
           <details><summary>Details</summary>{failed.map(read => read.reason).join(' ')}</details><button onClick={onRetry}>Try again</button></div> : null}
         <label className="field">Character<select value={at} onChange={event => { setChosen(Number(event.target.value)); setCopied(null); }}>
           {people.map((person, index) => <option key={index} value={index}>{person.display_name}</option>)}</select></label>
