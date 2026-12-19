@@ -77,9 +77,9 @@ describe('coachPrompt', () => {
     const capped = withContext(shaman, { addons: big });
     expect([capped.slice(-3), capped.includes('Your addons:'), capped.includes('Guild:'), capped.slice(0, 7)]).toEqual([[LEFT_OUT, ...slice1().slice(7)], false, false, slice1().slice(0, 7)]);
     expect(new TextEncoder().encode(capped.join('\n')).length).toBeLessThanOrEqual(CAP_BYTES);
-    const many = { ...shaman, professions: Array.from({ length: 300 }, (_, i) => ({ name: `Testcraft ${'Ø'.repeat(30)} ${i}`, skill: 280, max: 300 })) }; // about 22 KB of slice 1
-    const cut = withContext(many);
-    expect([new TextEncoder().encode(cut.join('\n')).length <= CAP_BYTES, cut.slice(0, 3), cut.slice(-5), cut[3].endsWith(' 280/300')])
-      .toEqual([true, slice1().slice(0, 3), [slice1()[6], '', LEFT_OUT, ...slice1().slice(7)], true]);
+    const many = { ...shaman, professions: Array.from({ length: 300 }, (_, i) => ({ name: `Testcraft, ${'Ø'.repeat(30)}, ${i}`, skill: 280, max: 300 })) }; // about 22 KB of slice 1
+    const cut = withContext(many), n = cut[3].split(' 280/300').length - 1; // names hold ", ": the cut is still after a whole entry
+    expect([new TextEncoder().encode(cut.join('\n')).length <= CAP_BYTES, cut.slice(0, 3), cut.slice(-5), cut[3], n > 100])
+      .toEqual([true, slice1().slice(0, 3), [slice1()[6], '', LEFT_OUT, ...slice1().slice(7)], `Professions: ${many.professions.slice(0, n).map(p => `${p.name} 280/300`).join(', ')}`, true]);
   });
 });

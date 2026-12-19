@@ -145,11 +145,13 @@ describe('fitPrompt (16 KB cap)', () => {
   it('T6 last resort: slice 1 lines over 16 KB are cut back to a whole entry on a UTF-8 boundary; the Source line, note and closing question stay', () => {
     const rest = `\n${[head[1], '', LEFT_OUT, ...tail].join('\n')}`;
     for (const shift of Array.from({ length: 11 }, (_, i) => 'e'.repeat(i))) { // every alignment of the 11-byte "ø€😀, " entry against the cut
-      const body = [head[0], `Professions: ${shift}${'ø€😀, '.repeat(2000)}end`].join('\n'), text = fitPrompt([...body.split('\n'), head[1]], [cool, addons, guild], tail);
+      const entries = [`Professions: ${shift}ø€😀`, ...Array<string>(1999).fill(', ø€😀'), ', end'], body = `${head[0]}\n${entries.join('')}`, text = fitPrompt([head[0], entries, head[1]], [cool, addons, guild], tail);
       const valid = new TextDecoder('utf-8', { fatal: true }).decode(new TextEncoder().encode(text)), kept = text.slice(0, -rest.length);
       expect([valid === text, text.includes('\ufffd'), text.endsWith(rest), body.startsWith(kept), /^(, |\n)/.test(body.slice(kept.length))]).toEqual([true, false, true, true, true]);
       expect(bytes(text)).toBeLessThanOrEqual(CAP_BYTES); expect(bytes(text)).toBeGreaterThan(CAP_BYTES - 16);
     }
+    const named = Array.from({ length: 400 }, (_, i) => `${i ? ', ' : 'Professions: '}T, ${'e'.repeat(40)} 250`), kept = fitPrompt([head[0], named, head[1]], [cool], tail).slice(0, -rest.length);
+    expect([kept.endsWith(' 250'), fitPrompt([head[0], `Character: ${'Testa, Shaman '.repeat(1300)}`, head[1]], [cool], tail)]).toEqual([true, `${head[0]}${rest}`]); // ", " in a name is no cut point; a plain line is whole or out
   });
   it('is pure: no api import, no clock, no DOM, no storage, no colour literal', () => {
     expect(source).not.toMatch(/from '\.\/api'|Date\.now|new Date|document|window|navigator|clipboard|localStorage|fetch\(|invoke|#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);

@@ -79,17 +79,16 @@ export function contextSections({ cooldowns, raid, addons, sharing, guild }: Coa
     .map(section => section.map(line => line.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ')));
 }
 
-// The 16 KB cap (D-035), in UTF-8 bytes of the whole prompt: over it, whole sections are dropped from the end (Guild, Your
-// addons, Raid readiness, Cooldowns) and one note line says so. Last resort (C22): if head (the slice 1 lines, ending with
-// the skills Source line), note and tail are still over, head before its Source line is cut back to the last whole entry
-// (", " or a line break), which also lands on a UTF-8 boundary; the Source line, note and closing question stay whole.
-export function fitPrompt(head: string[], sections: string[][], tail: string[]): string {
-  const size = (text: string) => new TextEncoder().encode(text).length;
-  const join = (kept: string[][], note: boolean) => [...head, ...kept.flatMap(section => ['', ...section]), ...(note ? ['', LEFT_OUT] : []), ...tail].join('\n');
+// The 16 KB cap (D-035) in UTF-8 bytes: over it, whole sections drop from the end (Guild, Your addons, Raid readiness,
+// Cooldowns) plus one note line. Last resort (C22): head before its skills Source line keeps only whole entries (a string[]
+// line is cut between its entries, never at a ", " inside a name; other lines whole or out), so no character is split.
+export function fitPrompt(head: (string | string[])[], sections: string[][], tail: string[]): string {
+  const size = (text: string) => new TextEncoder().encode(text).length, lines = head.map(line => [line].flat().join(''));
+  const join = (kept: string[][], note: boolean) => [...lines, ...kept.flatMap(section => ['', ...section]), ...(note ? ['', LEFT_OUT] : []), ...tail].join('\n');
   let kept = sections, text = join(kept, false);
   while (size(text) > CAP_BYTES && kept.length > 0) { kept = kept.slice(0, -1); text = join(kept, true); }
   if (size(text) <= CAP_BYTES) return text;
-  const rest = `\n${[head[head.length - 1], '', LEFT_OUT, ...tail].join('\n')}`;
-  const start = new TextDecoder().decode(new TextEncoder().encode(head.slice(0, -1).join('\n')).subarray(0, Math.max(0, CAP_BYTES - size(rest))));
-  return start.slice(0, Math.max(0, start.lastIndexOf(', '), start.lastIndexOf('\n'))) + rest;
+  const rest = `\n${[lines[lines.length - 1], '', LEFT_OUT, ...tail].join('\n')}`;
+  let room = CAP_BYTES - size(rest); // room only falls, so the entries kept are a prefix of head
+  return head.slice(0, -1).flatMap((line, i) => [line].flat().map((part, j) => (i && !j ? `\n${part}` : part))).filter(part => (room -= size(part)) >= 0).join('') + rest;
 }

@@ -13,15 +13,15 @@ export const sourceAge = (view: SkillsView, nowMs: number) => `Source: your prof
 
 export function coachPrompt(view: SkillsView, character: SkillsCharacter, nowMs: number, context?: CoachContext): string {
   const gold = latestGold(character.history);
-  const professions = character.professions?.length ? character.professions.map(professionText).join(', ') : 'Unknown';
+  const professions = character.professions?.length ? character.professions.map((item, i) => `${i ? ', ' : 'Professions: '}${professionText(item)}`) : 'Professions: Unknown';
   const head = ['You are a coach for World of Warcraft: Forever. Give advice only: suggest what I could do next, and never automate gameplay or act in the game for me.',
     '',
     `Character: ${character.display_name}`,
-    `Professions: ${professions}`,
+    professions,
     `Gold: ${gold === null ? 'Unknown' : `${formatGoldShort(gold.copper)} (${gold.date})`}`,
     `Last saved: ${character.updated === null ? 'Unknown' : formatCt(character.updated)}`,
     sourceAge(view, nowMs)];
   const tail = ['', 'What is the next useful step for this character? Base it on the facts above, say Unknown for anything missing, and name the source and age.'];
   const twin = view.characters.filter(person => person.display_name === character.display_name).length > 1;
-  return context ? fitPrompt(head, contextSections(context, character.display_name, nowMs, twin), tail) : [...head, ...tail].join('\n');
+  return context ? fitPrompt(head, contextSections(context, character.display_name, nowMs, twin), tail) : [...head.map(line => [line].flat().join('')), ...tail].join('\n');
 }
