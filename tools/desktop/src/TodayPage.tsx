@@ -27,6 +27,7 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
   const [guild, setGuild] = useState(true);
   const [unrecorded, setUnrecorded] = useState(false);
+  const [order] = useState({ click: 0, last: Promise.resolve() as Promise<unknown> });
   const full = context && { ...context, guild };
   const failed = full ? failedReads(full) : [];
   const problem = error || view?.error || '';
@@ -35,8 +36,10 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   const prompt = view !== null && people.length > 0 ? coachPrompt(view, people[at], now, full) : '';
   const write = copy ?? ((text: string) => navigator.clipboard.writeText(text));
   // A missing copy API throws inside the executor, so it becomes the failure text like a rejection, never a thrown error.
-  const onCopy = () => { setUnrecorded(false); void new Promise(resolve => resolve(write(prompt))).then(() => { setCopied({ text: prompt, ok: true });
-    record?.(prompt, people[at].display_name).catch(() => setUnrecorded(true)); }, () => setCopied({ text: prompt, ok: false })); };
+  // Each click takes its record slot before its copy settles, so records keep click order; only the latest click's failure shows.
+  const onCopy = () => { const click = ++order.click, text = prompt, who = people[at].display_name; setUnrecorded(false);
+    const wrote = new Promise(resolve => resolve(write(text))); wrote.then(() => setCopied({ text, ok: true }), () => setCopied({ text, ok: false }));
+    order.last = order.last.then(() => wrote).then(() => record?.(text, who).catch(() => { if (click === order.click) setUnrecorded(true); }), () => undefined); };
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
     <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
@@ -72,10 +75,10 @@ const why = (reason: unknown) => (reason instanceof Error ? reason.message : Str
 export default function TodayPage({ packages }: { packages: Packages | null }) {
   const [reads, setReads] = useState<Reads>({ skills: NONE, cooldowns: NONE, raid: NONE, sharing: NONE });
   const [log, setLog] = useState<Read<SharedView>>(NONE);
-  const [queue] = useState({ last: Promise.resolve() as Promise<unknown> });
+  const [queue] = useState({ last: Promise.resolve() as Promise<unknown>, read: 0 });
   const alive = useRef(true);
-  const readLog = useCallback(() => void loadSharedLog().then(view => { if (alive.current) setLog({ view, error: null }); },
-    reason => { if (alive.current) setLog({ view: null, error: why(reason) }); }), []);
+  const readLog = useCallback(() => { const n = ++queue.read, latest = () => alive.current && n === queue.read; // a late older read never wins
+    void loadSharedLog().then(view => { if (latest()) setLog({ view, error: null }); }, reason => { if (latest()) setLog({ view: null, error: why(reason) }); }); }, [queue]);
   const load = useCallback(() => { (Object.keys(LOADS) as (keyof Reads)[]).forEach(key => void LOADS[key]().then(
     view => { if (alive.current) setReads(old => ({ ...old, [key]: { view, error: null } })); },
     reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: why(reason) } })); })); readLog(); }, [readLog]);
