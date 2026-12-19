@@ -52,10 +52,17 @@ export function contextSections({ cooldowns, raid, addons, sharing }: CoachConte
 }
 
 // The 16 KB cap (D-035), in UTF-8 bytes of the whole prompt: over it, whole sections are dropped from the end (Guild, Your
-// addons, Raid readiness, Cooldowns) and one note line says so. head and tail (the slice 1 lines) are never dropped or cut.
+// addons, Raid readiness, Cooldowns) and one note line says so. head and tail (the slice 1 lines) are never dropped. Last
+// resort (review 1, Option A): if head, note and tail alone are still over, head is cut at a UTF-8 character boundary so the
+// note and the closing question stay and the whole prompt is never over the cap.
 export function fitPrompt(head: string[], sections: string[][], tail: string[]): string {
+  const encode = (text: string) => new TextEncoder().encode(text);
   const join = (kept: string[][], note: boolean) => [...head, ...kept.flatMap(section => ['', ...section]), ...(note ? ['', LEFT_OUT] : []), ...tail].join('\n');
   let kept = sections, text = join(kept, false);
-  while (new TextEncoder().encode(text).length > CAP_BYTES && kept.length > 0) { kept = kept.slice(0, -1); text = join(kept, true); }
-  return text;
+  while (encode(text).length > CAP_BYTES && kept.length > 0) { kept = kept.slice(0, -1); text = join(kept, true); }
+  if (encode(text).length <= CAP_BYTES) return text;
+  const rest = ['', '', LEFT_OUT, ...tail].join('\n'), bytes = encode(head.join('\n'));
+  let end = Math.max(0, CAP_BYTES - encode(rest).length);
+  while (end > 0 && (bytes[end] & 0xc0) === 0x80) end--; // never split a multi-byte character
+  return new TextDecoder().decode(bytes.subarray(0, end)) + rest;
 }

@@ -58,5 +58,8 @@ describe('coachPrompt', () => {
     expect([capped.slice(-3), capped.includes('Your addons:'), capped.includes('Guild:'), capped.slice(0, 7).join('\n') === slice1.slice(0, 7).join('\n')])
       .toEqual([[LEFT_OUT, ...slice1.slice(7)], false, false, true]);
     expect(new TextEncoder().encode(capped.join('\n')).length).toBeLessThanOrEqual(CAP_BYTES);
+    const many = { ...shaman, professions: Array.from({ length: 300 }, (_, i) => ({ name: `Testcraft ${'Ø'.repeat(30)} ${i}`, skill: 300, max: 300 })) }; // about 22 KB of slice 1
+    const cut = coachPrompt(view('2026-12-07T15:00:00Z'), many, NOW, context).split('\n');
+    expect([new TextEncoder().encode(cut.join('\n')).length <= CAP_BYTES, cut.slice(0, 3), cut.slice(-3)]).toEqual([true, slice1.slice(0, 3), [LEFT_OUT, ...slice1.slice(7)]]);
   });
 });

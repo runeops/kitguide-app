@@ -16,7 +16,8 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // Copy click is the only thing that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
 // The chosen character is an index in file order (the first by default); the copy result keeps the text it copied, so it
 // only shows while that same prompt is on screen. With a context, "Include guild data" (on by default, kept only while the
-// page is open) adds or leaves out the Guild section; a context read that failed says Unknown in its section.
+// page is open) adds or leaves out the Guild section; a context read that failed says Unknown in its section and shows a
+// banner with Try again above the prompt.
 export function TodayView({ view, error, onRetry, now = Date.now(), copy, context }: TodayProps) {
   const [chosen, setChosen] = useState(0);
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
@@ -28,6 +29,9 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   const write = copy ?? ((text: string) => navigator.clipboard.writeText(text));
   // A missing copy API throws inside the executor, so it becomes the failure text like a rejection, never a thrown error.
   const onCopy = () => void new Promise(resolve => resolve(write(prompt))).then(() => setCopied({ text: prompt, ok: true }), () => setCopied({ text: prompt, ok: false }));
+  // Review 1, Option B: a context read that failed while skills worked is a banner with Try again; the prompt and Copy stay.
+  const failed = context ? ([['cooldowns file', context.cooldowns], ['raid readiness file', context.raid], ...(guild && context.sharing ? [['guild sharing status', context.sharing] as const] : [])] as const)
+    .map(([file, read]) => [file, read.error || (read.view && 'error' in read.view ? read.view.error : '')] as const).filter(([, reason]) => reason) : [];
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
     <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
@@ -36,7 +40,9 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
       : people.length === 0 ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
         <p>{view.found ? 'Your profession skills file lists no characters.' : 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
         <button onClick={onRetry}>Check again</button></div>
-      : <><label className="field">Character<select value={at} onChange={event => { setChosen(Number(event.target.value)); setCopied(null); }}>
+      : <>{failed.length > 0 ? <div className="notice error" role="alert"><p>Couldn't read your {failed.map(([file]) => file).join(' and your ')}. The coach prompt says Unknown there. Try again.</p>
+          <details><summary>Details</summary>{failed.map(([, reason]) => reason).join(' ')}</details><button onClick={onRetry}>Try again</button></div> : null}
+        <label className="field">Character<select value={at} onChange={event => { setChosen(Number(event.target.value)); setCopied(null); }}>
           {people.map((person, index) => <option key={index} value={index}>{person.display_name}</option>)}</select></label>
         {context ? <label className="checkbox"><input type="checkbox" checked={guild} onChange={() => setGuild(on => !on)} />Include guild data</label> : null}
         <textarea readOnly aria-label="Coach prompt" value={prompt} />

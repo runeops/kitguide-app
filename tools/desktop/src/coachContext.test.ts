@@ -69,8 +69,18 @@ describe('fitPrompt (16 KB cap)', () => {
     // Dropping Guild frees 209 bytes and the note costs 60: 160 over still needs Your addons (16 more) dropped, not Raid readiness.
     expect(fitPrompt(head, [cool, raidOf(size + 160), addons, guild], tail)).toBe(join([cool, raidOf(size + 160)], true)); // then Your addons
     expect(fitPrompt(head, [cool, raidOf(CAP_BYTES), addons, guild], tail)).toBe(join([cool], true)); // then Raid readiness
-    expect(fitPrompt(['x'.repeat(CAP_BYTES)], [cool, addons], tail)).toBe([`${'x'.repeat(CAP_BYTES)}`, '', LEFT_OUT, ...tail].join('\n')); // then Cooldowns
+    const rest = ['', '', LEFT_OUT, ...tail].join('\n'), full = 'x'.repeat(CAP_BYTES - bytes(rest)); // with the note and no section: exactly 16384
+    expect(fitPrompt([full], [['Cooldowns:', 'a'.repeat(100)], addons], tail)).toBe(full + rest); // then Cooldowns, slice 1 lines whole
     expect(LEFT_OUT).toBe('Some context was left out to keep this prompt under 16 KB.');
+  });
+  it('last resort: slice 1 lines alone over 16 KB are cut at a UTF-8 character boundary, keeping the note and the closing question', () => {
+    const rest = ['', '', LEFT_OUT, ...tail].join('\n');
+    for (const shift of Array.from({ length: 9 }, (_, i) => 'e'.repeat(i))) { // every alignment of the 9-byte ø€😀 run against the cut
+      const long = [head[0], `Professions: ${shift}${'ø€😀'.repeat(2000)}`], text = fitPrompt(long, [cool, addons, guild], tail);
+      const valid = new TextDecoder('utf-8', { fatal: true }).decode(new TextEncoder().encode(text));
+      expect([valid === text, text.includes('�'), text.endsWith(rest), long.join('\n').startsWith(text.slice(0, -rest.length))]).toEqual([true, false, true, true]);
+      expect(bytes(text)).toBeLessThanOrEqual(CAP_BYTES); expect(bytes(text)).toBeGreaterThan(CAP_BYTES - 4);
+    }
   });
   it('is pure: no api import, no clock, no DOM, no storage, no colour literal', () => {
     expect(source).not.toMatch(/from '\.\/api'|Date\.now|new Date|document|window|navigator|clipboard|localStorage|fetch\(|invoke|#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);

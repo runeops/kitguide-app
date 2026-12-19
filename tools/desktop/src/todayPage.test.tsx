@@ -98,13 +98,35 @@ describe('TodayView', () => {
     find(shown({ view: FULL, context: CTX }), 'input')[0].props.onChange!({});
     expect([box(), box().includes('Guild:'), markup({ view: FULL, context: CTX }).includes('<input type="checkbox"/>Include guild data')])
       .toEqual([coachPrompt(FULL, shaman, NOW, { ...CTX, sharing: null }), false, true]);
-    find(shown({ view: FULL, context: CTX, copy }), 'button')[0].props.onClick!(); await flush();
+    find(shown({ view: FULL, context: CTX, copy }), 'button').find(button => button.props.children === 'Copy coach prompt')!.props.onClick!(); await flush();
     expect(copy.mock.calls).toEqual([[box()]]);
     expect(markup({ view: FULL }).includes('Include guild data')).toBe(false); // no context passed: the slice 1 page exactly
   });
+  it('a context read that failed while skills worked is a banner with Try again above the prompt; the prompt and Copy stay usable', async () => {
+    const ok = { view: null, error: '' }, BAD = { found: true, name: 'c.json', generated_at: '2026-12-07T17:00:00Z', rows: [], error: 'not a cooldowns file' };
+    const banner = (files: string, reason: string) => `${HEAD}<div class="notice error" role="alert"><p>Couldn't read your ${files}. The coach prompt says Unknown there. `
+      + `Try again.</p><details><summary>Details</summary>${reason}</details><button>Try again</button></div><label class="field">`;
+    const cases: [CoachContext, string][] = [[CTX, banner('cooldowns file', 'gone')], [{ ...CTX, cooldowns: { view: BAD, error: '' } }, banner('cooldowns file', 'not a cooldowns file')],
+      [{ ...CTX, cooldowns: ok, raid: { view: null, error: 'raid gone' } }, banner('raid readiness file', 'raid gone')],
+      [{ ...CTX, cooldowns: ok, sharing: { view: null, error: 'hub gone' } }, banner('guild sharing status', 'hub gone')],
+      [{ ...CTX, raid: { view: null, error: 'r' }, sharing: { view: null, error: 's' } }, banner('cooldowns file and your raid readiness file and your guild sharing status', 'gone r s')]];
+    for (const [context, html] of cases) {
+      hooks.state = []; retry.mockReset(); copy.mockReset().mockResolvedValue(undefined);
+      expect(markup({ view: FULL, context })).toContain(html);
+      const page = shown({ view: FULL, context }), [again, copyButton] = find(page, 'button');
+      again.props.onClick!(); copyButton.props.onClick!(); await flush();
+      expect([retry.mock.calls.length, copy.mock.calls, find(page, 'textarea')[0].props.value]).toEqual([1, [[coachPrompt(FULL, shaman, NOW, context)]], coachPrompt(FULL, shaman, NOW, context)]);
+      expect(markup({ view: FULL, context })).toContain(`</button><p role="status">${COPIED}</p></section>`);
+    }
+    hooks.state = []; const guildDown = { ...CTX, cooldowns: ok, sharing: { view: null, error: 'hub gone' } };
+    expect(markup({ view: FULL, context: { ...CTX, cooldowns: ok } }).includes('notice')).toBe(false); // every read fine: no banner
+    find(shown({ view: FULL, context: guildDown }), 'input')[0].props.onChange!({}); // guild off: that read isn't in the prompt
+    expect(markup({ view: FULL, context: guildDown }).includes('notice')).toBe(false);
+    expect([markup({ view: null, error: 'engine stopped', context: CTX }), markup({ view: view([]), context: CTX }).includes('notice')]).toEqual([ERROR('engine stopped'), false]);
+  });
 });
 describe('TodayPage', () => {
-  it('reads the four views on open, focus and Try again only, never the tick or a copy, passes the collection, and ignores a late result', async () => {
+  it('reads the four views on open, focus and Try again (both banners) only, never the tick or a copy, passes the collection, and ignores a late result', async () => {
     const listeners: Record<string, () => void> = {}, packages = [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }];
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
     vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: (name: string) => { delete listeners[name]; } });
@@ -115,11 +137,13 @@ describe('TodayPage', () => {
     expect(page().props.view).toBeNull(); const stop = hooks.effects[0](); await flush();
     expect([page().props.view, page().props.context]).toEqual([FULL, { cooldowns: { view: COOL, error: '' }, raid: { view: null, error: 'raid gone' }, addons: packages, sharing: { view: SHARING, error: '' } }]);
     expect(markup(page().props)).toContain("Raid readiness: Unknown (your raid readiness file couldn't be read)."); // the prompt stays, its section says Unknown
+    expect(markup(page().props)).toContain("<p>Couldn't read your raid readiness file. The coach prompt says Unknown there. Try again.</p>");
+    find(shown(page().props), 'button')[0].props.onClick!(); await flush(); // the banner's Try again reads all four again
     answers.skills_view = new Error('gone'); listeners.focus(); await flush();
     expect([page().props.view, page().props.error]).toEqual([FULL, 'gone']);
     answers.skills_view = view([]); page().props.onRetry(); stop(); await flush(); // closed before the reads came back
     expect([page().props.view, page().props.error, listeners.focus]).toEqual([FULL, 'gone', undefined]);
-    expect(request.mock.calls).toEqual(Array(3).fill([['skills_view'], ['cooldowns_view'], ['raid_readiness_view'], ['guild_sharing_status']]).flat());
+    expect(request.mock.calls).toEqual(Array(4).fill([['skills_view'], ['cooldowns_view'], ['raid_readiness_view'], ['guild_sharing_status']]).flat());
     expect(copy).not.toHaveBeenCalled(); vi.unstubAllGlobals();
   });
 });
