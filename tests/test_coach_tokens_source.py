@@ -1,0 +1,45 @@
+"""ChatGPT sign-in slice 3, the dark token store. Stdlib only: reads source files, runs nothing, opens no credential."""
+from pathlib import Path
+import json, re, tomllib, unittest
+
+CRATE = Path(__file__).resolve().parents[1] / "tools/desktop/src-tauri"
+read = lambda path: (CRATE / path).read_text(encoding="utf-8")  # noqa: E731
+MODULE = read("src/coach_tokens.rs")
+CODE = "\n".join(line.split("//")[0] for line in MODULE.splitlines())  # comments dropped
+HANDLERS = "request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move"
+
+
+class TokenStoreSource(unittest.TestCase):
+    def test_no_leak_path_and_the_name_and_limit(self):
+        self.assertTrue(MODULE.startswith("#![allow(dead_code)]") and "slice 4" in MODULE.splitlines()[0])
+        for banned in ("println!", "print!", "dbg!", "log::", "debug!", "info!", "warn!", "error!", "trace!", "panic!",
+                       "todo!", "unreachable!", ".unwrap()", ".expect(", "format!", "std::fs", "File", "tauri", "serde",
+                       "localStorage", "Clone", "Display"):
+            self.assertNotIn(banned, CODE, banned)
+        self.assertEqual(re.findall(r"write\w*\([^)]*\"[^\"]*\"", CODE), ['write_str("RefreshToken(<redacted>)"'])
+        self.assertIn('#[cfg(test)]\n#[path = "test_coach_tokens.rs"]\nmod tests;', MODULE)
+        self.assertIn('pub const CREDENTIAL_NAME: &str = "Kitguide ChatGPT sign-in";', CODE)
+        for part in (json.loads(read("tauri.conf.json"))["identifier"], "addonwell", "io.", "desktop"):
+            self.assertNotIn(part, "kitguide chatgpt sign-in")
+        self.assertIn("pub const MAX_SECRET_BYTES: usize = 2400;", CODE)
+
+    def test_the_keyring_crates_live_only_in_the_windows_part(self):
+        head, windows = CODE.split("#[cfg(windows)]", 1)
+        self.assertNotRegex(head, r"keyring|windows_native")
+        items = re.findall(r"(?m)^(.*)\n(?:pub )?(?:struct|impl|fn|use|mod|static|const)\b", "#[cfg(windows)]" + windows.split("#[cfg(test)]")[0])
+        self.assertEqual(set(items), {"#[cfg(windows)]"})
+        cargo = tomllib.loads(read("Cargo.toml"))
+        self.assertEqual(cargo["target"], {"cfg(windows)": {"dependencies": {"keyring-core": "1", "windows-native-keyring-store": "1"}}})
+        self.assertEqual(len(re.findall(r"(?m)^\s*\S*keyring\S*\s*=", read("Cargo.toml"))), 2)  # so no `keyring =` either
+        lock = {p["name"]: p["version"] for p in tomllib.loads(read("Cargo.lock"))["package"] if "keyring" in p["name"]}
+        self.assertEqual(lock, {"keyring-core": "1.1.0", "windows-native-keyring-store": "1.1.0"})
+
+    def test_main_rs_only_declares_the_module_and_nothing_calls_it(self):
+        main = read("src/main.rs")
+        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_tokens;"])
+        self.assertEqual(main.count("coach_tokens"), 1)
+        self.assertIn(f"tauri::generate_handler![{HANDLERS}]", main)
+        for path in ("tauri.conf.json", "capabilities/main.json"):
+            self.assertNotRegex(read(path).lower(), r"coach|keyring|credential", path)
+        for path in (CRATE.parent / "src").rglob("*.ts*"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"coach_tokens|TokenStore|keyring", path)
