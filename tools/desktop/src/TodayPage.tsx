@@ -1,21 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSkills } from './skills';
 import type { SkillsView } from './skills';
+import { loadCooldowns } from './cooldowns';
+import type { CooldownsView } from './cooldowns';
+import { loadRaidReadiness } from './raidReadiness';
+import type { RaidReadinessView } from './raidReadiness';
+import { loadSharing } from './GuildSharingStatus';
+import type { GuildSharing } from './GuildSharingStatus';
 import { coachPrompt } from './coachPrompt';
+import { failedReads, type CoachContext, type Packages, type Read } from './coachContext';
 
-type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown> };
+type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
+  context?: Omit<CoachContext, 'guild'> };
 
 // Today: one character's coach prompt, read-only, from the profession skills file. The shown text is the preview and the
 // Copy click is the only thing that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
 // The chosen character is an index in file order (the first by default); the copy result keeps the text it copied, so it
-// only shows while that same prompt is on screen.
-export function TodayView({ view, error, onRetry, now = Date.now(), copy }: TodayProps) {
+// only shows while that same prompt is on screen. With a context, "Include guild data" (on by default, kept only while the
+// page is open) adds or leaves out the Guild section. The banner lists failedReads, the classifier the prompt sections use,
+// so a read is listed exactly when its section says it couldn't be read; the prompt and Copy stay usable.
+export function TodayView({ view, error, onRetry, now = Date.now(), copy, context }: TodayProps) {
   const [chosen, setChosen] = useState(0);
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
+  const [guild, setGuild] = useState(true);
+  const full = context && { ...context, guild };
+  const failed = full ? failedReads(full) : [];
   const problem = error || view?.error || '';
   const people = view?.characters ?? [];
   const at = chosen < people.length ? chosen : 0;
-  const prompt = view !== null && people.length > 0 ? coachPrompt(view, people[at], now) : '';
+  const prompt = view !== null && people.length > 0 ? coachPrompt(view, people[at], now, full) : '';
   const write = copy ?? ((text: string) => navigator.clipboard.writeText(text));
   // A missing copy API throws inside the executor, so it becomes the failure text like a rejection, never a thrown error.
   const onCopy = () => void new Promise(resolve => resolve(write(prompt))).then(() => setCopied({ text: prompt, ok: true }), () => setCopied({ text: prompt, ok: false }));
@@ -27,25 +40,37 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy }: Toda
       : people.length === 0 ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
         <p>{view.found ? 'Your profession skills file lists no characters.' : 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
         <button onClick={onRetry}>Check again</button></div>
-      : <><label className="field">Character<select value={at} onChange={event => { setChosen(Number(event.target.value)); setCopied(null); }}>
+      : <>{failed.length > 0 ? <div className="notice error" role="alert"><p>Couldn't read your {failed.map(read => read.what).join(' and your ')}. The coach prompt says Unknown
+          there{!guild && failed.some(read => read.what === 'guild sharing status') ? ', or leaves it out while guild data is off' : ''}. Try again.</p>
+          <details><summary>Details</summary>{failed.map(read => read.reason).join(' ')}</details><button onClick={onRetry}>Try again</button></div> : null}
+        <label className="field">Character<select value={at} onChange={event => { setChosen(Number(event.target.value)); setCopied(null); }}>
           {people.map((person, index) => <option key={index} value={index}>{person.display_name}</option>)}</select></label>
+        {context ? <label className="checkbox"><input type="checkbox" checked={guild} onChange={() => setGuild(on => !on)} />Include guild data</label> : null}
         <textarea readOnly aria-label="Coach prompt" value={prompt} />
         <button className="primary" onClick={onCopy}>Copy coach prompt</button>
         {copied !== null && copied.text === prompt ? <p role="status">{copied.ok ? 'Copied. Paste it into ChatGPT or another chatbot.' : "Couldn't copy the prompt. Select the text above and copy it."}</p> : null}</>}
   </section>;
 }
 
-// Loads skills_view when it opens, when the window regains focus and on Check again or Try again, like the Alt roster. No timer.
-export default function TodayPage() {
-  const [state, setState] = useState<{ view: SkillsView | null; error: string }>({ view: null, error: '' });
+type Reads = { skills: Read<SkillsView>; cooldowns: Read<CooldownsView>; raid: Read<RaidReadinessView>; sharing: Read<GuildSharing> };
+const LOADS = { skills: loadSkills, cooldowns: loadCooldowns, raid: loadRaidReadiness, sharing: loadSharing };
+const NONE = { view: null, error: null };
+
+// Loads skills_view, cooldowns_view, raid_readiness_view and guild_sharing_status (never the tick that sends) when it opens,
+// when the window regains focus and on Check again or Try again, like the Alt roster. No timer. Each read fills only its
+// own slot, so one failing never hides another. The collection is the one the App already loaded.
+export default function TodayPage({ packages }: { packages: Packages | null }) {
+  const [reads, setReads] = useState<Reads>({ skills: NONE, cooldowns: NONE, raid: NONE, sharing: NONE });
   const alive = useRef(true);
-  const load = useCallback(() => void loadSkills().then(view => { if (alive.current) setState({ view, error: '' }); },
-    reason => { if (alive.current) setState(old => ({ ...old, error: reason instanceof Error ? reason.message : String(reason) })); }), []);
+  const load = useCallback(() => (Object.keys(LOADS) as (keyof Reads)[]).forEach(key => void LOADS[key]().then(
+    view => { if (alive.current) setReads(old => ({ ...old, [key]: { view, error: null } })); },
+    reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: reason instanceof Error ? reason.message : String(reason) } })); })), []);
   useEffect(() => {
     alive.current = true;
     load();
     window.addEventListener('focus', load);
     return () => { alive.current = false; window.removeEventListener('focus', load); };
   }, [load]);
-  return <TodayView view={state.view} error={state.error} onRetry={load} />;
+  return <TodayView view={reads.skills.view} error={reads.skills.error ?? ''} onRetry={load}
+    context={{ cooldowns: reads.cooldowns, raid: reads.raid, addons: packages, sharing: reads.sharing }} />;
 }

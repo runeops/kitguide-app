@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ request })); // cooldowns.ts (formatCt) imports it; the builder must never call it
 import { coachPrompt, sourceAge } from './coachPrompt';
+import { CAP_BYTES, LEFT_OUT, type CoachContext } from './coachContext';
 import type { SkillsCharacter, SkillsView } from './skills';
 import source from './coachPrompt.ts?raw';
 
@@ -41,7 +42,44 @@ describe('coachPrompt', () => {
   });
   it('is pure: no api import, no clock, no DOM, no clipboard, no colour literal', () => {
     expect(source).not.toMatch(/from '\.\/api'|Date\.now|new Date|document|window|navigator|clipboard|localStorage|fetch\(|invoke|#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
-    expect([...source.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1])).toEqual(['./skills', './roster', './cooldowns', './age']);
+    expect([...source.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1])).toEqual(['./skills', './roster', './cooldowns', './age', './coachContext']);
     expect(source).toContain("import type { SkillsCharacter, SkillsView } from './skills';");
+  });
+  // C1: the context sections sit between the skills Source line and the blank line before the closing question.
+  const none = { view: null, error: null }, slice1 = () => build(shaman).split('\n');
+  const context: CoachContext = { cooldowns: none, raid: { view: null, error: 'x' }, addons: null, sharing: none, guild: true };
+  const withContext = (person: SkillsCharacter, change: Partial<CoachContext> = {}, v = view('2026-12-07T15:00:00Z')) =>
+    coachPrompt(v, person, NOW, { ...context, ...change }).replace(/\u202f/g, ' ').split('\n');
+  it('C1: with no context is exactly the slice 1 text; with context the sections go after Source in order and the closing question stays last', () => {
+    expect(coachPrompt(view('2026-12-07T15:00:00Z'), shaman, NOW, undefined).replace(/\u202f/g, ' ')).toBe(build(shaman));
+    expect(withContext(shaman)).toEqual([...slice1().slice(0, 7),
+      '', "Cooldowns: Unknown (your cooldowns file isn't read yet).", 'Source: your profession cooldowns file (not read yet), age Unknown.',
+      '', "Raid readiness: Unknown (your raid readiness file couldn't be read).", 'Source: your raid readiness file (unavailable), age Unknown.',
+      '', "Your addons: Unknown (your collection isn't loaded).", 'Source: your collection on this PC (not loaded), age Unknown.', '', 'Guild:',
+      'Guild sharing: Unknown (sharing status not loaded)', "Your addon list: Unknown (your collection isn't loaded)",
+      'Source: your guild sharing status (not read yet), age Unknown, and your collection on this PC (not loaded), age Unknown.', ...slice1().slice(7)]);
+    expect(withContext(shaman, { guild: false }).slice(-3)).toEqual(['Source: your collection on this PC (not loaded), age Unknown.', ...slice1().slice(7)]);
+  });
+  it('T10 F6/C23: a display name saved twice in the skills file makes both file sections Unknown (more than one character has this name)', () => {
+    const cooldowns = { view: { found: true, name: 'c.json', generated_at: '2026-12-07T17:00:00Z', error: '', rows: [{ character: 'Testa Shaman', name: 'Salt Shaker',
+      spell_id: 1, item_id: null, shared_group: null, ready_at: 0, dur: null }] }, error: null };
+    const raid = { view: { found: true, name: 'r.json', generated_at: '2026-12-07T15:00:00Z', error: '', characters: [{ display_name: 'Testa Shaman',
+      durability_min: { fraction: 0.5, scanned_at: null }, bags: null, attune_guide_steps_raw: null, instance_runs: null }] }, error: null };
+    const twins = { ...view('2026-12-07T15:00:00Z'), characters: [shaman, druid, { ...ghost, display_name: 'Testa Shaman' }] };
+    for (const person of [shaman, twins.characters[2]]) expect(withContext(person, { cooldowns, raid }, twins).slice(8, 14)).toEqual([
+      'Cooldowns: Unknown (more than one character has this name).', 'Source: your profession cooldowns file, 1 h old.', '',
+      'Raid readiness: Unknown (more than one character has this name).', 'Source: your raid readiness file, 3 h old.', '']);
+    expect(withContext(shaman, { cooldowns, raid }).slice(8, 14)).toEqual(['Cooldowns:', '- Salt Shaker: Ready', 'Source: your profession cooldowns file, 1 h old.', '',
+      'Raid readiness:', 'Durability: 50% (save time Unknown)']);
+  });
+  it('C6/C22: the whole prompt stays within 16 KB: sections drop first, then the slice 1 lines are cut, keeping the Source line, note and question', () => {
+    const big = Array.from({ length: 900 }, (_, i) => ({ id: `${i}`, name: `Goldfix Addon ${i}`, version: '1.0.0' })); // about 20 KB of addon lines
+    const capped = withContext(shaman, { addons: big });
+    expect([capped.slice(-3), capped.includes('Your addons:'), capped.includes('Guild:'), capped.slice(0, 7)]).toEqual([[LEFT_OUT, ...slice1().slice(7)], false, false, slice1().slice(0, 7)]);
+    expect(new TextEncoder().encode(capped.join('\n')).length).toBeLessThanOrEqual(CAP_BYTES);
+    const many = { ...shaman, professions: Array.from({ length: 300 }, (_, i) => ({ name: `Testcraft ${'Ø'.repeat(30)} ${i}`, skill: 280, max: 300 })) }; // about 22 KB of slice 1
+    const cut = withContext(many);
+    expect([new TextEncoder().encode(cut.join('\n')).length <= CAP_BYTES, cut.slice(0, 3), cut.slice(-5), cut[3].endsWith(' 280/300')])
+      .toEqual([true, slice1().slice(0, 3), [slice1()[6], '', LEFT_OUT, ...slice1().slice(7)], true]);
   });
 });
