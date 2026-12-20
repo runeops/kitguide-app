@@ -99,6 +99,10 @@ def main():
     if Path(args.scenario).resolve().parent.name == "coach-signin":  # exactly this folder: the shell's signed-out status answer, so Today shows the sign-in block
         engine_request = desktop_bridge.Desktop.request
         desktop_bridge.Desktop.request = lambda self, action, payload: {"state": "signed_out"} if action == "coach_signin_status" else engine_request(self, action, payload)
+    if Path(args.scenario).resolve().parent.name == "guild-pairing":  # exactly this folder: a configured hub, nothing paired, so the Guild tab shows the pairing form
+        pairing_request = desktop_bridge.Desktop.request
+        ready = {"state": "ready", "reason": None, "next": None, "member_status": None, "retry_after_s": None, "configured": True, "guild_id": None, "key": "none"}
+        desktop_bridge.Desktop.request = lambda self, action, payload: dict(ready) if action == "guild_pairing_status" else pairing_request(self, action, payload)
     @contextlib.contextmanager
     def no_lock(_path):
         yield

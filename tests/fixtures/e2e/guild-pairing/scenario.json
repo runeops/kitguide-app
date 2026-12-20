@@ -1,0 +1,31 @@
+{
+  "id": "guild-pairing",
+  "description": "The Guild tab with a guild hub configured and nothing paired yet. Only for this folder, tests/e2e/engine.py answers guild_pairing_status as ready with no saved guild id and no key, so the Guild pairing block shows its form between the subtitle and No other members yet. The gate cannot click, so opening the browser, pairing, checking, clearing a corrupt key and every typed refusal are proven by vitest and the Rust tests.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [],
+  "pages": [
+    {
+      "id": "guild",
+      "nav": "Guild",
+      "wait_for": "Guild pairing",
+      "fixtureless": true,
+      "expect": [
+        {
+          "block": ["Your guild", "No other members yet"],
+          "contains": [
+            "Guild pairing",
+            "New to the guild? Enter your guild id and invite code, then get a pairing code. Already a member? Get a new pairing code.",
+            "Guild id",
+            "Invite code",
+            "Pairing code",
+            "I understand that pairing this PC revokes this member's other paired devices.",
+            "Pair this PC"
+          ],
+          "absent": ["Not connected to a guild hub", "Check pairing", "Couldn't", "paired with your guild", "https:", "invite_code"]
+        }
+      ]
+    }
+  ]
+}

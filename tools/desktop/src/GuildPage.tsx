@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import GuildPairing from './GuildPairing.tsx';
 import GuildSharingStatus, { loadSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
 import type { Addon } from './api';
@@ -23,6 +24,7 @@ function Matrix({ packages, status, now }: { packages: Addon[] | null; status: G
 export function GuildView({ status, error, onRetry, packages, now = Date.now() }: { status: GuildSharing | null; error: string; onRetry: () => void; packages: Addon[] | null; now?: number }) {
   return <section className="roster guild"><div className="eyebrow">Your guild</div><h1>Guild</h1>
     <p className="subtitle">Which addons your guild has, side by side.</p>
+    <GuildPairing />
     {status === null && !error ? null : <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>No other members yet</h2>
       <p>Only your column is filled in until this PC is paired with a guild hub and sharing is on.</p>
       <button onClick={onRetry}>Check again</button></div>}

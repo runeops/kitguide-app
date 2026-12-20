@@ -160,9 +160,39 @@ fn exchange_with_code(app: &tauri::AppHandle, action: &str, payload: Value) -> R
 
 #[tauri::command]
 async fn request(app: tauri::AppHandle, action: Action, payload: Value) -> Result<Value, ExchangeError> {
-    tauri::async_runtime::spawn_blocking(move || coach_commands::handle(&app, action.name()).map(|reply| reply.map_err(ExchangeError::from)) // never reaches the engine
-        .unwrap_or_else(|| exchange_with_code(&app, action.name(), payload)))
+    tauri::async_runtime::spawn_blocking(move || if matches!(action, Action::GuildPairingBeginUrl) { open_begin_url(&app, payload) } else {
+        coach_commands::handle(&app, action.name()).map(|reply| reply.map_err(ExchangeError::from)) // never reaches the engine
+        .unwrap_or_else(|| exchange_with_code(&app, action.name(), payload)) })
         .await.map_err(|e| ExchangeError::from(e.to_string()))?
+}
+
+/// Slice 9b (Option B): the begin URL carries the invite code, so the shell opens it and the renderer gets only a typed state.
+/// Valid: https, no user, password, port or fragment, a host, the kind's exact path, and exactly the kind's query keys.
+fn begin_url_ok(value: &str, kind: &str) -> bool {
+    let (path, keys): (&str, &[&str]) = match kind { "enroll" => ("/v1/enroll/begin", &["guild_id", "invite_code"]), "login" => ("/v1/login/begin", &["guild_id"]), _ => return false };
+    url::Url::parse(value).is_ok_and(|url| {
+        let mut found: Vec<String> = url.query_pairs().map(|(key, _)| key.into_owned()).collect();
+        found.sort();
+        url.scheme() == "https" && url.username().is_empty() && url.password().is_none() && url.port().is_none() && url.fragment().is_none()
+            && url.host_str().is_some_and(|host| !host.is_empty()) && url.path() == path && found == keys
+    })
+}
+
+fn pairing_answer(state: &str, reason: Option<&str>) -> Value { json!({"state": state, "reason": reason, "next": null, "member_status": null, "retry_after_s": null}) }
+
+/// Ok(url): a valid begin URL to open. Err(reply): what the renderer gets instead; it never holds a url.
+fn begin_reply(mut reply: Value, kind: &str) -> Result<String, Value> {
+    let url = reply.as_object_mut().and_then(|fields| fields.remove("url"));
+    if reply["state"] != "ready" { return Err(reply); }
+    url.as_ref().and_then(Value::as_str).filter(|url| begin_url_ok(url, kind)).map(str::to_owned).ok_or_else(|| pairing_answer("refused", Some("url_invalid")))
+}
+
+fn open_begin_url(app: &tauri::AppHandle, payload: Value) -> Result<Value, ExchangeError> {
+    let kind = payload["kind"].as_str().unwrap_or_default().to_owned();
+    match begin_reply(exchange_with_code(app, "guild_pairing_begin_url", payload)?, &kind) {
+        Ok(url) => Ok(match app.opener().open_url(url, None::<&str>) { Ok(()) => pairing_answer("opened", None), Err(_) => pairing_answer("error", Some("browser_failed")) }),
+        Err(reply) => Ok(reply),
+    }
 }
 
 #[tauri::command]
@@ -415,6 +445,31 @@ mod tests {
         assert!(!public_link("https://ellesmereui.com/patch-notes?private=data"));
         assert!(!public_link("https://ellesmereui.com/other"));
         for url in ["file:///C:/Windows", "https://github.com.evil.invalid/", "https://user:secret@github.com", "http://github.com", "https://127.0.0.1"] { assert!(!public_link(url)); }
+    }
+    const GUILD: &str = "guild_id=0123456789abcdef0123456789abcdef";
+    #[test] fn begin_urls_open_only_over_https_at_the_kinds_exact_path_with_its_query_keys() {
+        assert!(begin_url_ok(&format!("https://hub.example.org/v1/enroll/begin?{GUILD}&invite_code=SYNTH%20CODE"), "enroll"));
+        assert!(begin_url_ok(&format!("https://hub.example.org/v1/enroll/begin?invite_code=x&{GUILD}"), "enroll"));
+        assert!(begin_url_ok(&format!("https://hub.example.org/v1/login/begin?{GUILD}"), "login"));
+        for (url, kind) in [("http://H/v1/enroll/begin?Q&invite_code=x", "enroll"), ("https://H/v1/enroll/begin?Q", "enroll"), ("https://H/v1/login/begin?Q&invite_code=x", "login"),
+            ("https://H/v1/login/begin?Q", "enroll"), ("https://H/v1/enroll/begin?Q&invite_code=x", "login"), ("https://H/v1/login/begin?Q", "other"), ("https://H/v1/login/begin/?Q", "login"),
+            ("https://H/v1/pair?Q", "login"), ("https://H/v1/login/begin?Q&Q", "login"), ("https://H/v1/login/begin?Q&next=x", "login"), ("https://H/v1/login/begin", "login"),
+            ("https://member\u{40}H/v1/login/begin?Q", "login"), ("https://member:secret\u{40}H/v1/login/begin?Q", "login"), ("https://H:8443/v1/login/begin?Q", "login"),
+            ("https://H/v1/login/begin?Q#x", "login"), ("https:///v1/login/begin?Q", "login"), ("file:///v1/login/begin?Q", "login"), ("not a url", "login")] {
+            assert!(!begin_url_ok(&url.replace('Q', GUILD).replace('H', "hub.example.org"), kind), "{url} {kind}");
+        }
+    }
+    #[test] fn the_renderer_never_gets_a_begin_url() {
+        let url = format!("https://hub.example.org/v1/login/begin?{GUILD}");
+        assert_eq!(begin_reply(json!({"state": "ready", "reason": null, "url": url}), "login"), Ok(url.clone()));
+        let refused = pairing_answer("refused", Some("url_invalid"));
+        assert_eq!(begin_reply(json!({"state": "ready", "url": url}), "enroll"), Err(refused.clone()));
+        assert_eq!(begin_reply(json!({"state": "ready", "url": 7}), "login"), Err(refused.clone()));
+        assert_eq!(begin_reply(json!({"state": "ready"}), "login"), Err(refused));
+        assert_eq!(begin_reply(json!({"state": "refused", "reason": "invite_invalid", "url": url}), "login"), Err(json!({"state": "refused", "reason": "invite_invalid"})));
+        assert_eq!(begin_reply(json!(null), "login"), Err(json!(null)));
+        assert_eq!(pairing_answer("opened", None), json!({"state": "opened", "reason": null, "next": null, "member_status": null, "retry_after_s": null}));
+        assert_eq!(serde_json::from_value::<Action>(json!("guild_pairing_begin_url")).unwrap().name(), "guild_pairing_begin_url");
     }
     #[test] fn commands_cannot_invoke_arbitrary_files_or_processes() {
         for action in ["update", "start_job", "job_status", "job_notes", "change_history", "retry_update", "cancel_update", "feature_export", "feature_import", "waypoint_inbox", "waypoint_inbox_review", "guild_sharing_status", "guild_sharing_tick", "cooldowns_view", "skills_view", "raid_readiness_view", "coach_shared_log_append", "coach_shared_log_view"] {
