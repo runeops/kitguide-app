@@ -144,7 +144,8 @@ class DeviceKey(unittest.TestCase):
         self.assertEqual([("CredFree" in f) for f in finals], [True])  # after every successful CredReadW
         users = [p.name for p in (ROOT / "tools").rglob("*.py") if "node_modules" not in p.parts and p.name !=
                  "device_key.py" and re.search(r"\bdevice_key\b", p.read_text(encoding="utf-8", errors="replace"))]
-        self.assertEqual(users, [])  # dark: nothing in tools/ imports or calls it
+        self.assertEqual(users, ["desktop_bridge.py"])  # dark: only the bridge's pairing actions, which no UI calls yet
+        self.assertTrue(issubclass(DK.CorruptDeviceKeyError, DK.DeviceKeyStoreError))
 
     def test_the_store_against_a_fake_advapi32(self):
         api, name = FakeAdvapi(), "Kitguide guild device key test fake"

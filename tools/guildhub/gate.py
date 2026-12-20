@@ -4,6 +4,7 @@ Typed operations only, to fixed paths on an allowlisted https origin:
 
     Gate(home).upload(document_bytes) -> HubResponse    POST /v1/upload     (H-05b2), body <= 262,144 bytes
     Gate(home).heartbeat()            -> HubResponse    POST /v1/heartbeat  (H-05c), empty body
+    Gate(home).pair(...), .device_status(...): /v1/devices/pair, /v1/devices/me (GET, no body), via Gate._open_pairing
 
 Before anything is signed or sent, Gate._open refuses with GateRefused(code), and the transport is never called,
 when any of these is off (in this order): the origin is in the allowlist (HUB_ORIGINS, empty in this slice, so
@@ -58,6 +59,11 @@ from guildhub.sharing_state import StateBusy, StateStore, StateUnreadable
 HUB_ORIGINS: frozenset = frozenset()
 UPLOAD_PATH = "/v1/upload"
 HEARTBEAT_PATH = "/v1/heartbeat"
+PAIR_PATH = "/v1/devices/pair"
+DEVICE_PATH = "/v1/devices/me"
+BEGIN_PATHS = {"enroll": "/v1/enroll/begin", "login": "/v1/login/begin"}
+_GUILD = re.compile(r"[0-9a-f]{32}\Z")
+_PAIRING_CODE = re.compile(r"[0-9A-HJKMNP-TV-Z]{12}\Z")  # Crockford base32: no I, L, O or U
 UPLOAD_MAX_BYTES = 262_144
 TIMEOUT_SECONDS = 10
 MAX_RESPONSE_BYTES = 65_536
@@ -74,7 +80,7 @@ KNOWN_ERRORS = frozenset({
 })
 # The hub's timestamp window: a stamp more than 5 minutes from its clock is 401 auth_stale (device-auth "(c)").
 WINDOW_MS = 5 * 60 * 1000
-_RETRY_AFTER = re.compile(r"[1-9][0-9]{0,2}\Z")
+_RETRY_AFTER = re.compile(r"[1-9][0-9]{0,4}\Z")
 # An upload's per-section result (device-auth "Upload (H-05b2)"): the hub stored this section, or kept a newer one.
 SECTION_RESULTS = frozenset({"stored", "kept_newer"})
 
@@ -116,6 +122,8 @@ class HubResponse:
     expires_at: int | None = None
     slot_taken: bool | None = None
     results: tuple | None = None  # an upload's per-section results, in order: each "stored" or "kept_newer"
+    device_status: str | None = None  # pairing answers only: "active" or "revoked"
+    member_status: str | None = None  # pairing answers only: "pending", "active" or "suspended"
 
 
 LOST = HubResponse(status=0, ok=False, error="network_error")
@@ -130,7 +138,7 @@ def urllib_transport(request: TransportRequest) -> TransportResponse:
     """POST with urllib: no proxies from the environment, no redirects, a timeout. Raises OSError on no answer."""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
                                          urllib.request.HTTPSHandler(context=ssl.create_default_context()))
-    outgoing = urllib.request.Request(request.url, data=request.body, method=request.method, headers=dict(request.headers))
+    outgoing = urllib.request.Request(request.url, data=None if request.method == "GET" else request.body, method=request.method, headers=dict(request.headers))
     try:
         with opener.open(outgoing, timeout=request.timeout) as answer:
             return TransportResponse(answer.status, {k.lower(): v for k, v in answer.headers.items()},
@@ -155,12 +163,12 @@ def _date_ms(value):
     return int(parsed.timestamp() * 1000)
 
 
-def parse_response(raw: TransportResponse) -> HubResponse:
+def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=900, status_field=None) -> HubResponse:
     """Reads only typed fields. The body's text never leaves this function except as a known error code."""
     headers = raw.headers or {}
     retry = headers.get("retry-after")
     common = {"status": raw.status, "date_ms": _date_ms(headers.get("date")) if headers.get("date") else None,
-              "retry_after_s": int(retry) if isinstance(retry, str) and _RETRY_AFTER.match(retry) and int(retry) <= 900 else None}
+              "retry_after_s": int(retry) if isinstance(retry, str) and _RETRY_AFTER.match(retry) and int(retry) <= retry_after_max else None}
     try:
         body = json.loads(raw.body.decode("utf-8")) if len(raw.body) <= MAX_RESPONSE_BYTES else None
     except (UnicodeDecodeError, ValueError):
@@ -171,9 +179,16 @@ def parse_response(raw: TransportResponse) -> HubResponse:
         code = body.get("error")
         known = type(code) is str and code in KNOWN_ERRORS  # a list or object is never looked up
         return HubResponse(ok=False, error=code if known else "unrecognized_error", **common)
-    if raw.status != 200:
+    if raw.status not in success:
         return HubResponse(ok=False, error="unreadable_response", **common)
     fields = {}
+    if status_field:  # pair: {"status": member}; devices/me: {"device": {"status"}, "member": {"status"}}
+        device, member = body.get("device"), body.get("member")  # tuple membership: a list or object never matches
+        device, member = device.get("status") if type(device) is dict else None, member.get("status") if type(member) is dict else body.get("status")
+        fields["device_status"] = device if device in ("active", "revoked") else None
+        fields["member_status"] = member if member in ("pending", "active", "suspended") else None
+        if fields[status_field] is None:
+            return HubResponse(ok=False, error="unreadable_response", **common)
     if type(body.get("received_at")) is int:
         fields["received_at"] = body["received_at"]
     if "sections" in body:  # an upload's answer: every section's result must be a known one
@@ -191,6 +206,20 @@ def parse_response(raw: TransportResponse) -> HubResponse:
 
 def _now_ms():
     return int(time.time() * 1000)
+
+
+def check_guild_id(value):
+    if type(value) is not str or not _GUILD.match(value):
+        raise GateRefused("guild_invalid")
+    return value
+
+
+def normalize_pairing_code(code):
+    """Spaces and hyphens dropped, upper case: 12 Crockford base32 characters (no I, L, O, U), else a fixed refusal."""
+    normal = code.replace(" ", "").replace("-", "").upper() if type(code) is str and len(code) <= 64 and code.isascii() else ""
+    if not _PAIRING_CODE.match(normal):
+        raise GateRefused("pairing_code_invalid")
+    return normal
 
 
 class Gate:
@@ -244,6 +273,40 @@ class Gate:
             raise GateRefused("no_consent")
         return url, credential
 
+    def _origin_url(self, path):
+        """The pairing and begin-URL origin checks, as strict as _open's: allowlist, bare https origin, fixed path."""
+        origin = self._origin
+        if origin is None or origin not in self._allowlist:
+            raise GateRefused("hub_not_configured")
+        parts = urllib.parse.urlsplit(origin)
+        if ("?" in origin or "#" in origin) and parts.scheme == "https":
+            raise GateRefused("query_in_url")
+        if (parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None
+                or parts.path or parts.query or parts.fragment or origin != f"https://{parts.netloc}"):
+            raise GateRefused("not_https")
+        url = origin + path
+        split = urllib.parse.urlsplit(url)
+        if "?" in url or "#" in url or split.query or split.fragment or split.path != path:
+            raise GateRefused("query_in_url")
+        return url
+
+    def _open_pairing(self, path, pairing):
+        """Origin, fixed path, the new key's credential for this guild. No consent, provider or latch: opted in by asking."""
+        url, (guild_id, credential) = self._origin_url(path), pairing
+        if path not in (PAIR_PATH, DEVICE_PATH):
+            raise GateRefused("query_in_url")
+        if not isinstance(credential, signing.DeviceCredential) or credential.guild_id != guild_id:
+            raise GateRefused("not_paired")
+        return url, credential
+
+    def pairing_refusal(self):
+        """The code pairing would refuse with now (origin checks only), or None. Never signs, sends or writes."""
+        try:
+            self._origin_url(PAIR_PATH)
+        except GateRefused as refused:
+            return refused.code
+        return None
+
     def refusal(self, *, clear_stale_latch=False):
         """The code the Gate would refuse with now, or None. Never signs or sends. It writes only to clear another
         device's signed-out latch, and only when asked (the producer's tick); the status read never writes."""
@@ -283,6 +346,28 @@ class Gate:
     def heartbeat(self) -> HubResponse:
         return self._send("POST", HEARTBEAT_PATH, b"", ())
 
+    def pair(self, guild_id, pairing_code, credential) -> HubResponse:
+        """Signed by the new key. A lost answer is never re-sent: the caller asks device_status with the same key."""
+        code, pairing = normalize_pairing_code(pairing_code), (guild_id, credential)
+        self._open_pairing(PAIR_PATH, pairing)  # refuses before the body is built
+        body = json.dumps({"public_key": signing.b64url(credential.public_key), "pairing_code": code},
+                          separators=(",", ":")).encode("ascii")
+        return self._send("POST", PAIR_PATH, body, (("Content-Type", "application/json"),), pairing=pairing)
+
+    def device_status(self, guild_id, credential) -> HubResponse:
+        return self._send("GET", DEVICE_PATH, b"", (), pairing=(guild_id, credential))
+
+    def begin_url(self, kind, guild_id, invite_code=None) -> str:
+        """The browser's begin URL, query values percent-encoded. Never signed, sent or logged; refusals never echo."""
+        if type(kind) is not str or kind not in BEGIN_PATHS:
+            raise GateRefused("kind_invalid")
+        url = self._origin_url(BEGIN_PATHS[kind])
+        query = {"guild_id": check_guild_id(guild_id)} | ({"invite_code": invite_code} if kind == "enroll" else {})
+        if not (invite_code is None if kind == "login" else
+                type(invite_code) is str and 0 < len(invite_code) <= 512 and invite_code.isprintable()):
+            raise GateRefused("invite_invalid")
+        return url + "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote, safe="")
+
     @contextmanager
     def _held(self):
         """The folder's lock (threads and processes), or GateRefused before anything is read, signed or sent."""
@@ -297,10 +382,11 @@ class Gate:
         finally:
             self.store.lock.release()
 
-    def _send(self, method, path, body, extra_headers):
-        self._open(path, write=False)  # a closed gate refuses before the lock file is ever created or taken
+    def _send(self, method, path, body, extra_headers, pairing=None):
+        opened = (lambda write: self._open(path, write=write)) if pairing is None else (lambda _: self._open_pairing(path, pairing))
+        opened(False)  # a closed gate refuses before the lock file is ever created or taken
         with self._held():  # one signed request at a time per device, in timestamp order, through the answer
-            url, credential = self._open(path, write=True)
+            url, credential = opened(True)
             now = self.clock()
 
             def assign(state):
@@ -321,7 +407,9 @@ class Gate:
                 raw = self._transport(request)
             except Exception:  # noqa: BLE001 - no answer: never retried with these bytes, and no text kept
                 return LOST
-            response = parse_response(raw)
+            response = parse_response(raw) if pairing is None else parse_response(
+                raw, success=(200, 201) if path == PAIR_PATH else (200,), retry_after_max=86_400,
+                status_field="member_status" if path == PAIR_PATH else "device_status")
             if response.status == 401 and response.error == "auth_stale" and stamp > floor + 1:
                 self._restore_floor(stamp, floor)  # only a stamp taken from the clock; floor + 1 stays used
             return response

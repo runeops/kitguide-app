@@ -36,6 +36,10 @@ class DeviceKeyStoreError(DeviceKeyError):
     """A Credential Manager call failed, or the stored key is corrupt."""
 
 
+class CorruptDeviceKeyError(DeviceKeyStoreError):
+    """The stored key is corrupt: never silently replaced; only an explicit, confirmed delete_key clears it."""
+
+
 class FILETIME(ctypes.Structure):
     _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
 
@@ -79,7 +83,7 @@ class CredentialManagerStore:
             return None
         try:
             if not out or out.contents.CredentialBlobSize != SEED_BYTES or not out.contents.CredentialBlob:
-                raise DeviceKeyStoreError(_CORRUPT)
+                raise CorruptDeviceKeyError(_CORRUPT)
             return ctypes.string_at(out.contents.CredentialBlob, SEED_BYTES)  # a new bytes copy, made before CredFree
         finally:
             self._api.CredFree(ctypes.cast(out, ctypes.c_void_p))
@@ -104,7 +108,7 @@ def _store(store):
 def _read_seed(store):
     seed = _store(store)._read()
     if seed is not None and (type(seed) is not bytes or len(seed) != SEED_BYTES):
-        raise DeviceKeyStoreError(_CORRUPT)
+        raise CorruptDeviceKeyError(_CORRUPT)
     return seed
 
 

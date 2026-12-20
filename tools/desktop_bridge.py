@@ -39,7 +39,7 @@ STOPPED = ("Kitguide couldn't copy your data from its old folder, so it can't op
 # Only actions that write nothing. Inbox review, dismiss and create write the plan, the seen
 # list or a folder, so they are tracked like feature_import.
 READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
-                "waypoint_inbox", "guild_sharing_status", "cooldowns_view", "skills_view",
+                "waypoint_inbox", "guild_sharing_status", "guild_pairing_status", "cooldowns_view", "skills_view",
                 "raid_readiness_view"}
 
 
@@ -276,6 +276,78 @@ class Desktop:
             return producer.tick(self.home, library)
         except Exception as error:  # noqa: BLE001 - a typed status, never a traceback or the exception's text
             return producer.failure_status(error)
+
+    pairing_key_store = None  # the guild device key store; None is Windows Credential Manager (tests inject one)
+
+    def guild_pairing(self, action, payload):
+        """Slice 9a (dark), typed codes only: never a code, key, signature or error text; the invite only in the begin URL."""
+        import base64
+        from guildhub import device_key, gate, pairing_state, sharing_state, signing
+        store, payload = self.pairing_key_store, payload if isinstance(payload, dict) else {}
+
+        def answer(state, reason=None, **extra):
+            return {"state": state, "reason": reason, "next": None, "member_status": None, "retry_after_s": None, **extra}
+        def key():  # (none | present | corrupt | unavailable, identity); never creates a key
+            try:
+                return ("none", None) if (found := device_key.public_identity(store=store)) is None else ("present", found)
+            except device_key.DeviceKeyError as error:  # a corrupt stored key, apart from a failed or missing store
+                return ("corrupt" if isinstance(error, device_key.CorruptDeviceKeyError) else "unavailable"), None
+        try:
+            if action == "guild_pairing_clear_key":
+                if payload.get("confirm") is not True:
+                    return answer("refused", "confirm_required")
+                if key()[0] != "corrupt":
+                    return answer("refused", "key_not_corrupt")
+                device_key.delete_key(store=store)
+                return answer("cleared")
+            if action == "guild_pairing_pair":
+                guild_id, code = gate.check_guild_id(payload.get("guild_id")), gate.normalize_pairing_code(payload.get("pairing_code"))
+            elif action == "guild_pairing_check":
+                guild_id = gate.check_guild_id(payload["guild_id"]) if "guild_id" in payload else pairing_state.load_guild_id(self.home)
+            hub = gate.Gate(self.home)
+            refused = hub.pairing_refusal()
+            if action == "guild_pairing_status":
+                return answer("off" if refused else "ready", refused, configured=refused is None,
+                              guild_id=pairing_state.load_guild_id(self.home), key=key()[0])
+            if action == "guild_pairing_begin_url":
+                return answer("ready", url=hub.begin_url(payload.get("kind"), payload.get("guild_id"), payload.get("invite_code")))
+            if guild_id is None:
+                return answer("not_paired", "no_guild")
+            if refused:
+                return answer("refused", refused)
+            state, identity = key()
+            if action == "guild_pairing_pair" and state == "none":
+                identity = device_key.ensure_key(store=store)
+            if identity is None:
+                state = {"none": "no_key"}.get(state, "key_" + state)
+                return answer(state, state)
+            credential = signing.DeviceCredential(base64.urlsafe_b64decode(identity.public_key + "="), guild_id,
+                                                  lambda message: device_key.sign(message, store=store))
+            if action == "guild_pairing_check":
+                response = hub.device_status(guild_id, credential)
+                if response.ok:
+                    return answer("paired" if response.device_status == "active" else "revoked", member_status=response.member_status)
+                if response.error == "auth_invalid":  # never paired with this key: keep it, retry the same code
+                    return answer("not_paired", "auth_invalid", next="retry_same_code")
+            else:
+                pairing_state.save_guild_id(self.home, guild_id)  # on the attempt, so a lost answer can be checked
+                response = hub.pair(guild_id, code, credential)
+                if response.ok:
+                    return answer("paired", member_status=response.member_status)
+                if response.error == "device_key_reused":
+                    device_key.rotate_key(store=store)  # once; the member pairs again with the same code
+                    return answer("key_rotated", "device_key_reused", next="pair_again_same_code")
+            if response.status == 0 or response.error == "unreadable_response":
+                return answer("unknown", response.error, next="check")
+            return answer("refused", response.error, retry_after_s=response.retry_after_s)
+        except gate.GateRefused as refusal:
+            return answer("refused", refusal.code)
+        except device_key.CorruptDeviceKeyError:
+            return answer("key_corrupt", "key_corrupt")
+        except device_key.DeviceKeyError:
+            return answer("key_unavailable", "key_unavailable")
+        except Exception as error:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
+            return answer("error", error.code if isinstance(error, (pairing_state.PairingStateUnreadable, sharing_state.StateBusy, sharing_state.StateUnreadable)) else "pairing_failed")
 
     def collection_bytes(self, workflow):
         """The bytes Export collection writes for the full collection, or None if it cannot export one."""
@@ -887,9 +959,11 @@ class Desktop:
             return self.snapshot()
         if action == "guild_sharing_status":
             return self.guild_sharing_status()
+        if action in {"guild_pairing_status", "guild_pairing_begin_url"}:  # local only: never blocked by the game or a job
+            return self.guild_pairing(action, payload)
         if self.installation_state == "unavailable" and action not in {
                 "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "cooldowns_view", "skills_view", "raid_readiness_view", "browser_preference",
-                "cancel_update", "guild_sharing_tick"}:  # Cancelling a waiting batch writes only Kitguide's own job record.
+                "cancel_update", "guild_sharing_tick", "guild_pairing_pair", "guild_pairing_check", "guild_pairing_clear_key"}:  # Cancelling a waiting batch writes only Kitguide's own job record.
             self.require_connected()
         if action == "change_history":
             from portable_steward.change_history import ChangeHistory
@@ -938,6 +1012,8 @@ class Desktop:
             # Waits for running actions like any writing action, but is never recorded as the desktop job: a
             # periodic tick must not replace the job the UI shows or hold back the startup publisher check.
             return self.guild_sharing_tick()
+        if action in {"guild_pairing_pair", "guild_pairing_check", "guild_pairing_clear_key"}:
+            return self.guild_pairing(action, payload)  # like the tick: waits for a running action, never the desktop job
         if action == "start_job":
             return self._start_job(payload.get("action"), payload.get("payload", {}))
         if action in ("retry_update", "resume_update"):

@@ -77,7 +77,7 @@ class OnlyTheGateReachesTheNetwork(unittest.TestCase):
         senders = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
                    and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_send"
                            for n in ast.walk(f))]
-        self.assertEqual(sorted(senders), ["heartbeat", "upload"])
+        self.assertEqual(sorted(senders), ["device_status", "heartbeat", "pair", "upload"])
 
     def test_nothing_outside_the_gate_names_the_transport_or_the_hub_paths(self):
         offenders = []
@@ -85,7 +85,7 @@ class OnlyTheGateReachesTheNetwork(unittest.TestCase):
             if path == GUILDHUB / "gate.py" or "node_modules" in path.parts:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
-            if re.search(r"urllib_transport|\._transport\b|_send\(|/v1/(upload|heartbeat)", text):
+            if re.search(r"urllib_transport|\._transport\b|_send\(|/v1/(upload|heartbeat|devices/|enroll/begin|login/begin)", text):
                 offenders.append(path.relative_to(ROOT).as_posix())
         self.assertEqual(offenders, [])
 
@@ -122,6 +122,8 @@ class DesktopBoundaries(unittest.TestCase):
         main = (DESKTOP / "src-tauri" / "src" / "main.rs").read_text(encoding="utf-8")
         self.assertIn('Self::GuildSharingStatus => "guild_sharing_status"', main)
         self.assertIn('Self::GuildSharingTick => "guild_sharing_tick"', main)
+        for variant, name in (("Status", "status"), ("BeginUrl", "begin_url"), ("Pair", "pair"), ("Check", "check"), ("ClearKey", "clear_key")):
+            self.assertIn(f'Self::GuildPairing{variant} => "guild_pairing_{name}"', main)
 
 
 class NoSeedInTools(unittest.TestCase):
