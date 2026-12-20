@@ -1,0 +1,36 @@
+"""ChatGPT sign-in slice 4, the dark PKCE loopback client. Stdlib only: reads source files, runs nothing, opens no credential."""
+from pathlib import Path
+import re, tomllib, unittest
+
+CRATE = Path(__file__).resolve().parents[1] / "tools/desktop/src-tauri"
+read = lambda path: (CRATE / path).read_text(encoding="utf-8")  # noqa: E731
+MODULE, TESTS, MAIN = read("src/coach_signin.rs"), read("src/test_coach_signin.rs"), read("src/main.rs")
+CODE = re.sub(r"(?<!:)//.*", "", MODULE)  # comments dropped; the "//" in https:// stays
+SIX = {"sha2", "base64", "getrandom", "ring", "rustls", "reqwest"}
+
+class SignInSource(unittest.TestCase):
+    def test_nothing_secret_can_print_and_errors_are_fixed_kinds(self):
+        self.assertTrue(MODULE.startswith("#![allow(dead_code)]") and "slice 5" in MODULE.splitlines()[0])
+        for banned in ("print!", "println!", "dbg!", "log::", "debug!", "info!", "warn!", "error!", "trace!", "panic!", "todo!", "unimplemented!",
+                       "unreachable!", ".unwrap()", ".expect(", "std::fs", "File", "tauri", "Clone", "Display", "siwc", "open_url", "0.0.0.0", "localhost"):
+            self.assertNotIn(banned, CODE, banned)
+        self.assertEqual(re.findall(r"\w+\(\w*\)", re.search(r"pub enum SignInError \{([^}]*)\}", CODE).group(1)), ["Store(StoreError)"])
+        self.assertTrue('f.write_str("Attempt(<redacted>)")' in CODE and "Provider::openai" not in TESTS)  # tests only use the fake on 127.0.0.1
+    def test_loopback_and_http_guardrails(self):
+        self.assertEqual(re.findall(r"TcpListener::bind\([^;]*;", CODE), ["TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| SignInError::Loopback)?;"])
+        self.assertRegex(CODE, r'const PAGE: &str = "[^"{}]*";')
+        self.assertEqual(re.findall(r"write!\(stream, .*", CODE), ['write!(stream, "HTTP/1.1 200 OK\\r\\nContent-Type: text/html; charset=utf-8\\r\\nContent-Length: {}\\r\\n'
+                         'Cache-Control: no-store\\r\\nConnection: close\\r\\n\\r\\n{PAGE}", PAGE.len());'])  # one static page, nothing reflected
+        for part in ("const MAX_REQUEST_BYTES: usize = 8192;", "redirect(reqwest::redirect::Policy::none())", ".https_only(!cfg!(test))", ".connect_timeout(Duration::from_secs(10))",
+                     ".timeout(Duration::from_secs(30))", "response.take(MAX_HTTP_BYTES + 1)", "if body.len() as u64 > MAX_HTTP_BYTES", "!= reqwest::StatusCode::OK",
+                     "rustls::crypto::ring::default_provider().install_default()", 'const AUTH: &str = "https://auth.openai.com";',
+                     "pub fn openai() -> Self { Self { base: AUTH.into() } }", "#[cfg(test)]\n    fn at(base: &str)"):
+            self.assertIn(part, CODE, part)
+        self.assertEqual(CODE.count("Self { base:"), 2)
+    def test_dark_and_the_crates_live_only_in_the_windows_table(self):
+        self.assertEqual((MAIN.count("coach_signin"), MAIN.count("mod coach_signin;\n")), (1, 1))
+        self.assertIn("tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move]", MAIN)
+        self.assertTrue(SIX <= (cargo := tomllib.loads(read("Cargo.toml")))["target"]["cfg(windows)"]["dependencies"].keys() and not SIX & cargo["dependencies"].keys())
+        self.assertFalse({p["name"] for p in tomllib.loads(read("Cargo.lock"))["package"]} & {"siwc", "aws-lc-rs", "aws-lc-sys"})
+        for path in [CRATE / "tauri.conf.json", *(CRATE / "capabilities").rglob("*"), *(CRATE.parent / "src").rglob("*.ts*")]:
+            self.assertNotRegex(path.read_text(encoding="utf-8") if path.is_file() else "", r"coach_signin|auth\.openai\.com", path)

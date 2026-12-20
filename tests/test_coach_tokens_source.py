@@ -6,6 +6,7 @@ CRATE = Path(__file__).resolve().parents[1] / "tools/desktop/src-tauri"
 read = lambda path: (CRATE / path).read_text(encoding="utf-8")  # noqa: E731
 MODULE = read("src/coach_tokens.rs")
 CODE = "\n".join(line.split("//")[0] for line in MODULE.splitlines())  # comments dropped
+SIGNIN_CRATES = {"sha2": "0.10", "base64": "0.23", "getrandom": "0.3", "ring": "0.17", "rustls": {"version": "0.23", "default-features": False, "features": ["ring", "std"]}, "reqwest": {"version": "0.13", "default-features": False, "features": ["rustls-no-provider", "blocking"]}}  # slice 4
 HANDLERS = "request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move"
 
 
@@ -29,14 +30,14 @@ class TokenStoreSource(unittest.TestCase):
         items = re.findall(r"(?m)^(.*)\n(?:pub )?(?:struct|impl|fn|use|mod|static|const)\b", "#[cfg(windows)]" + windows.split("#[cfg(test)]")[0])
         self.assertEqual(set(items), {"#[cfg(windows)]"})
         cargo = tomllib.loads(read("Cargo.toml"))
-        self.assertEqual(cargo["target"], {"cfg(windows)": {"dependencies": {"keyring-core": "1", "windows-native-keyring-store": "1"}}})
+        self.assertEqual(cargo["target"], {"cfg(windows)": {"dependencies": {"keyring-core": "1", "windows-native-keyring-store": "1", **SIGNIN_CRATES}}})
         self.assertEqual(len(re.findall(r"(?m)^\s*\S*keyring\S*\s*=", read("Cargo.toml"))), 2)  # so no `keyring =` either
         lock = {p["name"]: p["version"] for p in tomllib.loads(read("Cargo.lock"))["package"] if "keyring" in p["name"]}
         self.assertEqual(lock, {"keyring-core": "1.1.0", "windows-native-keyring-store": "1.1.0"})
 
     def test_main_rs_only_declares_the_module_and_nothing_calls_it(self):
         main = read("src/main.rs")
-        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_tokens;"])
+        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_signin;", "mod coach_tokens;"])
         self.assertEqual(main.count("coach_tokens"), 1)
         self.assertIn(f"tauri::generate_handler![{HANDLERS}]", main)
         for path in ("tauri.conf.json", "capabilities/main.json"):

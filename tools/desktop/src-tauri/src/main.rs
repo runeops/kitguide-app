@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod coach_signin;
 mod coach_tokens;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
