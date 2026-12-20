@@ -12,6 +12,7 @@ vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: u
   useState: (init: unknown) => { const i = hooks.at++; if (!(i in hooks.state)) hooks.state[i] = init;
     return [hooks.state[i], (next: unknown) => { hooks.state[i] = typeof next === 'function' ? (next as (old: unknown) => unknown)(hooks.state[i]) : next; }]; } }));
 import TodayPage, { TodayView } from './TodayPage';
+import CoachSignin from './CoachSignin.tsx';
 import { coachPrompt } from './coachPrompt';
 import type { SkillsCharacter, SkillsView } from './skills';
 import { LEFT_OUT, type CoachContext } from './coachContext';
@@ -33,7 +34,7 @@ const FULL = view([shaman, druid, ghost]); // file order, not sorted
 const retry = vi.fn(), copy = vi.fn();
 type Context = Omit<CoachContext, 'guild'>;
 type Props = { view: SkillsView | null; error?: string; copy?: (text: string) => Promise<unknown>; context?: Context; log?: { view: SharedView | null; error: string | null };
-  record?: (text: string, character: string) => Promise<unknown> };
+  record?: (text: string, character: string) => Promise<unknown>; signin?: ReactNode };
 const SHARING: GuildSharing = { state: 'off', reason: null, source: null, observed_at: null, received_at: null, expires_at: null };
 const CTX: Context = { cooldowns: { view: null, error: null }, raid: { view: null, error: null }, addons: [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }], sharing: { view: SHARING, error: null } };
 const DOWN: Context = { ...CTX, cooldowns: { view: null, error: 'gone' }, sharing: { view: null, error: 's' } };
@@ -143,8 +144,17 @@ describe('TodayView', () => {
     expect(markup({ view: view([], { found: false }), context: DOWN }))
       .toBe(EMPTY('No profession skills file yet', 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'));
   });
+  it('S1: the optional sign-in block sits after the copy area and before What Kitguide shared in every Today state; absent, nothing changes', () => {
+    const log = { view: { entries: [], skipped: 0, older: false }, error: null }, block = <p>Block</p>;
+    for (const [v, error] of [[FULL, ''], [null, ''], [null, 'x'], [view([]), ''], [view([], { found: false }), '']] as const) for (const shared of [log, undefined])
+      expect(markup({ view: v, error, log: shared, signin: block })).toBe(markup({ view: v, error, log: shared }).replace(shared ? '<div class="shared-log">' : /<\/section>$/, `<p>Block</p>${shared ? '<div class="shared-log">' : '</section>'}`));
+  });
 });
 describe('TodayPage', () => {
+  it('S2: keeps TodayView as its root and passes the sign-in block, which sends nothing until it mounts itself', () => {
+    const page = TodayPage({ packages: null }) as ReactElement<{ signin?: ReactElement }>;
+    expect([page.type, page.props.signin?.type, page.props.signin?.props, request.mock.calls]).toEqual([TodayView, CoachSignin, {}, []]);
+  });
   it('C8/T8/C20/C21: reads the four views on open, focus and Try again only, never the tick or a copy; an empty rejection still fails; a late result is ignored', async () => {
     const listeners: Record<string, () => void> = {}, packages = [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }];
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
@@ -280,7 +290,10 @@ describe('sources, nav and style', () => {
     // C10: Today and the context builder carry the field name "addons", so the game folder AddOns is matched with its case there.
     // K2: Today may import the log modules, and sharedLog may call request only with the two log actions.
     const logCalls = sharedSource.replace(/request<[^>]*>\('coach_shared_log_(append|view)'/g, '');
-    for (const source of [pageSource, contextSource, logCalls, sharedViewSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
+    // S3: Today may name the sign-in block only in its import, the optional prop and its one placement; each exactly once.
+    const page = ["import CoachSignin from './CoachSignin.tsx';", 'signin?: ReactNode', ', signin }', '{signin}', 'signin={<CoachSignin />}']
+      .reduce((rest, part) => rest.split(part).length === 2 ? rest.replace(part, '') : `${rest} sign-in part not found once`, pageSource);
+    for (const source of [page, contextSource, logCalls, sharedViewSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
     expect([...new Set(pageSource.match(/\bload[A-Z]\w*/g))]).toEqual(['loadSkills', 'loadCooldowns', 'loadRaidReadiness', 'loadSharing', 'loadSharedLog']);
     expect([pageSource.match(/from '\.\/[sS]haredLog\.tsx?'/g), sharedSource.match(/request\b/g)?.length, (sharedSource + sharedViewSource).match(/clipboard|writeText/)])

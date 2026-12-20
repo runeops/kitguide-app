@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { loadSkills } from './skills';
 import type { SkillsView } from './skills';
 import { loadCooldowns } from './cooldowns';
@@ -11,9 +11,10 @@ import { coachPrompt } from './coachPrompt';
 import { failedReads, type CoachContext, type Packages, type Read } from './coachContext';
 import { appendShared, loadSharedLog, sharedEntry, type SharedView } from './sharedLog.ts';
 import SharedLog from './SharedLog.tsx';
+import CoachSignin from './CoachSignin.tsx';
 
 type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
-  context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (text: string, character: string) => Promise<unknown> };
+  context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (text: string, character: string) => Promise<unknown>; signin?: ReactNode };
 
 // Today: one character's coach prompt, read-only, from the profession skills file. The shown text is the preview and the
 // Copy click is the only thing that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
@@ -25,7 +26,7 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
 // one chain, so records keep click order. reread is the open page's log read, run after each record settles.
 const order = { click: 0, copies: Promise.resolve() as Promise<unknown>, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
-export function TodayView({ view, error, onRetry, now = Date.now(), copy, context, log, record }: TodayProps) {
+export function TodayView({ view, error, onRetry, now = Date.now(), copy, context, log, record, signin }: TodayProps) {
   const [chosen, setChosen] = useState(0);
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
   const [guild, setGuild] = useState(true);
@@ -60,6 +61,7 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
         <button className="primary" onClick={onCopy}>Copy coach prompt</button>
         {copied !== null && copied.text === prompt ? <p role="status">{copied.ok ? 'Copied. Paste it into ChatGPT or another chatbot.' : "Couldn't copy the prompt. Select the text above and copy it."}</p> : null}
         {unrecorded ? <p className="notice" role="status">Copied, but Kitguide couldn't record it in What Kitguide shared.</p> : null}</>}
+    {signin}
     {log ? <SharedLog read={log} /> : null}
   </section>;
 }
@@ -92,6 +94,6 @@ export default function TodayPage({ packages }: { packages: Packages | null }) {
     window.addEventListener('focus', load);
     return () => { alive.current = false; window.removeEventListener('focus', load); };
   }, [load]);
-  return <TodayView view={reads.skills.view} error={reads.skills.error ?? ''} onRetry={load} log={log} record={record}
+  return <TodayView view={reads.skills.view} error={reads.skills.error ?? ''} onRetry={load} log={log} record={record} signin={<CoachSignin />}
     context={{ cooldowns: reads.cooldowns, raid: reads.raid, addons: packages, sharing: reads.sharing }} />;
 }

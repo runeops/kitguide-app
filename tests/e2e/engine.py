@@ -96,6 +96,9 @@ def main():
         def refuse_sharing_status(_self):
             raise RuntimeError("Synthetic e2e failure: the guild sharing status read failed.")
         desktop_bridge.Desktop.guild_sharing_status = refuse_sharing_status
+    if Path(args.scenario).resolve().parent.name == "coach-signin":  # exactly this folder: the shell's signed-out status answer, so Today shows the sign-in block
+        engine_request = desktop_bridge.Desktop.request
+        desktop_bridge.Desktop.request = lambda self, action, payload: {"state": "signed_out"} if action == "coach_signin_status" else engine_request(self, action, payload)
     @contextlib.contextmanager
     def no_lock(_path):
         yield

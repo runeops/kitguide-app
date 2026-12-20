@@ -1,0 +1,24 @@
+{
+  "id": "coach-signin",
+  "description": "The Today page at noon CT on Mon, Dec 7, copied from coach-shared-log: the baseline skills and cooldowns files and the vendored raid readiness example, opened with no game selected. Only for this folder, tests/e2e/engine.py answers coach_signin_status like the Windows shell for a player who never signed in, so the ChatGPT sign-in block shows its privacy notice and Sign in with ChatGPT between the copy area and What Kitguide shared. The gate cannot click, so signing in, the signed-in badge, Disconnect and every fixed error are proven by vitest.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "raid-readiness-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-skills-2026-12-07.json", "as": "profession-skills-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-cooldowns-2026-12-07.json", "as": "profession-cooldowns-2026-12-07.json"}
+  ],
+  "pages": [{
+    "id": "today", "nav": "Today", "wait_for": "Sign in with ChatGPT",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+    "expect": [
+      {"block": ["ChatGPT sign-in", "What Kitguide shared"],
+       "contains": ["ChatGPT sign-in", "Kitguide opens ChatGPT in your browser to sign in. It keeps only what it needs to stay signed in, in Windows Credential Manager on this PC. Nothing is sent to ChatGPT until you use the coach.", "Sign in with ChatGPT"],
+       "absent": ["Using ChatGPT plan", "Manage usage", "Disconnect", "Check again", "Finish signing in", "incomplete", "Couldn't", "Try again", "not supported", "only on Windows"]},
+      {"block": ["Copy a coach prompt", "ChatGPT sign-in"],
+       "contains": ["Character", "Testo Druid", "Include guild data", "Copy coach prompt"], "absent": ["Copied.", "Couldn't copy", "couldn't record"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testo Druid\""]},
+      {"block": ["What Kitguide shared", null],
+       "contains": ["What Kitguide shared", "Nothing shared yet. After you copy a coach prompt, it is listed here."]}
+    ]
+  }]
+}
