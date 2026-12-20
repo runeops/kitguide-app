@@ -13,17 +13,19 @@ means no consent. The record is read link-safely (sharing_state.read_private_jso
 Slice 10a (dark; the bridge's consent actions, no UI yet) adds the locked writers, each under the App data folder's
 lock (sharing_state.lock_for, the lock the Gate holds for every signed request):
 - record_grant(home, granted_at_ms): only after the hub's grant 200, the one-grant record with the hub's granted_at,
-  after removing any stale pending revoke (a hub grant supersedes it).
+  after removing a stale pending revoke (a hub grant supersedes it); a corrupt pending file raises first (fail closed).
+- held(home): that lock (re-entrant: Gate._send takes it inside) as one hold across a multi-step bridge change.
 - revoke_local(home): local consent off, whatever the hub: the record is removed (an unreadable or linked one too,
   since it already means no consent). A link is removed as an entry, never followed.
 - guild-consent-pending.json, a hub revoke not yet confirmed: exactly {"schema": 1, "consent_group":
   "addons.inventory", "action": "revoke"}, or no file. pending_revoke reads it link-safely; a linked, oversized,
-  corrupt, JSON null or any other content is ConsentStateUnreadable (fail closed), never overwritten by
-  mark_pending. clear_pending removes it once the hub confirmed the revoke. Writes are atomic (write_json).
+  corrupt, JSON null or any other content is ConsentStateUnreadable (fail closed), never overwritten or removed by
+  mark_pending, clear_pending (after a confirmed hub revoke) or record_grant. Writes are atomic (write_json).
 Any file or lock failure is ConsentStateUnreadable, StateBusy or StateUnreadable: codes only, never text.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import time
@@ -88,15 +90,23 @@ def write_grant_record(home, *, consent_group=CONSENT_GROUP, catalog_version=CAT
     write_json(safe_path(consent_path(home)), record)
 
 
-def _locked(home, work):
+@contextmanager
+def held(home):
+    """Hold the folder's lock (re-entrant in this thread) across several steps. StateBusy or StateUnreadable, holding nothing."""
     lock = lock_for(home)
-    lock.acquire()  # StateBusy or StateUnreadable, holding nothing
+    lock.acquire()
     try:
-        return work()
-    except (StewardError, OSError) as error:
-        raise ConsentStateUnreadable(ConsentStateUnreadable.code) from error
+        yield
     finally:
         lock.release()
+
+
+def _locked(home, work):
+    with held(home):
+        try:
+            return work()
+        except (StewardError, OSError) as error:
+            raise ConsentStateUnreadable(ConsentStateUnreadable.code) from error
 
 
 def _remove(home, name):
@@ -120,12 +130,12 @@ def pending_revoke(home) -> bool:
 
 
 def record_grant(home, granted_at_ms) -> None:
-    """After the hub's grant 200 only: clear a stale pending revoke, then write the grant with the hub's time."""
+    """After the hub's grant 200 only: clear a stale (well-formed) pending revoke, then write the grant with the hub's time."""
     if type(granted_at_ms) is not int:
         raise ValueError("granted_at is the hub's epoch ms.")
     record = {"format": FORMAT, "schema_version": 1, "grants": [{"consent_group": CONSENT_GROUP, "catalog_version": CATALOG_VERSION,
                                                                  "section_version": SECTION_VERSION, "granted_at_ms": granted_at_ms}]}
-    _locked(home, lambda: (_remove(home, PENDING_FILE), write_json(safe_path(consent_path(home)), record)))
+    _locked(home, lambda: (pending_revoke(home), _remove(home, PENDING_FILE), write_json(safe_path(consent_path(home)), record)))
 
 
 def revoke_local(home) -> bool:
@@ -139,5 +149,5 @@ def mark_pending(home) -> None:
 
 
 def clear_pending(home) -> bool:
-    """The hub confirmed the revoke: remove the pending file (any content). True if one was removed."""
-    return _locked(home, lambda: _remove(home, PENDING_FILE))
+    """The hub confirmed the revoke: remove the pending file. True if one was removed; a corrupt or linked one raises."""
+    return _locked(home, lambda: pending_revoke(home) and _remove(home, PENDING_FILE))

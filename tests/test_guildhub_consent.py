@@ -2,6 +2,7 @@
 import json
 import os
 import socket
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -132,17 +133,19 @@ class ConsentStateFiles(unittest.TestCase):
                      json.dumps({**PENDING, "schema": 2}), json.dumps({**PENDING, "action": "grant"}), json.dumps({**PENDING, "x": 1}),
                      '{"schema": 1, "schema": 1, "consent_group": "addons.inventory", "action": "revoke"}', " " * 70_000):
             self.pending.write_text(text, encoding="utf-8")
-            for call in (consent.pending_revoke, consent.mark_pending):
+            for call in self.FAIL_CLOSED:  # never read past, overwritten, removed, or a grant written over it
                 with self.assertRaises(consent.ConsentStateUnreadable) as caught:
                     call(self.home)
                 self.assertEqual(caught.exception.code, "consent_state_unreadable")
-            self.assertEqual(self.pending.read_text(encoding="utf-8"), text)
+            self.assertEqual((self.pending.read_text(encoding="utf-8"), os.path.lexists(self.record)), (text, False))
         self.pending.unlink()
         target = self.link(self.pending)
-        self.assertRaises(consent.ConsentStateUnreadable, consent.pending_revoke, self.home)
-        self.assertRaises(consent.ConsentStateUnreadable, consent.mark_pending, self.home)
-        self.assertTrue(self.pending.is_symlink())
+        for call in self.FAIL_CLOSED:
+            self.assertRaises(consent.ConsentStateUnreadable, call, self.home)
+        self.assertEqual((self.pending.is_symlink(), os.path.lexists(self.record)), (True, False))
         self.assertEqual(json.loads(target.read_text(encoding="utf-8")), PENDING)
+
+    FAIL_CLOSED = (consent.pending_revoke, consent.mark_pending, consent.clear_pending, lambda home: consent.record_grant(home, T0))
 
 
 class BridgeConsentActions(unittest.TestCase):
@@ -226,6 +229,39 @@ class BridgeConsentActions(unittest.TestCase):
             grant(self.home)
         self.assertEqual(set(self.hub.paths()), {"/v1/consent/revoke"})
         self.assertClean(result)
+
+    def race(self, action, rival, step):
+        """A rival thread starts while the hub answers; `step` (the local write after the hub) waits for it to finish.
+        Only a gap in the folder lock between the hub call and that step lets the rival run first."""
+        done, real, threads = threading.Event(), getattr(consent, step), []
+        def start(request):
+            threads.append(threading.Thread(target=lambda: (rival(self.home), done.set())))
+            threads[0].start()
+        self.hub.on_call = start
+        with patch.object(consent, step, lambda *args: (done.wait(0.5), real(*args))[1]):
+            result = self.ask(action)
+        threads[0].join(20)
+        return result, done.is_set()
+
+    def test_grant_and_revoke_hold_the_lock_from_the_hub_answer_to_the_local_write(self):
+        self.paired()
+        self.hub.answers = [GRANTED]
+        result, _ = self.race("grant", consent.revoke_local, "record_grant")
+        self.assertEqual((result["state"], self.state()), ("granted", (False, False)))  # the revoke ran after: local off
+        self.hub.answers = [OSError("lost")]
+        result, _ = self.race("revoke", lambda home: consent.record_grant(home, T0), "mark_pending")
+        self.assertEqual((result["state"], self.state()), ("revoked_local", (True, False)))  # the grant ran after: no stale pending
+
+    def test_a_corrupt_pending_file_blocks_grant_before_sending_and_is_never_cleared(self):
+        self.paired()
+        pending = self.home / "guild-consent-pending.json"
+        pending.write_text("{bad", encoding="utf-8")
+        result = self.ask("grant")
+        self.assertEqual((result["state"], result["reason"], self.hub.calls), ("error", "consent_state_unreadable", []))
+        self.hub.answers = [ALREADY]
+        revoked = self.ask("revoke")
+        self.assertEqual((revoked["state"], revoked["hub"], revoked["pending_error"]), ("revoked", "done", "consent_state_unreadable"))
+        self.assertEqual((pending.read_text(encoding="utf-8"), consent.has_consent(self.home)), ("{bad", False))
 
     def test_missing_or_corrupt_credentials_send_nothing(self):
         for setup, code in ((lambda: None, "not_paired"), (lambda: pairing_state.save_guild_id(self.home, GUILD), "not_paired"),

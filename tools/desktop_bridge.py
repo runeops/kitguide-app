@@ -392,8 +392,16 @@ class Desktop:
             identity = device_key.public_identity(store=store) if guild_id else None
             if identity is None:
                 raise gate.GateRefused("not_paired")
-            return getattr(hub, method)(guild_id, signing.DeviceCredential(
-                base64.urlsafe_b64decode(identity.public_key + "="), guild_id, lambda message: device_key.sign(message, store=store)))
+            credential = signing.DeviceCredential(base64.urlsafe_b64decode(identity.public_key + "="), guild_id,
+                                                  lambda message: device_key.sign(message, store=store))
+            if method != "consent_grant":
+                return getattr(hub, method)(guild_id, credential)
+            with consent.held(self.home):  # one hold from the hub's answer to the local write: no revoke runs between
+                consent.pending_revoke(self.home)  # a corrupt pending file fails closed before anything is sent
+                response = hub.consent_grant(guild_id, credential)
+                if response.status == 200 and response.ok:
+                    consent.record_grant(self.home, response.granted_at)  # only after the hub's 200 with its granted_at
+                return response
         def answered(response):
             if response.status == 0 or response.error == "unreadable_response":
                 return {"state": "unknown", "reason": response.error, "next": "retry"}
@@ -421,23 +429,23 @@ class Desktop:
                         "paired": key == "present" and pairing_state.load_guild_id(self.home) is not None, "key": key,
                         "local_granted": consent.has_consent(self.home), "pending_revoke": pending}
             if action == "guild_consent_revoke":
-                consent.revoke_local(self.home)  # local off first, whatever the hub, pairing, key or network
-                try:
-                    response = call("consent_revoke")
-                    done = ((response.status == 200 and response.ok) or
-                            (response.status == 404 and response.error == "consent_not_granted"))  # never granted: done
-                    reason = response.error or "unrecognized_error"
-                except Exception as error:  # noqa: BLE001 - not sent or not signed: the hub revoke is pending
-                    done, reason = False, code_of(error)
-                if done:
-                    return {"state": "revoked", "reason": None, "hub": "done", "pending_error": attempt(consent.clear_pending)}
-                return {"state": "revoked_local", "reason": reason, "hub": "pending", "pending_error": attempt(consent.mark_pending)}
+                with consent.held(self.home):  # one hold for the whole revoke: no grant runs between its steps
+                    consent.revoke_local(self.home)  # local off first, whatever the hub, pairing, key or network
+                    try:
+                        response = call("consent_revoke")
+                        done = ((response.status == 200 and response.ok) or
+                                (response.status == 404 and response.error == "consent_not_granted"))  # never granted: done
+                        reason = response.error or "unrecognized_error"
+                    except Exception as error:  # noqa: BLE001 - not sent or not signed: the hub revoke is pending
+                        done, reason = False, code_of(error)
+                    if done:
+                        return {"state": "revoked", "reason": None, "hub": "done", "pending_error": attempt(consent.clear_pending)}
+                    return {"state": "revoked_local", "reason": reason, "hub": "pending", "pending_error": attempt(consent.mark_pending)}
             response = call("consent_grant" if action == "guild_consent_grant" else "my_consents")
             if not (response.status == 200 and response.ok):
                 return answered(response)
             if action == "guild_consent_check":
                 return {"state": "ready", "reason": None, "consents": [dict(item) for item in response.consents]}
-            consent.record_grant(self.home, response.granted_at)  # only after the hub's 200 with its granted_at
             return {"state": "granted", "reason": None, "granted_at_ms": response.granted_at}
         except Exception as error:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
             return failed(error)
