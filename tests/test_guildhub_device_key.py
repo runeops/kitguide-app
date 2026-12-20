@@ -2,12 +2,13 @@
 Windows-only round trip uses a throwaway credential name, always deleted. The real name is never touched."""
 import ast
 import base64
-import contextlib
 import ctypes
 import os
 import re
 import secrets
 import sys
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -24,7 +25,7 @@ def raw(identity):
 
 class FakeStore:
     def __init__(self, seed=None):
-        self.seed, self.writes, self.read = seed, 0, lambda: self.seed
+        self.seed, self.writes, self._read = seed, 0, lambda: self.seed
     def write(self, seed):
         self.seed, self.writes = seed, self.writes + 1
     def delete(self):
@@ -82,6 +83,20 @@ class DeviceKey(unittest.TestCase):
         self.assertIsNone(DK.public_identity(store=store))
         self.assertRaises(DK.DeviceKeyMissing, DK.sign, b"x", store=store)
 
+    def test_lifecycle_is_atomic_in_process(self):
+        store, results = FakeStore(), []
+        store._read = lambda: (store.seed, time.sleep(0.1))[0]  # a slow read: unguarded, both callers see no key
+        threads = [threading.Thread(target=lambda: results.append(DK.ensure_key(store=store))) for _ in range(2)]
+        for step in (threading.Thread.start, threading.Thread.join):
+            list(map(step, threads))
+        self.assertEqual((store.writes, results), (1, [DK.public_identity(store=store)] * 2))  # one key, both match
+        for call in (DK.ensure_key, DK.rotate_key, DK.delete_key):
+            with DK._LIFECYCLE:
+                (thread := threading.Thread(target=call, kwargs={"store": store})).start()
+                thread.join(0.05)
+                self.assertTrue(thread.is_alive())  # waits for the lifecycle lock
+            thread.join()
+
     def test_a_corrupt_blob_is_refused_and_never_replaced(self):
         for blob in (SEED[:31], SEED + b"\0", b"", bytearray(SEED), "x" * 32):
             store = FakeStore(blob)
@@ -92,9 +107,15 @@ class DeviceKey(unittest.TestCase):
 
     def test_off_windows_every_call_is_unavailable_no_file_io_and_the_seed_never_leaks(self):
         texts = [repr(DK.public_identity(store=FakeStore(SEED))), str(DK.ensure_key(store=FakeStore(SEED)))]
+        self.assertEqual([n for n in dir(DK.CredentialManagerStore) if n[0] != "_"], ["delete", "write"])
+        seeds, store = [SEED], FakeStore(SEED)  # no public function or method returns a seed
+        for call in (DK.public_identity, DK.ensure_key, lambda store: DK.sign(b"x", store=store), DK.rotate_key,
+                     DK.public_identity, DK.ensure_key, DK.delete_key, DK.rotate_key):
+            texts.append(repr(call(store=store)))
+            seeds.append(store.seed)
         store = DK.CredentialManagerStore("Kitguide guild device key test off-windows")
         calls = [(DK.DeviceKeyUnavailable, call) for call in (DK.ensure_key, DK.public_identity, DK.rotate_key,
-                 DK.delete_key, lambda: DK.sign(SEED), store.read, store.delete, lambda: store.write(SEED))]
+                 DK.delete_key, lambda: DK.sign(SEED), store._read, store.delete, lambda: store.write(SEED))]
         calls += [(DK.DeviceKeyMissing, lambda: DK.sign(b"x", store=FakeStore())),
                   (DK.DeviceKeyStoreError, lambda: DK.public_identity(store=FakeStore(SEED[:31]))),
                   (DK.DeviceKeyStoreError, lambda: DK.ensure_key(store=FakeStore(SEED + b"!")))]
@@ -106,7 +127,7 @@ class DeviceKey(unittest.TestCase):
         for banned in "open( pathlib tempfile json os. io. shutil windll print( logging warnings ENTERPRISE".split():
             self.assertNotIn(banned, SOURCE)
         for text in texts:
-            for spelling in secret_spellings(SEED) + secret_spellings(SEED[:31]):
+            for spelling in sum((secret_spellings(s) for s in seeds if s), secret_spellings(SEED[:31])):
                 self.assertNotIn(spelling.lower(), text.lower())
 
     def test_constants_lazy_load_layout_cred_free_in_finally_and_dark(self):
@@ -118,7 +139,7 @@ class DeviceKey(unittest.TestCase):
             names = "TargetName LastWritten CredentialBlobSize CredentialBlob Persist Attributes UserName".split()
             self.assertEqual([getattr(DK.CREDENTIALW, n).offset for n in names], [8, 24, 32, 40, 48, 56, 72])
         read = next(f for f in ast.walk(ast.parse(SOURCE))
-                    if getattr(f, "name", "") == "read" and "CredFree" in ast.dump(f))
+                    if getattr(f, "name", "") == "_read" and "CredFree" in ast.dump(f))
         finals = [ast.dump(ast.Module(t.finalbody, [])) for t in ast.walk(read) if isinstance(t, ast.Try)]
         self.assertEqual([("CredFree" in f) for f in finals], [True])  # after every successful CredReadW
         users = [p.name for p in (ROOT / "tools").rglob("*.py") if "node_modules" not in p.parts and p.name !=
@@ -131,15 +152,15 @@ class DeviceKey(unittest.TestCase):
         with patch.object(sys, "platform", "win32"), patch.object(ctypes, "WinDLL", load, create=True), \
                 patch.object(ctypes, "get_last_error", lambda: api.error, create=True):
             store = DK.CredentialManagerStore(name)
-            self.assertIsNone(store.read())
+            self.assertIsNone(store._read())
             self.assertEqual((api.CredReadW.argtypes[3], api.CredFree.argtypes, api.CredFree.restype),
                              (ctypes.POINTER(ctypes.POINTER(DK.CREDENTIALW)), [ctypes.c_void_p], None))
             store.write(SEED)
-            self.assertEqual((api.written, store.read(), api.freed), ((name, 2), SEED, 1))
+            self.assertEqual((api.written, store._read(), api.freed), ((name, 2), SEED, 1))
             for api.seed, api.null in ((SEED[:31], False), (SEED + b"!", False), (SEED, True)):
-                self.assertRaises(DK.DeviceKeyStoreError, store.read)
+                self.assertRaises(DK.DeviceKeyStoreError, store._read)
             api.fail = 5
-            for call in (store.read, store.delete, lambda: store.write(SEED)):
+            for call in (store._read, store.delete, lambda: store.write(SEED)):
                 self.assertRaisesRegex(DK.DeviceKeyStoreError, r"\ACred\w+W failed \(Windows error 5\)\.\Z", call)
             api.fail = 0
             self.assertEqual((store.delete(), store.delete(), api.freed), (True, False, 4))
@@ -162,8 +183,7 @@ class WindowsRoundTrip(unittest.TestCase):
             self.assertEqual((DK.delete_key(store=store), DK.delete_key(store=store)), (True, False))
             self.assertIsNone(DK.public_identity(store=fresh))
         finally:
-            with contextlib.suppress(Exception):
-                store.delete()
+            store.delete()  # False if already gone; any other failure is reported (chained), never swallowed
 
 
 if __name__ == "__main__":

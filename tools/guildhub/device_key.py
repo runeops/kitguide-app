@@ -6,6 +6,7 @@ import ctypes
 from collections import namedtuple
 import secrets
 import sys
+import threading
 
 from . import ed25519, signing
 
@@ -16,6 +17,7 @@ ERROR_NOT_FOUND = 1168
 SEED_BYTES = 32
 _CORRUPT = "The stored device key is corrupt."
 DeviceIdentity = namedtuple("DeviceIdentity", "public_key device_id")
+_LIFECYCLE = threading.Lock()  # ensure/rotate/delete: check-then-write is atomic in this process
 
 
 class DeviceKeyError(Exception):
@@ -71,7 +73,7 @@ class CredentialManagerStore:
             return False
         raise DeviceKeyStoreError(f"{operation} failed (Windows error {int(code)}).")
 
-    def read(self):
+    def _read(self):  # private, like every seed read: no public function or method returns the seed
         out = ctypes.POINTER(CREDENTIALW)()
         if not self._call("CredReadW", self._name, CRED_TYPE_GENERIC, 0, ctypes.byref(out)):
             return None
@@ -95,8 +97,12 @@ class CredentialManagerStore:
         return self._call("CredDeleteW", self._name, CRED_TYPE_GENERIC, 0)
 
 
+def _store(store):
+    return CredentialManagerStore() if store is None else store
+
+
 def _read_seed(store):
-    seed = (CredentialManagerStore() if store is None else store).read()
+    seed = _store(store)._read()
     if seed is not None and (type(seed) is not bytes or len(seed) != SEED_BYTES):
         raise DeviceKeyStoreError(_CORRUPT)
     return seed
@@ -107,6 +113,12 @@ def _identity(seed):
     return DeviceIdentity(signing.b64url(public), signing.device_id_for(public))
 
 
+def _write_new(store):
+    seed = secrets.token_bytes(SEED_BYTES)
+    store.write(seed)
+    return _identity(seed)
+
+
 def public_identity(*, store=None):
     """The stored key's identity, or None. Never creates a key."""
     seed = _read_seed(store)
@@ -115,14 +127,16 @@ def public_identity(*, store=None):
 
 def ensure_key(*, store=None):
     """The stored key's identity, or a new key stored now. Never overwrites a stored (or corrupt) key."""
-    return public_identity(store=store) or rotate_key(store=store)
+    store = _store(store)
+    with _LIFECYCLE:  # no second caller can read "none" between this read and this write
+        seed = _read_seed(store)
+        return _write_new(store) if seed is None else _identity(seed)
 
 
 def rotate_key(*, store=None):
     """Store a fresh key, replacing any stored one, and return its identity."""
-    seed = secrets.token_bytes(SEED_BYTES)
-    (CredentialManagerStore() if store is None else store).write(seed)
-    return _identity(seed)
+    with _LIFECYCLE:
+        return _write_new(_store(store))
 
 
 def sign(message, *, store=None):
@@ -137,4 +151,5 @@ def sign(message, *, store=None):
 
 def delete_key(*, store=None):
     """Remove the stored key: True if one was removed, False if none was stored (idempotent)."""
-    return bool((CredentialManagerStore() if store is None else store).delete())
+    with _LIFECYCLE:
+        return bool(_store(store).delete())
