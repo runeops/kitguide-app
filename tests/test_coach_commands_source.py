@@ -28,12 +28,24 @@ class SignInCommandsSource(unittest.TestCase):
     def test_the_id_file_is_atomic_never_follows_a_link_and_is_written_only_after_sign_in(self):
         for part in ("create_new(true)", "file.sync_all()", "fs::rename(&temp, &path)", "let _ = fs::remove_file(&temp);", "take(MAX_FILE + 1)", "const MAX_FILE: u64 = 4096;"):
             self.assertIn(part, CODE, part)
-        self.assertEqual((CODE.count("fs::symlink_metadata("), CODE.count("write_ids(")), (3, 2))  # read, write, delete; the function and keep_ids
-        self.assertLess(CODE.index("finish(attempt"), CODE.index("keep_ids(dir, store, &Ids"))
+        self.assertEqual((CODE.count("fs::symlink_metadata("), CODE.count("write_ids(")), (3, 2))  # read, write, delete; the function and commit
+        self.assertLess(CODE.index("finish(attempt, issued, &held)"), CODE.index("commit(dir, store, mine, &token, &ids)"))
         self.assertNotRegex(CODE, r"fs::write\(|File::create|token\.expose|access|IdToken")
     def test_revoke_and_the_windows_gate(self):
         self.assertIn('p.send("/api/accounts/oauth/revoke", Some(form(&[("token", token.expose()), ("token_type_hint", "refresh_token"), ("client_id", client_id)]))).map(|_| ())', SIGNIN)
-        self.assertIn("let (credential, file) = (store.disconnect(), delete_ids(dir));", CODE)
+        self.assertIn("let (credential, file) = (store.is_some_and(|s| s.disconnect().is_ok()), dir.is_some_and(|d| delete_ids(d).is_ok()));", CODE)
         for item in ("use {crate::coach_signin::", "fn answer(app", "fn new_host_id(", "fn start<", "fn disconnect<"):
             self.assertEqual((CODE.count(item), CODE.count("#[cfg(windows)] " + item)), (1, 1), item)
         self.assertTrue("#[cfg(not(windows))] fn answer" in CODE and '#[cfg(all(test, windows))]\n#[path = "test_coach_commands.rs"]\nmod tests;' in MODULE)
+    def test_review_1_fixes(self):
+        read = CODE[CODE.index("fn read_ids("):CODE.index("fn write_ids(")]  # an unreadable file is an error; the open follows no link
+        for part in ("Err(e) if e.kind() != ErrorKind::NotFound => return Err(())", "#[cfg(windows)] options.custom_flags(0x0020_0000);", "if !file.metadata().map_err(|_| ())?.file_type().is_file() { return Ok(None); }"):
+            self.assertIn(part, read, part)
+        self.assertNotIn("File::open", CODE)
+        self.assertIn('Some(_) if read_ids(dir).map_err(|()| READ)?.is_some() => "signed_in"', CODE)
+        self.assertLess(CODE.index('if action == "coach_signin_disconnect"'), CODE.index("store.ok_or(STORE)?"))  # disconnect runs even without Credential Manager
+        self.assertTrue("Err(if store.disconnect().is_ok() { SAVE } else { HALF })" in CODE and "let _ = store.disconnect()" not in CODE)
+        commit, disconnect = CODE[CODE.index("fn commit<"):CODE.index("fn new_host_id(")], CODE[CODE.index("fn disconnect<"):]
+        self.assertLess(commit.index("let now = epoch(); if *now != mine { return Err(STOPPED); }"), commit.index("store.save(token)"))
+        self.assertLess(disconnect.index("let mut now = epoch(); *now = now.wrapping_add(1);"), disconnect.index("revoke("))
+        self.assertTrue(CODE.index("let (_busy, mine) = (Busy, *epoch());") < CODE.index("Attempt::begin(&host_id)") and "finish(attempt, issued, p, store" not in CODE)

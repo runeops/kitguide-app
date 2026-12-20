@@ -1,9 +1,10 @@
 //! Sign in with ChatGPT, slice 5a: the coach_signin_* request actions, answered here and never sent to the engine. Replies
 //! are state words and booleans; errors are fixed texts. coach-signin.json holds only the non-secret client and host ids.
 #![cfg_attr(not(windows), allow(dead_code))]
-use crate::coach_tokens::{SecretStore, TokenStore};
+use crate::coach_tokens::{RefreshToken, SecretStore, StoreError, TokenStore};
 use serde_json::{json, Value};
-use std::{fs, io::{ErrorKind, Read, Write}, path::Path, sync::atomic::{AtomicBool, Ordering}};
+use std::{fs, io::{ErrorKind, Read, Write}, path::Path, sync::{atomic::{AtomicBool, Ordering}, Mutex, MutexGuard, PoisonError}};
+#[cfg(windows)] use std::os::windows::fs::OpenOptionsExt;
 #[cfg(windows)] use {crate::coach_signin::{finish, revoke, Attempt, Provider, SignInError}, std::time::Duration};
 pub const ACTIONS: [&str; 4] = ["coach_signin_status", "coach_signin_start", "coach_signin_disconnect", "coach_signin_manage_usage"];
 const FILE: &str = "coach-signin.json"; const USAGE: &str = "https://chatgpt.com/settings/usage"; const MAX_FILE: u64 = 4096;
@@ -13,9 +14,17 @@ const BROWSER: &str = "Couldn't open your browser. ChatGPT wasn't opened. Try ag
 const TIMEOUT: &str = "The ChatGPT sign-in timed out. You aren't signed in. Try again."; const DENIED: &str = "ChatGPT sign-in was cancelled in the browser. You aren't signed in. Try again if you want to sign in.";
 const SAVE: &str = "Couldn't save your ChatGPT sign-in on this PC. You aren't signed in. Try again.";
 const DELETE: &str = "Couldn't remove your ChatGPT sign-in from this PC. It may still be saved here. Try again.";
+const READ: &str = "Couldn't read your ChatGPT sign-in file on this PC. Your sign-in state isn't shown. Try again."; const STOPPED: &str = "The ChatGPT sign-in stopped because you disconnected. You aren't signed in. Sign in again if you want to.";
+const HALF: &str = "Couldn't finish saving your ChatGPT sign-in on this PC. Part of it is still saved here. Disconnect, then try again.";
 static SIGNING_IN: AtomicBool = AtomicBool::new(false);
 struct Busy; // released on every exit path of start
 impl Drop for Busy { fn drop(&mut self) { SIGNING_IN.store(false, Ordering::SeqCst); } }
+static EPOCH: Mutex<u64> = Mutex::new(0); // bumped by every disconnect; a start commits only if it is unchanged since the start began
+fn epoch() -> MutexGuard<'static, u64> { EPOCH.lock().unwrap_or_else(PoisonError::into_inner) }
+#[derive(Default)] struct Hold(Mutex<Option<Vec<u8>>>); // the new refresh token waits here, in memory only, until commit
+impl SecretStore for Hold { fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { Ok(self.0.lock().map_err(|_| StoreError::Backend)?.clone()) }
+    fn write(&self, secret: &[u8]) -> Result<(), StoreError> { *self.0.lock().map_err(|_| StoreError::Backend)? = Some(secret.to_vec()); Ok(()) }
+    fn delete(&self) -> Result<(), StoreError> { *self.0.lock().map_err(|_| StoreError::Backend)? = None; Ok(()) } }
 /// The request command asks here first; None means the action is the engine's. The payload is never looked at.
 pub fn handle(app: &tauri::AppHandle, action: &str) -> Option<Result<Value, &'static str>> { ACTIONS.contains(&action).then(|| answer(app, action)) }
 #[cfg(not(windows))] fn answer(_: &tauri::AppHandle, _: &str) -> Result<Value, &'static str> { Err("Sign in with ChatGPT is available only on Windows.") }
@@ -23,24 +32,25 @@ pub fn handle(app: &tauri::AppHandle, action: &str) -> Option<Result<Value, &'st
     use {crate::coach_tokens::CredentialManager, tauri::Manager, tauri_plugin_opener::OpenerExt};
     let open = |url: &str| app.opener().open_url(url, None::<&str>).map_err(|_| ());
     if action == "coach_signin_manage_usage" { return manage_usage(open); }
-    let dir = app.path().app_local_data_dir().map_err(|_| FOLDER)?;
-    let store = TokenStore::new(CredentialManager::open().map_err(|_| STORE)?);
-    match action {
-        "coach_signin_status" => status(&dir, &store),
-        "coach_signin_start" => start(&dir, &store, &Provider::openai(), open, Duration::from_secs(300)),
-        _ => disconnect(&dir, &store, &Provider::openai()),
-    }
+    let (dir, store) = (app.path().app_local_data_dir().ok(), CredentialManager::open().map(TokenStore::new).ok());
+    if action == "coach_signin_disconnect" { return disconnect(dir.as_deref(), store.as_ref(), &Provider::openai()); } // clears what it can reach
+    let (dir, store) = (dir.ok_or(FOLDER)?, store.ok_or(STORE)?);
+    if action == "coach_signin_status" { return status(&dir, &store); }
+    start(&dir, &store, &Provider::openai(), open, |a, issued, held| finish(a, issued, &Provider::openai(), held, Duration::from_secs(300)).map(|s| s.client_id))
 }
 #[derive(Debug, PartialEq, Eq)]
 struct Ids { client_id: String, host_id: String }
-/// None for a missing, linked, non-plain, oversized or invalid file. A link is never opened.
-fn read_ids(dir: &Path) -> Option<Ids> {
-    let (path, mut bytes) = (dir.join(FILE), Vec::new());
-    if !fs::symlink_metadata(&path).ok()?.file_type().is_file() { return None; }
-    fs::File::open(&path).ok()?.take(MAX_FILE + 1).read_to_end(&mut bytes).ok()?;
-    let v: Value = serde_json::from_slice(&bytes).ok().filter(|_| bytes.len() as u64 <= MAX_FILE)?;
-    let get = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
-    Some(Ids { client_id: get("client_id")?, host_id: get("ext_agent_host_id")? })
+/// Ok(None): missing, linked, non-plain, oversized or invalid; Err: there but unreadable. Opened without following a link.
+fn read_ids(dir: &Path) -> Result<Option<Ids>, ()> {
+    let (path, mut bytes, mut options) = (dir.join(FILE), Vec::new(), fs::OpenOptions::new());
+    match fs::symlink_metadata(&path) { Ok(m) if m.file_type().is_file() => {} Err(e) if e.kind() != ErrorKind::NotFound => return Err(()), _ => return Ok(None) }
+    #[cfg(windows)] options.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT: a link swapped in is opened as itself
+    let file = match options.read(true).open(&path) { Ok(f) => f, Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None), Err(_) => return Err(()) };
+    if !file.metadata().map_err(|_| ())?.file_type().is_file() { return Ok(None); } // a link swapped in after the check
+    file.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|_| ())?;
+    let v: Option<Value> = serde_json::from_slice(&bytes).ok().filter(|_| bytes.len() as u64 <= MAX_FILE);
+    let get = |k: &str| v.as_ref()?.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(String::from);
+    Ok(get("client_id").zip(get("ext_agent_host_id")).map(|(client_id, host_id)| Ids { client_id, host_id }))
 }
 /// A create_new temp file in the same folder, synced, renamed over a missing or plain target (never a link or folder); removed on failure.
 fn write_ids(dir: &Path, ids: &Ids) -> Result<(), ()> {
@@ -67,13 +77,15 @@ fn auth_url(value: &str) -> bool {
 }
 /// No network and no write.
 fn status<S: SecretStore>(dir: &Path, store: &TokenStore<S>) -> Result<Value, &'static str> {
-    let state = match (store.load().map_err(|_| STORE)?, read_ids(dir)) { (None, _) => "signed_out", (Some(_), None) => "sign_in_again", (Some(_), Some(_)) => "signed_in" };
+    let state = match store.load().map_err(|_| STORE)? { None => "signed_out", Some(_) if read_ids(dir).map_err(|()| READ)?.is_some() => "signed_in", Some(_) => "sign_in_again" };
     Ok(json!({"state": state}))
 }
 fn manage_usage(open: impl Fn(&str) -> Result<(), ()>) -> Result<Value, &'static str> { open(USAGE).map(|()| json!({})).map_err(|()| BROWSER) }
-/// Saves the ids after finish saved the refresh token; if that fails the new token goes too, so status never shows half a sign-in.
-fn keep_ids<S: SecretStore>(dir: &Path, store: &TokenStore<S>, ids: &Ids) -> Result<Value, &'static str> {
-    if write_ids(dir, ids).is_err() { let _ = store.disconnect(); return Err(SAVE); }
+/// Under the epoch lock, only if no disconnect came since `mine`: the token, then the ids; failed ids take the token back out.
+fn commit<S: SecretStore>(dir: &Path, store: &TokenStore<S>, mine: u64, token: &RefreshToken, ids: &Ids) -> Result<Value, &'static str> {
+    let now = epoch(); if *now != mine { return Err(STOPPED); }
+    store.save(token).map_err(|_| SAVE)?;
+    if write_ids(dir, ids).is_err() { return Err(if store.disconnect().is_ok() { SAVE } else { HALF }); }
     Ok(json!({"state": "signed_in"}))
 }
 #[cfg(windows)] fn new_host_id() -> Result<String, &'static str> {
@@ -83,22 +95,31 @@ fn keep_ids<S: SecretStore>(dir: &Path, store: &TokenStore<S>, ids: &Ids) -> Res
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     Ok(format!("urn:uuid:{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]))
 }
-#[cfg(windows)] fn start<S: SecretStore>(dir: &Path, store: &TokenStore<S>, p: &Provider, open: impl Fn(&str) -> Result<(), ()>, wait: Duration) -> Result<Value, &'static str> {
+/// `finish` waits for the browser and saves the new refresh token in `held`; it returns the issued client id.
+#[cfg(windows)] fn start<S: SecretStore>(dir: &Path, store: &TokenStore<S>, p: &Provider, open: impl Fn(&str) -> Result<(), ()>,
+    finish: impl FnOnce(Attempt, Option<&str>, &TokenStore<Hold>) -> Result<String, SignInError>) -> Result<Value, &'static str> {
     if SIGNING_IN.swap(true, Ordering::SeqCst) { return Err(BUSY); }
-    let (_busy, saved) = (Busy, read_ids(dir));
+    let (_busy, mine) = (Busy, *epoch());
+    let saved = read_ids(dir).map_err(|()| READ)?;
     let host_id = match &saved { Some(ids) => ids.host_id.clone(), None => new_host_id()? };
     let issued = saved.as_ref().map(|ids| ids.client_id.as_str());
     let fail = |e: SignInError| match e { SignInError::Timeout => TIMEOUT, SignInError::Denied => DENIED, _ => SIGN_IN };
     let attempt = Attempt::begin(&host_id).map_err(fail)?; // the loopback listener is bound before the browser opens
     let url = attempt.authorize_url(issued);
     if !auth_url(&url) || open(&url).is_err() { return Err(BROWSER); }
-    let session = finish(attempt, issued, p, store, wait).map_err(fail)?; // saves only the refresh token
-    keep_ids(dir, store, &Ids { client_id: session.client_id, host_id }) // the access and ID tokens are dropped here
+    let held = TokenStore::new(Hold::default());
+    let client_id = finish(attempt, issued, &held).map_err(fail)?; // the access and ID tokens are dropped in there
+    let (token, ids) = (held.load().ok().flatten().ok_or(SIGN_IN)?, Ids { client_id, host_id });
+    let done = commit(dir, store, mine, &token, &ids);
+    if done == Err(STOPPED) { let _ = revoke(p, &token, &ids.client_id); } // a disconnect came while the browser waited
+    done
 }
-#[cfg(windows)] fn disconnect<S: SecretStore>(dir: &Path, store: &TokenStore<S>, p: &Provider) -> Result<Value, &'static str> {
-    let confirmed = match (store.load(), read_ids(dir)) { (Ok(Some(token)), Some(ids)) => revoke(p, &token, &ids.client_id).is_ok(), _ => false };
-    let (credential, file) = (store.disconnect(), delete_ids(dir)); // always, whatever the revoke did
-    if credential.is_err() || file.is_err() { return Err(DELETE); }
+/// Bumps the epoch, holding its lock to the end, so a waiting start never commits after this. A None side is still reported.
+#[cfg(windows)] fn disconnect<S: SecretStore>(dir: Option<&Path>, store: Option<&TokenStore<S>>, p: &Provider) -> Result<Value, &'static str> {
+    let mut now = epoch(); *now = now.wrapping_add(1);
+    let confirmed = match (store.map(TokenStore::load), dir.and_then(|d| read_ids(d).ok().flatten())) { (Some(Ok(Some(token))), Some(ids)) => revoke(p, &token, &ids.client_id).is_ok(), _ => false };
+    let (credential, file) = (store.is_some_and(|s| s.disconnect().is_ok()), dir.is_some_and(|d| delete_ids(d).is_ok())); // always, whatever the revoke did
+    if !credential || !file { return Err(DELETE); }
     Ok(json!({"state": "signed_out", "revoke_confirmed": confirmed}))
 }
 #[cfg(all(test, windows))]
