@@ -166,33 +166,31 @@ async fn request(app: tauri::AppHandle, action: Action, payload: Value) -> Resul
         .await.map_err(|e| ExchangeError::from(e.to_string()))?
 }
 
-/// Slice 9b (Option B): the begin URL carries the invite code, so the shell opens it and the renderer gets only a typed state.
-/// Valid: https, no user, password, port or fragment, a host, the kind's exact path, and exactly the kind's query keys.
-fn begin_url_ok(value: &str, kind: &str) -> bool {
+/// Slice 9b (Option B): the begin URL carries the invite code, so the shell opens it and the renderer gets only a typed state. Valid: https on exactly an
+/// allowlisted origin (raw text, so an explicit :443 fails before parsing drops it), no user, password, port or fragment, a host, the kind's exact path and query keys.
+fn begin_url_ok(value: &str, kind: &str, origins: &[&str]) -> bool {
     let (path, keys): (&str, &[&str]) = match kind { "enroll" => ("/v1/enroll/begin", &["guild_id", "invite_code"]), "login" => ("/v1/login/begin", &["guild_id"]), _ => return false };
+    let bare = |origin: &str| url::Url::parse(origin).ok().and_then(|url| url.host_str().map(|host| format!("https://{host}"))).as_deref() == Some(origin);
+    if !origins.iter().any(|&origin| bare(origin) && value.strip_prefix(origin).is_some_and(|rest| rest.starts_with('/'))) { return false; }
     url::Url::parse(value).is_ok_and(|url| {
-        let mut found: Vec<String> = url.query_pairs().map(|(key, _)| key.into_owned()).collect();
-        found.sort();
+        let mut found: Vec<String> = url.query_pairs().map(|(key, _)| key.into_owned()).collect(); found.sort();
         url.scheme() == "https" && url.username().is_empty() && url.password().is_none() && url.port().is_none() && url.fragment().is_none()
             && url.host_str().is_some_and(|host| !host.is_empty()) && url.path() == path && found == keys
     })
 }
-
 fn pairing_answer(state: &str, reason: Option<&str>) -> Value { json!({"state": state, "reason": reason, "next": null, "member_status": null, "retry_after_s": null}) }
-
 /// Ok(url): a valid begin URL to open. Err(reply): what the renderer gets instead; it never holds a url.
-fn begin_reply(mut reply: Value, kind: &str) -> Result<String, Value> {
+fn begin_reply(mut reply: Value, kind: &str, origins: &[&str]) -> Result<String, Value> {
     let url = reply.as_object_mut().and_then(|fields| fields.remove("url"));
     if reply["state"] != "ready" { return Err(reply); }
-    url.as_ref().and_then(Value::as_str).filter(|url| begin_url_ok(url, kind)).map(str::to_owned).ok_or_else(|| pairing_answer("refused", Some("url_invalid")))
+    url.as_ref().and_then(Value::as_str).filter(|url| begin_url_ok(url, kind, origins)).map(str::to_owned).ok_or_else(|| pairing_answer("refused", Some("url_invalid")))
 }
-
-fn open_begin_url(app: &tauri::AppHandle, payload: Value) -> Result<Value, ExchangeError> {
+/// The hub origins the shell opens begin URLs on: empty like tools/guildhub/gate.py HUB_ORIGINS, failing closed until #16 pins both.
+const HUB_ORIGINS: &[&str] = &[];
+fn open_begin_url(app: &tauri::AppHandle, payload: Value) -> Result<Value, ExchangeError> { begin_and_open(payload, HUB_ORIGINS, |action, payload| exchange_with_code(app, action, payload), |url| app.opener().open_url(url, None::<&str>).is_ok()) }
+fn begin_and_open(payload: Value, origins: &[&str], exchange: impl FnOnce(&str, Value) -> Result<Value, ExchangeError>, open: impl FnOnce(String) -> bool) -> Result<Value, ExchangeError> {
     let kind = payload["kind"].as_str().unwrap_or_default().to_owned();
-    match begin_reply(exchange_with_code(app, "guild_pairing_begin_url", payload)?, &kind) {
-        Ok(url) => Ok(match app.opener().open_url(url, None::<&str>) { Ok(()) => pairing_answer("opened", None), Err(_) => pairing_answer("error", Some("browser_failed")) }),
-        Err(reply) => Ok(reply),
-    }
+    Ok(begin_reply(exchange("guild_pairing_begin_url", payload)?, &kind, origins).map_or_else(|reply| reply, |url| if open(url) { pairing_answer("opened", None) } else { pairing_answer("error", Some("browser_failed")) }))
 }
 
 #[tauri::command]
@@ -447,29 +445,53 @@ mod tests {
         for url in ["file:///C:/Windows", "https://github.com.evil.invalid/", "https://user:secret@github.com", "http://github.com", "https://127.0.0.1"] { assert!(!public_link(url)); }
     }
     const GUILD: &str = "guild_id=0123456789abcdef0123456789abcdef";
+    const HUB: &[&str] = &["https://hub.example.org"];
     #[test] fn begin_urls_open_only_over_https_at_the_kinds_exact_path_with_its_query_keys() {
-        assert!(begin_url_ok(&format!("https://hub.example.org/v1/enroll/begin?{GUILD}&invite_code=SYNTH%20CODE"), "enroll"));
-        assert!(begin_url_ok(&format!("https://hub.example.org/v1/enroll/begin?invite_code=x&{GUILD}"), "enroll"));
-        assert!(begin_url_ok(&format!("https://hub.example.org/v1/login/begin?{GUILD}"), "login"));
+        assert!(begin_url_ok(&format!("https://hub.example.org/v1/enroll/begin?{GUILD}&invite_code=SYNTH%20CODE"), "enroll", HUB));
+        assert!(begin_url_ok(&format!("https://hub.example.org/v1/enroll/begin?invite_code=x&{GUILD}"), "enroll", HUB));
+        assert!(begin_url_ok(&format!("https://hub.example.org/v1/login/begin?{GUILD}"), "login", HUB));
         for (url, kind) in [("http://H/v1/enroll/begin?Q&invite_code=x", "enroll"), ("https://H/v1/enroll/begin?Q", "enroll"), ("https://H/v1/login/begin?Q&invite_code=x", "login"),
             ("https://H/v1/login/begin?Q", "enroll"), ("https://H/v1/enroll/begin?Q&invite_code=x", "login"), ("https://H/v1/login/begin?Q", "other"), ("https://H/v1/login/begin/?Q", "login"),
             ("https://H/v1/pair?Q", "login"), ("https://H/v1/login/begin?Q&Q", "login"), ("https://H/v1/login/begin?Q&next=x", "login"), ("https://H/v1/login/begin", "login"),
             ("https://member\u{40}H/v1/login/begin?Q", "login"), ("https://member:secret\u{40}H/v1/login/begin?Q", "login"), ("https://H:8443/v1/login/begin?Q", "login"),
             ("https://H/v1/login/begin?Q#x", "login"), ("https:///v1/login/begin?Q", "login"), ("file:///v1/login/begin?Q", "login"), ("not a url", "login")] {
-            assert!(!begin_url_ok(&url.replace('Q', GUILD).replace('H', "hub.example.org"), kind), "{url} {kind}");
+            assert!(!begin_url_ok(&url.replace('Q', GUILD).replace('H', "hub.example.org"), kind, HUB), "{url} {kind}");
         }
+    }
+    #[test] fn begin_urls_open_only_on_exactly_an_allowlisted_bare_origin() {
+        let login = format!("/v1/login/begin?{GUILD}");
+        assert!(HUB_ORIGINS.is_empty() && !begin_url_ok(&format!("https://hub.example.org{login}"), "login", HUB_ORIGINS)); // fails closed until #16
+        for host in ["hub.example.org:443", "HUB.example.org", "other.example.org", "hub.example.org.evil.invalid", "evil.invalid", "hub.example.org.", "sub.hub.example.org"] { assert!(!begin_url_ok(&format!("https://{host}{login}"), "login", HUB), "{host}"); }
+        for origin in ["https://hub.example.org:443", "https://hub.example.org/", "http://hub.example.org", "https://HUB.example.org", "hub.example.org", ""] { assert!(!begin_url_ok(&format!("{origin}{login}"), "login", &[origin]), "{origin}"); }
+        assert!(begin_url_ok(&format!("https://hub.example.org{login}"), "login", &["https://other.example.org", "https://hub.example.org"]));
     }
     #[test] fn the_renderer_never_gets_a_begin_url() {
         let url = format!("https://hub.example.org/v1/login/begin?{GUILD}");
-        assert_eq!(begin_reply(json!({"state": "ready", "reason": null, "url": url}), "login"), Ok(url.clone()));
+        assert_eq!(begin_reply(json!({"state": "ready", "reason": null, "url": url}), "login", HUB), Ok(url.clone()));
         let refused = pairing_answer("refused", Some("url_invalid"));
-        assert_eq!(begin_reply(json!({"state": "ready", "url": url}), "enroll"), Err(refused.clone()));
-        assert_eq!(begin_reply(json!({"state": "ready", "url": 7}), "login"), Err(refused.clone()));
-        assert_eq!(begin_reply(json!({"state": "ready"}), "login"), Err(refused));
-        assert_eq!(begin_reply(json!({"state": "refused", "reason": "invite_invalid", "url": url}), "login"), Err(json!({"state": "refused", "reason": "invite_invalid"})));
-        assert_eq!(begin_reply(json!(null), "login"), Err(json!(null)));
+        assert_eq!(begin_reply(json!({"state": "ready", "url": url}), "enroll", HUB), Err(refused.clone()));
+        assert_eq!(begin_reply(json!({"state": "ready", "url": 7}), "login", HUB), Err(refused.clone()));
+        assert_eq!(begin_reply(json!({"state": "ready"}), "login", HUB), Err(refused));
+        assert_eq!(begin_reply(json!({"state": "refused", "reason": "invite_invalid", "url": url}), "login", HUB), Err(json!({"state": "refused", "reason": "invite_invalid"})));
+        assert_eq!(begin_reply(json!(null), "login", HUB), Err(json!(null)));
         assert_eq!(pairing_answer("opened", None), json!({"state": "opened", "reason": null, "next": null, "member_status": null, "retry_after_s": null}));
         assert_eq!(serde_json::from_value::<Action>(json!("guild_pairing_begin_url")).unwrap().name(), "guild_pairing_begin_url");
+    }
+    #[test] fn open_begin_url_asks_the_engine_opens_only_a_valid_url_and_returns_no_url() {
+        let url = format!("https://hub.example.org/v1/enroll/begin?{GUILD}&invite_code=SYNTH");
+        let payload = json!({"kind": "enroll", "guild_id": "0123456789abcdef0123456789abcdef", "invite_code": "SYNTH"});
+        let run = |reply: Value, origins: &[&str], opens: bool| {
+            let (mut asked, mut opened) = (None, None);
+            let answer = begin_and_open(payload.clone(), origins, |action, sent| { asked = Some((action.to_owned(), sent)); Ok(reply) }, |url| { opened = Some(url); opens });
+            (answer.ok(), asked, opened)
+        };
+        let (asked, wrong_port) = (Some(("guild_pairing_begin_url".to_owned(), payload.clone())), url.replace("example.org/", "example.org:443/"));
+        assert_eq!(run(json!({"state": "ready", "url": url}), HUB, true), (Some(pairing_answer("opened", None)), asked.clone(), Some(url.clone())));
+        assert_eq!(run(json!({"state": "ready", "url": url}), HUB, false), (Some(pairing_answer("error", Some("browser_failed"))), asked.clone(), Some(url.clone())));
+        assert_eq!(run(json!({"state": "ready", "url": url}), HUB_ORIGINS, true), (Some(pairing_answer("refused", Some("url_invalid"))), asked.clone(), None));
+        assert_eq!(run(json!({"state": "ready", "url": wrong_port}), HUB, true), (Some(pairing_answer("refused", Some("url_invalid"))), asked.clone(), None));
+        assert_eq!(run(json!({"state": "refused", "reason": "hub_not_configured", "url": url}), HUB, true), (Some(json!({"state": "refused", "reason": "hub_not_configured"})), asked, None));
+        assert_eq!(begin_and_open(payload, HUB, |_, _| Err("Engine busy".into()), |_| panic!("no browser")).map_err(ExchangeError::into_message), Err("Engine busy".to_owned()));
     }
     #[test] fn commands_cannot_invoke_arbitrary_files_or_processes() {
         for action in ["update", "start_job", "job_status", "job_notes", "change_history", "retry_update", "cancel_update", "feature_export", "feature_import", "waypoint_inbox", "waypoint_inbox_review", "guild_sharing_status", "guild_sharing_tick", "cooldowns_view", "skills_view", "raid_readiness_view", "coach_shared_log_append", "coach_shared_log_view"] {
