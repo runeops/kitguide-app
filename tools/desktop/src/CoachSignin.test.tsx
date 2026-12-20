@@ -11,7 +11,7 @@ import CoachSignin from './CoachSignin.tsx';
 import { FIXED } from './coachSignin.ts';
 import source from './CoachSignin.tsx?raw';
 import helperSource from './coachSignin.ts?raw';
-const [STORE, HALF, DELETE, BUSY] = ['Credential Manager', 'Part of it', 'remove your', 'already waiting'].map(part => [...FIXED.keys()].find(text => text.includes(part))!);
+const [STORE, HALF, DELETE, BUSY, SAVE] = ['Credential Manager', 'Part of it', 'remove your', 'already waiting', 'save your'].map(part => [...FIXED.keys()].find(text => text.includes(part))!);
 const PRIVACY = 'Kitguide opens ChatGPT in your browser to sign in. It keeps only what it needs to stay signed in, in Windows Credential Manager on this PC. Nothing is sent to ChatGPT until you use the coach.';
 const HEAD = '<div><h2>ChatGPT sign-in</h2>', SIGN_IN = '<button class="primary">Sign in with ChatGPT</button>', OUT = `${HEAD}<p class="notice">${PRIVACY}</p>${SIGN_IN}`;
 const alert = (text: string) => `<p class="notice error" role="alert">${text}</p></div>`, html = () => { hooks.at = 0; return renderToStaticMarkup(<CoachSignin />).replace(/&#x27;/g, "'"); };
@@ -43,11 +43,18 @@ it('Sign in starts only on a click; while it waits every button is disabled and 
   request.mockResolvedValueOnce({ state: 'signed_out', revoke_confirmed: false }); click('Disconnect'); await flush();
   expect(html()).toBe(`${OUT}<p class="notice" role="status">Disconnected on this PC. Kitguide may still be listed in your ChatGPT settings.</p></div>`);
 });
-it('signed in: DELETE keeps signed in and Disconnect without saying disconnected; Manage usage sends no argument; a confirmed disconnect is signed out', async () => {
-  await opened({ state: 'signed_in' }); const gone = later(); request.mockReturnValueOnce(gone.done); click('Disconnect'); click('Manage usage'); expect(off()).toEqual([true, true]); gone.fail(DELETE); await flush();
+it('signed in: DELETE re-reads status and shows its state, or none if that read fails, never Disconnected; Manage usage sends no argument', async () => {
+  await opened({ state: 'signed_in' }); const [gone, again] = [later(), later()]; request.mockReturnValueOnce(gone.done).mockReturnValueOnce(again.done); click('Disconnect'); click('Manage usage');
+  gone.fail(DELETE); await flush(); expect(off()).toEqual([true, true]); again.ok({ state: 'signed_in' }); await flush(); // still one action while status is re-read
   expect([html().includes('Using ChatGPT plan'), html().endsWith(`<button>Disconnect</button>${alert(DELETE)}`), /Disconnected/.test(html())]).toEqual([true, true, false]);
-  request.mockResolvedValueOnce({}).mockResolvedValueOnce({ state: 'signed_out', revoke_confirmed: true }); click('Manage usage'); await flush(); click('Disconnect'); await flush();
-  expect([html(), request.mock.calls]).toEqual([`${OUT}<p class="notice" role="status">Disconnected.</p></div>`, [['coach_signin_status'], ['coach_signin_disconnect'], ['coach_signin_manage_usage'], ['coach_signin_disconnect']]]);
+  request.mockRejectedValueOnce(DELETE).mockRejectedValueOnce(STORE); click('Disconnect'); await flush(); expect(html()).toBe(`${HEAD}<button>Check again</button>${alert(DELETE)}`); // the credential may be gone: no stale badge
+  request.mockResolvedValueOnce({ state: 'signed_in' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ state: 'signed_out', revoke_confirmed: true }); click('Check again'); await flush(); click('Manage usage'); await flush(); click('Disconnect'); await flush();
+  const [S, D] = ['coach_signin_status', 'coach_signin_disconnect']; // the re-read after each DELETE is the same one action
+  expect([html(), request.mock.calls.flat()]).toEqual([`${OUT}<p class="notice" role="status">Disconnected.</p></div>`, [S, D, S, D, S, S, 'coach_signin_manage_usage', D]]);
+});
+it('a SAVE from sign in again re-reads status, so a removed sign-in shows signed out', async () => {
+  await opened({ state: 'sign_in_again' }); request.mockRejectedValueOnce(SAVE).mockResolvedValueOnce({ state: 'signed_out' }); click('Sign in with ChatGPT'); await flush();
+  expect(html()).toBe(`${OUT}${alert(SAVE)}`);
 });
 it('a result after a newer read (a StrictMode remount) or after unmount is ignored', async () => {
   const [first, second, start] = [later(), later(), later()]; request.mockReturnValueOnce(first.done).mockReturnValueOnce(second.done).mockReturnValueOnce(start.done);
