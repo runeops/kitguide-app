@@ -40,7 +40,7 @@ STOPPED = ("Kitguide couldn't copy your data from its old folder, so it can't op
 # list or a folder, so they are tracked like feature_import.
 READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
                 "waypoint_inbox", "guild_sharing_status", "guild_pairing_status", "cooldowns_view", "skills_view",
-                "raid_readiness_view"}
+                "raid_readiness_view", "guild_consent_status", "guild_consent_preview"}
 
 
 def now():
@@ -348,6 +348,99 @@ class Desktop:
             return answer("key_unavailable", "key_unavailable")
         except Exception as error:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
             return answer("error", error.code if isinstance(error, (pairing_state.PairingStateUnreadable, sharing_state.StateBusy, sharing_state.StateUnreadable)) else "pairing_failed")
+
+    def guild_consent_preview(self):
+        """Slice 10a: the exact document the producer would upload now (local read: no key, network or write)."""
+        import time
+        from guildhub import consent, producer, reader
+        fixed = {"consent_group": consent.CONSENT_GROUP, "catalog_version": consent.CATALOG_VERSION, "section_version": consent.SECTION_VERSION}
+        library = self.library if self.library is not None and self.connection_state() == "connected" else None
+        try:
+            label = next(s["label"] for s in json.loads(reader.CATALOG_PATH.read_bytes())["sections"] if s["kind"] == producer.KIND)
+            entries, omitted = producer.inventory_entries(library)  # None raises: unavailable
+            now_ms = int(time.time() * 1000)
+            document = producer.build_document(entries, observed_ms=now_ms, generated_ms=now_ms)
+            if not reader.validate_share(document)["ok"]:
+                return {"state": "unavailable", "reason": "invalid_document", "grant_enabled": False, **fixed}
+        except Exception:  # noqa: BLE001 - a typed result, never the exception's text
+            return {"state": "unavailable", "reason": "library_unavailable", "grant_enabled": False, **fixed}
+        return {"state": "ready", "reason": None, "document_json": json.dumps(json.loads(document), indent=2), "label": label,
+                "audience": "guild", "stamps_on_send": True, "omitted": omitted, "grant_enabled": True, **fixed}
+
+    def guild_consent(self, action):
+        """Slice 10a (dark): consent status, grant (hub first), revoke (local off first) and the hub's consents. Typed codes
+        only: never a guild id, key, signature or error text. Every hub refusal branch pairs the HTTP status with the code."""
+        import base64
+        from guildhub import consent, device_key, gate, pairing_state, sharing_state, signing
+        store, typed = self.pairing_key_store, (pairing_state.PairingStateUnreadable, consent.ConsentStateUnreadable,
+                                               sharing_state.StateBusy, sharing_state.StateUnreadable)
+
+        def code_of(error):
+            if isinstance(error, device_key.DeviceKeyError):
+                return ("key_corrupt" if isinstance(error, device_key.CorruptDeviceKeyError) else
+                        "not_paired" if isinstance(error, device_key.DeviceKeyMissing) else "key_unavailable")
+            return error.code if isinstance(error, (gate.GateRefused, *typed)) else "consent_failed"
+        def failed(error):
+            code = code_of(error)
+            return {"state": code if code in ("not_paired", "key_corrupt", "key_unavailable") else
+                    "refused" if isinstance(error, gate.GateRefused) else "error", "reason": code}
+        def call(method):  # the credential per call, as pairing builds it; nothing is read or sent when not configured
+            hub = gate.Gate(self.home)
+            if refused := hub.pairing_refusal():
+                raise gate.GateRefused(refused)
+            guild_id = pairing_state.load_guild_id(self.home)
+            identity = device_key.public_identity(store=store) if guild_id else None
+            if identity is None:
+                raise gate.GateRefused("not_paired")
+            return getattr(hub, method)(guild_id, signing.DeviceCredential(
+                base64.urlsafe_b64decode(identity.public_key + "="), guild_id, lambda message: device_key.sign(message, store=store)))
+        def answered(response):
+            if response.status == 0 or response.error == "unreadable_response":
+                return {"state": "unknown", "reason": response.error, "next": "retry"}
+            if response.status == 403 and response.error == "member_pending":
+                return {"state": "member_pending", "reason": "member_pending"}
+            return {"state": "refused", "reason": response.error or "unrecognized_error", "http_status": response.status}
+        def attempt(work):
+            try:
+                work(self.home)
+            except Exception as error:  # noqa: BLE001 - typed, never text
+                return code_of(error)
+            return None
+        try:
+            if action == "guild_consent_status":
+                try:
+                    key = "none" if device_key.public_identity(store=store) is None else "present"
+                except device_key.DeviceKeyError as error:
+                    key = "corrupt" if isinstance(error, device_key.CorruptDeviceKeyError) else "unavailable"
+                try:
+                    pending = consent.pending_revoke(self.home)
+                except consent.ConsentStateUnreadable:
+                    pending = "unreadable"
+                refused = gate.Gate(self.home).pairing_refusal()
+                return {"state": "off" if refused else "ready", "reason": refused, "configured": refused is None,
+                        "paired": key == "present" and pairing_state.load_guild_id(self.home) is not None, "key": key,
+                        "local_granted": consent.has_consent(self.home), "pending_revoke": pending}
+            if action == "guild_consent_revoke":
+                consent.revoke_local(self.home)  # local off first, whatever the hub, pairing, key or network
+                try:
+                    response = call("consent_revoke")
+                    done = ((response.status == 200 and response.ok) or
+                            (response.status == 404 and response.error == "consent_not_granted"))  # never granted: done
+                    reason = response.error or "unrecognized_error"
+                except Exception as error:  # noqa: BLE001 - not sent or not signed: the hub revoke is pending
+                    done, reason = False, code_of(error)
+                if done:
+                    return {"state": "revoked", "reason": None, "hub": "done", "pending_error": attempt(consent.clear_pending)}
+                return {"state": "revoked_local", "reason": reason, "hub": "pending", "pending_error": attempt(consent.mark_pending)}
+            response = call("consent_grant" if action == "guild_consent_grant" else "my_consents")
+            if not (response.status == 200 and response.ok):
+                return answered(response)
+            if action == "guild_consent_check":
+                return {"state": "ready", "reason": None, "consents": [dict(item) for item in response.consents]}
+            consent.record_grant(self.home, response.granted_at)  # only after the hub's 200 with its granted_at
+            return {"state": "granted", "reason": None, "granted_at_ms": response.granted_at}
+        except Exception as error:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
+            return failed(error)
 
     def collection_bytes(self, workflow):
         """The bytes Export collection writes for the full collection, or None if it cannot export one."""
@@ -961,9 +1054,12 @@ class Desktop:
             return self.guild_sharing_status()
         if action in {"guild_pairing_status", "guild_pairing_begin_url"}:  # local only: never blocked by the game or a job
             return self.guild_pairing(action, payload)
+        if action in {"guild_consent_status", "guild_consent_preview"}:  # local reads, like the pairing status
+            return self.guild_consent_preview() if action == "guild_consent_preview" else self.guild_consent(action)
         if self.installation_state == "unavailable" and action not in {
                 "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "cooldowns_view", "skills_view", "raid_readiness_view", "browser_preference",
-                "cancel_update", "guild_sharing_tick", "guild_pairing_pair", "guild_pairing_check", "guild_pairing_clear_key"}:  # Cancelling a waiting batch writes only Kitguide's own job record.
+                "cancel_update", "guild_sharing_tick", "guild_pairing_pair", "guild_pairing_check", "guild_pairing_clear_key",
+                "guild_consent_grant", "guild_consent_revoke", "guild_consent_check"}:  # Turning sharing off never needs the game. Cancelling a waiting batch writes only Kitguide's own job record.
             self.require_connected()
         if action == "change_history":
             from portable_steward.change_history import ChangeHistory
@@ -1014,6 +1110,8 @@ class Desktop:
             return self.guild_sharing_tick()
         if action in {"guild_pairing_pair", "guild_pairing_check", "guild_pairing_clear_key"}:
             return self.guild_pairing(action, payload)  # like the tick: waits for a running action, never the desktop job
+        if action in {"guild_consent_grant", "guild_consent_revoke", "guild_consent_check"}:
+            return self.guild_consent(action)  # like the pairing writes: waits for a running action, never the desktop job
         if action == "start_job":
             return self._start_job(payload.get("action"), payload.get("payload", {}))
         if action in ("retry_update", "resume_update"):

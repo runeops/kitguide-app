@@ -10,17 +10,27 @@ has_consent is True only for an exact grant of addons.inventory at catalog_versi
 vendored catalog v1). A missing, linked, unreadable or malformed record, or a grant at any other group or version,
 means no consent. The record is read link-safely (sharing_state.read_private_json).
 
-This slice adds only the reader and write_grant_record, which only tests call. The grant and revoke UI, and
-their hub calls, are slice (b).
+Slice 10a (dark; the bridge's consent actions, no UI yet) adds the locked writers, each under the App data folder's
+lock (sharing_state.lock_for, the lock the Gate holds for every signed request):
+- record_grant(home, granted_at_ms): only after the hub's grant 200, the one-grant record with the hub's granted_at,
+  after removing any stale pending revoke (a hub grant supersedes it).
+- revoke_local(home): local consent off, whatever the hub: the record is removed (an unreadable or linked one too,
+  since it already means no consent). A link is removed as an entry, never followed.
+- guild-consent-pending.json, a hub revoke not yet confirmed: exactly {"schema": 1, "consent_group":
+  "addons.inventory", "action": "revoke"}, or no file. pending_revoke reads it link-safely; a linked, oversized,
+  corrupt, JSON null or any other content is ConsentStateUnreadable (fail closed), never overwritten by
+  mark_pending. clear_pending removes it once the hub confirmed the revoke. Writes are atomic (write_json).
+Any file or lock failure is ConsentStateUnreadable, StateBusy or StateUnreadable: codes only, never text.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import time
 
 from addon_files import StewardError, safe_path, write_json
 
-from guildhub.sharing_state import read_private_json
+from guildhub.sharing_state import lock_for, read_private_json
 
 CONSENT_FILE = "guild-sharing-consent.json"
 FORMAT = "kitguide-consent"
@@ -28,6 +38,12 @@ CONSENT_GROUP = "addons.inventory"
 CATALOG_VERSION = 1
 SECTION_VERSION = 1
 _GRANT_KEYS = {"consent_group", "catalog_version", "section_version", "granted_at_ms"}
+PENDING_FILE = "guild-consent-pending.json"
+PENDING = {"schema": 1, "consent_group": CONSENT_GROUP, "action": "revoke"}
+
+
+class ConsentStateUnreadable(Exception):
+    code = "consent_state_unreadable"
 
 
 def consent_path(home) -> Path:
@@ -70,3 +86,58 @@ def write_grant_record(home, *, consent_group=CONSENT_GROUP, catalog_version=CAT
               "grants": [{"consent_group": consent_group, "catalog_version": catalog_version,
                           "section_version": section_version, "granted_at_ms": granted}]}
     write_json(safe_path(consent_path(home)), record)
+
+
+def _locked(home, work):
+    lock = lock_for(home)
+    lock.acquire()  # StateBusy or StateUnreadable, holding nothing
+    try:
+        return work()
+    except (StewardError, OSError) as error:
+        raise ConsentStateUnreadable(ConsentStateUnreadable.code) from error
+    finally:
+        lock.release()
+
+
+def _remove(home, name):
+    """Remove one of the App's files as an entry (a link is never followed; a linked folder is refused)."""
+    path = safe_path(home) / name
+    return os.path.lexists(path) and (os.unlink(path) or True)
+
+
+def pending_revoke(home) -> bool:
+    """Whether a hub revoke is pending. Missing: False; exactly PENDING: True; anything else raises."""
+    path = Path(home) / PENDING_FILE
+    try:
+        data = read_private_json(path)
+    except (StewardError, OSError, ValueError) as error:
+        raise ConsentStateUnreadable(ConsentStateUnreadable.code) from error
+    if data is None and not os.path.lexists(path):  # a file holding JSON null is not a missing file
+        return False
+    if type(data) is not dict or data != PENDING or type(data["schema"]) is not int:
+        raise ConsentStateUnreadable(ConsentStateUnreadable.code)
+    return True
+
+
+def record_grant(home, granted_at_ms) -> None:
+    """After the hub's grant 200 only: clear a stale pending revoke, then write the grant with the hub's time."""
+    if type(granted_at_ms) is not int:
+        raise ValueError("granted_at is the hub's epoch ms.")
+    record = {"format": FORMAT, "schema_version": 1, "grants": [{"consent_group": CONSENT_GROUP, "catalog_version": CATALOG_VERSION,
+                                                                 "section_version": SECTION_VERSION, "granted_at_ms": granted_at_ms}]}
+    _locked(home, lambda: (_remove(home, PENDING_FILE), write_json(safe_path(consent_path(home)), record)))
+
+
+def revoke_local(home) -> bool:
+    """Local consent off: True if a record (of any content) was removed, False if there was none."""
+    return _locked(home, lambda: _remove(home, CONSENT_FILE))
+
+
+def mark_pending(home) -> None:
+    """Record a hub revoke not yet confirmed. A corrupt or linked pending file raises and is left as it is."""
+    _locked(home, lambda: pending_revoke(home) or write_json(safe_path(Path(home) / PENDING_FILE), PENDING))
+
+
+def clear_pending(home) -> bool:
+    """The hub confirmed the revoke: remove the pending file (any content). True if one was removed."""
+    return _locked(home, lambda: _remove(home, PENDING_FILE))

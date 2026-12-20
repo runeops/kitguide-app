@@ -5,6 +5,9 @@ Typed operations only, to fixed paths on an allowlisted https origin:
     Gate(home).upload(document_bytes) -> HubResponse    POST /v1/upload     (H-05b2), body <= 262,144 bytes
     Gate(home).heartbeat()            -> HubResponse    POST /v1/heartbeat  (H-05c), empty body
     Gate(home).pair(...), .device_status(...): /v1/devices/pair, /v1/devices/me (GET, no body), via Gate._open_pairing
+    Gate(home).consent_grant(...), .consent_revoke(...), .my_consents(...): /v1/consent/grant, /v1/consent/revoke (the
+        exact CONSENT_BODY), /v1/me (GET, no body). Like pairing: origin checks and the credential passed for this
+        guild, no local consent and no signed-out latch (the hub answers 401), through the same Gate._send.
 
 Before anything is signed or sent, Gate._open refuses with GateRefused(code), and the transport is never called,
 when any of these is off (in this order): the origin is in the allowlist (HUB_ORIGINS, empty in this slice, so
@@ -61,6 +64,14 @@ UPLOAD_PATH = "/v1/upload"
 HEARTBEAT_PATH = "/v1/heartbeat"
 PAIR_PATH = "/v1/devices/pair"
 DEVICE_PATH = "/v1/devices/me"
+CONSENT_GRANT_PATH = "/v1/consent/grant"
+CONSENT_REVOKE_PATH = "/v1/consent/revoke"
+ME_PATH = "/v1/me"
+CONSENT_PATHS = (CONSENT_GRANT_PATH, CONSENT_REVOKE_PATH, ME_PATH)
+CONSENT_BODY = json.dumps({"consent_group": consent.CONSENT_GROUP, "catalog_version": consent.CATALOG_VERSION,
+                           "section_version": consent.SECTION_VERSION}, separators=(",", ":")).encode("ascii")
+# /v1/me consents[]: exactly these typed keys are kept (any other key is dropped).
+CONSENT_ITEM = {"consent_group": str, "audience": str, "catalog_version": int, "section_version": int, "granted_at": int}
 BEGIN_PATHS = {"enroll": "/v1/enroll/begin", "login": "/v1/login/begin"}
 _GUILD = re.compile(r"[0-9a-f]{32}\Z")
 _PAIRING_CODE = re.compile(r"[0-9A-HJKMNP-TV-Z]{12}\Z")  # Crockford base32: no I, L, O or U
@@ -124,6 +135,9 @@ class HubResponse:
     results: tuple | None = None  # an upload's per-section results, in order: each "stored" or "kept_newer"
     device_status: str | None = None  # pairing answers only: "active" or "revoked"
     member_status: str | None = None  # pairing answers only: "pending", "active" or "suspended"
+    granted_at: int | None = None  # consent grant 200 only: the hub's clock (ms)
+    already_revoked: bool | None = None  # consent revoke 200 only
+    consents: tuple | None = None  # /v1/me 200 only: dicts of exactly CONSENT_ITEM's keys and types
 
 
 LOST = HubResponse(status=0, ok=False, error="network_error")
@@ -163,7 +177,22 @@ def _date_ms(value):
     return int(parsed.timestamp() * 1000)
 
 
-def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=900, status_field=None) -> HubResponse:
+def _consent_fields(path, body):
+    """A consent route's typed fields from a 200 body, or None (unreadable). Never a receipt id or other text."""
+    if path == CONSENT_GRANT_PATH:
+        return {"granted_at": body["granted_at"]} if type(body.get("granted_at")) is int else None
+    if path == CONSENT_REVOKE_PATH:
+        return {"already_revoked": body.get("already_revoked") is True}
+    items = body.get("consents")
+    if type(items) is not list or not all(type(i) is dict and all(type(i.get(k)) is t for k, t in CONSENT_ITEM.items())
+                                          and all(i[k].isascii() and 0 < len(i[k]) <= 64 for k in ("consent_group", "audience"))
+                                          for i in items):
+        return None
+    return {"consents": tuple({k: i[k] for k in CONSENT_ITEM} for i in items)}
+
+
+def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=900, status_field=None,
+                   consent_path=None) -> HubResponse:
     """Reads only typed fields. The body's text never leaves this function except as a known error code."""
     headers = raw.headers or {}
     retry = headers.get("retry-after")
@@ -181,6 +210,9 @@ def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=90
         return HubResponse(ok=False, error=code if known else "unrecognized_error", **common)
     if raw.status not in success:
         return HubResponse(ok=False, error="unreadable_response", **common)
+    if consent_path:  # before the upload fields: /v1/me also has a "sections" key
+        fields = _consent_fields(consent_path, body)
+        return HubResponse(ok=False, error="unreadable_response", **common) if fields is None else HubResponse(ok=True, **common, **fields)
     fields = {}
     if status_field:  # pair: {"status": member}; devices/me: {"device": {"status"}, "member": {"status"}}
         device, member = body.get("device"), body.get("member")  # tuple membership: a list or object never matches
@@ -291,9 +323,10 @@ class Gate:
         return url
 
     def _open_pairing(self, path, pairing):
-        """Origin, fixed path, the new key's credential for this guild. No consent, provider or latch: opted in by asking."""
+        """Origin, fixed path, the passed credential for this guild. No consent, provider or latch: opted in by asking.
+        Pairing and the consent routes only."""
         url, (guild_id, credential) = self._origin_url(path), pairing
-        if path not in (PAIR_PATH, DEVICE_PATH):
+        if path not in (PAIR_PATH, DEVICE_PATH, *CONSENT_PATHS):
             raise GateRefused("query_in_url")
         if not isinstance(credential, signing.DeviceCredential) or credential.guild_id != guild_id:
             raise GateRefused("not_paired")
@@ -357,6 +390,15 @@ class Gate:
     def device_status(self, guild_id, credential) -> HubResponse:
         return self._send("GET", DEVICE_PATH, b"", (), pairing=(guild_id, credential))
 
+    def consent_grant(self, guild_id, credential) -> HubResponse:
+        return self._send("POST", CONSENT_GRANT_PATH, CONSENT_BODY, (("Content-Type", "application/json"),), pairing=(guild_id, credential))
+
+    def consent_revoke(self, guild_id, credential) -> HubResponse:
+        return self._send("POST", CONSENT_REVOKE_PATH, CONSENT_BODY, (("Content-Type", "application/json"),), pairing=(guild_id, credential))
+
+    def my_consents(self, guild_id, credential) -> HubResponse:
+        return self._send("GET", ME_PATH, b"", (), pairing=(guild_id, credential))
+
     def begin_url(self, kind, guild_id, invite_code=None) -> str:
         """The browser's begin URL, query values percent-encoded. Never signed, sent or logged; refusals never echo."""
         if type(kind) is not str or kind not in BEGIN_PATHS:
@@ -407,9 +449,13 @@ class Gate:
                 raw = self._transport(request)
             except Exception:  # noqa: BLE001 - no answer: never retried with these bytes, and no text kept
                 return LOST
-            response = parse_response(raw) if pairing is None else parse_response(
-                raw, success=(200, 201) if path == PAIR_PATH else (200,), retry_after_max=86_400,
-                status_field="member_status" if path == PAIR_PATH else "device_status")
+            if pairing is None:
+                response = parse_response(raw)
+            elif path in CONSENT_PATHS:
+                response = parse_response(raw, retry_after_max=86_400, consent_path=path)
+            else:
+                response = parse_response(raw, success=(200, 201) if path == PAIR_PATH else (200,), retry_after_max=86_400,
+                                          status_field="member_status" if path == PAIR_PATH else "device_status")
             if response.status == 401 and response.error == "auth_stale" and stamp > floor + 1:
                 self._restore_floor(stamp, floor)  # only a stamp taken from the clock; floor + 1 stays used
             return response
