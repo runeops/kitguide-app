@@ -98,6 +98,16 @@ it('a corrupt key is cleared only after the confirmation, with confirm true, the
   expect(sent()).toEqual([['guild_pairing_status'], ['guild_pairing_clear_key', { confirm: true }], ['guild_pairing_status']]);
   expect([html().includes('>Guild id<input'), html().includes(SAID.cleared)]).toEqual([true, true]);
 });
+it('a key_corrupt answer to pair offers the confirmed clear even when the status read after it fails', async () => {
+  await opened(status({ guild_id: G, key: 'present' })); type(2, CODE); tick();
+  request.mockResolvedValueOnce({ ...base, state: 'key_corrupt', reason: 'key_corrupt' }).mockRejectedValueOnce('busy');
+  click('Pair this PC'); await flush();
+  expect(html()).toBe(`${HEAD}<p class="notice error" role="alert">${SAID.key_corrupt}</p><button>Clear the saved guild key</button></article>`);
+  click('Clear the saved guild key'); request.mockResolvedValueOnce({ ...base, state: 'cleared' }).mockRejectedValueOnce('busy');
+  click('Clear the saved guild key'); await flush();
+  expect(sent().slice(-2)).toEqual([['guild_pairing_clear_key', { confirm: true }], ['guild_pairing_status']]);
+  expect([html().includes('>Guild id<input'), html().includes(SAID.cleared)]).toEqual([true, true]); // cleared: the form is back, not the corrupt view
+});
 it('one action at a time: buttons disabled in flight, a second click sends nothing, late results after a newer run or unmount are dropped', async () => {
   const [first, second, pair] = [later(), later(), later()]; request.mockReturnValueOnce(first.done).mockReturnValueOnce(second.done).mockReturnValueOnce(pair.done);
   html(); hooks.effects[0]()(); const stop = hooks.effects[0](); // StrictMode: mount, clean up, mount again

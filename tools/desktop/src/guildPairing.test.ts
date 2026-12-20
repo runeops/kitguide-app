@@ -56,3 +56,13 @@ it('settle prefills an empty guild id from a fresh status and keeps the old stat
   expect([lost.status, lost.form, lost.busy, lost.note?.check]).toEqual([first.status, typed.form, false, true]);
   expect(settle(START, 'guild_pairing_status', { reason: 'gone' }, null, NOW).status).toBeNull(); // a failed first read shows nothing
 });
+it('when the re-read fails, the key state an action answer proves still drives the view; the corrupt sentence is not shown twice', () => {
+  const old = { ...START, busy: true, status: { configured: true, guildId: 'b'.repeat(32), key: 'present' as const } };
+  const after = (action: PairingAction, state: string, fresh?: object) => settle(old, action, reply({ state, reason: state }), fresh ? { reply: fresh } : { reason: 'busy' }, NOW);
+  const cases: [PairingAction, string, string][] = [['guild_pairing_pair', 'key_corrupt', 'corrupt'], ['guild_pairing_check', 'key_corrupt', 'corrupt'], ['guild_pairing_pair', 'key_unavailable', 'unavailable'],
+    ['guild_pairing_check', 'no_key', 'none'], ['guild_pairing_clear_key', 'cleared', 'none'], ['guild_pairing_pair', 'key_rotated', 'present'], ['guild_pairing_pair', 'refused', 'present'], ['guild_pairing_pair', 'constructor', 'present']];
+  for (const [action, state, key] of cases) expect(after(action, state).status, state).toEqual({ ...old.status, key });
+  expect([after('guild_pairing_pair', 'key_corrupt').note, after('guild_pairing_pair', 'key_corrupt', { ...READY, key: 'present' }).status?.key]).toEqual([null, 'present']); // a fresh read wins
+  expect(after('guild_pairing_pair', 'key_corrupt', { ...READY, key: 'present' }).note?.text).toBe(SAID.key_corrupt);
+  expect([note('guild_pairing_pair', { state: 'paired', member_status: 'toString' })?.text, note('guild_pairing_pair', { reason: 'constructor' })?.text]).toEqual(['This PC is paired with your guild.', GENERIC]);
+});

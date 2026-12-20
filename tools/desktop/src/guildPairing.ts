@@ -60,19 +60,22 @@ export function noteFor(action: PairingAction, outcome: Outcome, now: number): N
   if ('reason' in outcome) return { text: SAID.rejected, alert: true };
   if (action === 'guild_pairing_status') return null;
   const r = (outcome.reply && typeof outcome.reply === 'object' ? outcome.reply : {}) as Record<string, unknown>;
-  const [state, reason] = [String(r.state), String(r.reason)];
-  if (state === 'paired') return { text: `This PC is paired with your guild.${MEMBER[String(r.member_status)] ?? ''}`, alert: false };
+  const [state, reason] = [String(r.state), String(r.reason)], own =(table: Record<string, string>, word: string) => Object.hasOwn(table, word) ? table[word] : undefined;
+  if (state === 'paired') return { text: `This PC is paired with your guild.${own(MEMBER, String(r.member_status)) ?? ''}`, alert: false };
   if (state === 'refused' && reason === 'rate_limited') return { text: `Pairing is full for now. Try again ${retryAt(r.retry_after_s, now) ? `after ${retryAt(r.retry_after_s, now)}` : 'later'}.`, alert: true };
   if (state === 'not_paired' && r.next === 'retry_same_code') return { text: SAID.retry_same_code, alert: true };
   const known = ['opened', 'revoked', 'unknown', 'cleared', 'no_key', 'key_corrupt', 'key_unavailable'].includes(state) ? state
     : state === 'key_rotated' ? 'device_key_reused' : state === 'ready' ? 'browser_failed' : ['refused', 'not_paired', 'error'].includes(state) ? reason : '';
-  return { text: SAID[known] ?? (state === 'error' ? SAID.error : GENERIC), alert: !['opened', 'cleared', 'key_rotated'].includes(state), check: state === 'unknown' };
+  return { text: own(SAID, known) ?? (state === 'error' ? SAID.error : GENERIC), alert: !['opened', 'cleared', 'key_rotated'].includes(state), check: state === 'unknown' };
 }
 
-// The block after one action and, for pair, check and clear, the status read again inside the same action.
+const KEY: Record<string, Status['key']> = { key_corrupt: 'corrupt', key_unavailable: 'unavailable', no_key: 'none', cleared: 'none', key_rotated: 'present', paired: 'present' };
+// The block after one action and, for pair, check and clear, the status read again inside the same action. If that read fails,
+// the key state the action's own answer proves (KEY) still drives the view. The corrupt view explains itself: no second note.
 export function settle(old: Pairing, action: PairingAction, outcome: Outcome, reread: Outcome | null, now: number): Pairing {
   const fresh = readStatus(action === 'guild_pairing_status' && 'reply' in outcome ? outcome.reply : reread && 'reply' in reread ? reread.reply : null);
-  const paired = 'reply' in outcome && (outcome.reply as { state?: unknown } | null)?.state === 'paired';
-  const form = { ...old.form, guildId: old.form.guildId || fresh?.guildId || '', ...(paired ? { code: '', ack: false } : {}) };
-  return { status: fresh ?? old.status, note: noteFor(action, outcome, now), busy: false, confirm: false, form };
+  const state = 'reply' in outcome ? String((outcome.reply as { state?: unknown } | null)?.state) : '';
+  const proven = action !== 'guild_pairing_status' && old.status && Object.hasOwn(KEY, state) ? { ...old.status, key: KEY[state] } : old.status;
+  const status = fresh ?? proven, form = { ...old.form, guildId: old.form.guildId || fresh?.guildId || '', ...(state === 'paired' ? { code: '', ack: false } : {}) };
+  return { status, note: status?.key === 'corrupt' && state === 'key_corrupt' ? null : noteFor(action, outcome, now), busy: false, confirm: false, form };
 }
