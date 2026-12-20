@@ -15,7 +15,7 @@ class SignInSource(unittest.TestCase):
                        "unreachable!", ".unwrap()", ".expect(", "std::fs", "File", "tauri", "Clone", "Display", "siwc", "open_url", "0.0.0.0", "localhost"):
             self.assertNotIn(banned, CODE, banned)
         self.assertEqual(re.findall(r"\w+\(\w*\)", re.search(r"pub enum SignInError \{([^}]*)\}", CODE).group(1)), ["Store(StoreError)"])
-        self.assertTrue('f.write_str("Attempt(<redacted>)")' in CODE and "Provider::openai" not in TESTS)  # tests only use the fake on 127.0.0.1
+        self.assertTrue('f.write_str("Attempt(<redacted>)")' in CODE and "Provider::openai" not in TESTS and set(re.findall(r', "([^"\\]*\{[^"\\]*)"\)', TESTS)) <= {"{target}", "{part}", "case {i}"} and all(a.startswith("challenge(") or ".err()," in a.split(";")[0] for a in TESTS.split("assert_eq!(")[1:]))  # failing tests never print a url, state, nonce, code or token
     def test_loopback_and_http_guardrails(self):
         self.assertEqual(re.findall(r"TcpListener::bind\([^;]*;", CODE), ["TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| SignInError::Loopback)?;"])
         self.assertRegex(CODE, r'const PAGE: &str = "[^"{}]*";')

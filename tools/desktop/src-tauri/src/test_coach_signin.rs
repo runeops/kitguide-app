@@ -34,7 +34,7 @@ fn query(url: &str) -> HashMap<String, String> { url::form_urlencoded::parse(url
     let (url, redirect) = (a.authorize_url(None), format!("http://127.0.0.1:{}/auth/callback", port(&a)));
     let want = [("response_type", "code"), ("client_id", DYNAMIC), ("agent_name_hint", "Kitguide"), ("scope", SCOPE), ("resource", RESOURCE), ("state", &a.state), ("nonce", &a.nonce),
         ("code_challenge_method", "S256"), ("code_challenge", &challenge(&a.verifier)), ("redirect_uri", &redirect), ("ext_agent_host_id", HOST)];
-    let q = query(&url); assert!(url.starts_with("https://auth.openai.com/api/accounts/authorize?") && q.len() == want.len() && want.iter().all(|(k, v)| q[*k] == *v), "{url}");
+    let q = query(&url); assert!(url.starts_with("https://auth.openai.com/api/accounts/authorize?") && q.len() == want.len() && want.iter().all(|(k, v)| q[*k] == *v)); // no message: url holds the live state and nonce
     let later = query(&a.authorize_url(Some(AUD))); assert!(later["client_id"] == AUD && !later.contains_key("agent_name_hint") && later.len() == want.len() - 1); }
 #[test] fn the_callback_checks_path_state_error_code_and_client_id_and_never_echoes_the_query() {
     let (ok, bad) = (|code: &str| Some(Ok((code.to_string(), AUD.to_string()))), |e| Some(Err(e)));
@@ -49,8 +49,8 @@ fn query(url: &str) -> HashMap<String, String> { url::form_urlencoded::parse(url
         let h = std::thread::spawn(move || wait_for_callback(&a, issued, Duration::from_secs(10))); let page = browser(port, &target.replace("{s}", &state));
         assert!(page.starts_with("HTTP/1.1 200 OK") && page.ends_with(PAGE) && !page.contains("marker") && !page.contains(&state), "{target}");
         if want.is_none() { assert!(!h.is_finished(), "{target}"); browser(port, &format!("/auth/callback?code=c&state={state}&client_id={AUD}")); }
-        assert_eq!(h.join().unwrap(), want.or(ok("c")).unwrap(), "{target}");
-    } assert_eq!(wait_for_callback(&Attempt::begin("h").unwrap(), None, Duration::from_millis(150)), Err(SignInError::Timeout)); }
+        assert!(h.join().unwrap() == want.or(ok("c")).unwrap(), "{target}");
+    } assert!(wait_for_callback(&Attempt::begin("h").unwrap(), None, Duration::from_millis(150)) == Err(SignInError::Timeout)); }
 fn sign_in(status: &'static str, body: impl FnOnce(&str) -> String) -> (Result<Session, SignInError>, Option<RefreshToken>, Vec<String>) { // whole flow, fake browser
     let (a, store) = (Attempt::begin(HOST).unwrap(), TokenStore::new(Fake::default()));
     let (port, state, (p, seen)) = (port(&a), a.state.clone(), provider(status, body(&a.nonce)));
@@ -58,8 +58,8 @@ fn sign_in(status: &'static str, body: impl FnOnce(&str) -> String) -> (Result<S
     h.join().unwrap(); let seen = seen.lock().unwrap().clone(); (result, store.load().unwrap(), seen) }
 #[test] fn sign_in_sends_the_right_form_checks_the_id_token_and_saves_only_the_refresh_token() {
     let (result, saved, seen) = sign_in("200 OK", |n| tokens(Some(jwt("RS256", "k1", claims(n), KEY)), "synthetic-refresh-1", SCOPE));
-    let session = result.unwrap(); assert_eq!((session.client_id.as_str(), session.access.expose(), saved.unwrap().expose()), (AUD, "synthetic-access", "synthetic-refresh-1"));
-    assert_eq!(format!("{session:?}"), "Session { access: AccessToken(<redacted>), id: Some(IdToken(<redacted>)), client_id: \"oaiapp_test\" }");
+    let session = result.unwrap(); assert!((session.client_id.as_str(), session.access.expose(), saved.unwrap().expose()) == (AUD, "synthetic-access", "synthetic-refresh-1"));
+    assert!(format!("{session:?}") == "Session { access: AccessToken(<redacted>), id: Some(IdToken(<redacted>)), client_id: \"oaiapp_test\" }");
     let post = seen.iter().find(|r| r.starts_with("POST /api/accounts/oauth/token")).unwrap();
     for part in ["grant_type=authorization_code", "code=synthetic-code", "client_id=oaiapp_test", "code_verifier=", "redirect_uri=http%3A%2F%2F127.0.0.1%3A", "resource=https%3A%2F%2Fapi.openai.com%2Fv1"] { assert!(post.contains(part), "{part}"); } }
 #[test] fn sign_in_refuses_bad_id_tokens_a_missing_plan_scope_and_non_200_and_saves_nothing() {
