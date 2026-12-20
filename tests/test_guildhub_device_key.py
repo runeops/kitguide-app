@@ -100,10 +100,10 @@ class DeviceKey(unittest.TestCase):
     def test_a_corrupt_blob_is_refused_and_never_replaced(self):
         for blob in (SEED[:31], SEED + b"\0", b"", bytearray(SEED), "x" * 32):
             store = FakeStore(blob)
-            for call in (DK.public_identity, DK.ensure_key, lambda store: DK.sign(b"x", store=store)):
+            for call in (DK.public_identity, DK.ensure_key, DK.rotate_key, lambda store: DK.sign(b"x", store=store)):
                 with self.subTest(blob=len(blob)), self.assertRaises(DK.DeviceKeyStoreError):
                     call(store=store)
-            self.assertEqual((store.seed, store.writes), (blob, 0))
+            self.assertEqual((store.seed, store.writes, DK.delete_key(store=store)), (blob, 0, True))  # only delete
 
     def test_off_windows_every_call_is_unavailable_no_file_io_and_the_seed_never_leaks(self):
         texts = [repr(DK.public_identity(store=FakeStore(SEED))), str(DK.ensure_key(store=FakeStore(SEED)))]

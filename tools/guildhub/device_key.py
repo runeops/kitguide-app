@@ -127,16 +127,16 @@ def public_identity(*, store=None):
 
 def ensure_key(*, store=None):
     """The stored key's identity, or a new key stored now. Never overwrites a stored (or corrupt) key."""
-    store = _store(store)
     with _LIFECYCLE:  # no second caller can read "none" between this read and this write
-        seed = _read_seed(store)
+        seed = _read_seed(store := _store(store))
         return _write_new(store) if seed is None else _identity(seed)
 
 
 def rotate_key(*, store=None):
-    """Store a fresh key, replacing any stored one, and return its identity."""
+    """Store a fresh key, replacing a valid stored one (or none), and return its identity. A corrupt key is refused."""
     with _LIFECYCLE:
-        return _write_new(_store(store))
+        _read_seed(store := _store(store))  # fail closed: a corrupt stored key is never silently replaced
+        return _write_new(store)
 
 
 def sign(message, *, store=None):
