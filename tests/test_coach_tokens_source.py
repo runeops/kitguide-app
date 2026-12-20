@@ -12,7 +12,7 @@ HANDLERS = "request, choose_game, import_zip, resume_update, open_publisher, sav
 
 class TokenStoreSource(unittest.TestCase):
     def test_no_leak_path_and_the_name_and_limit(self):
-        self.assertTrue(MODULE.startswith("#![allow(dead_code)]") and "slice 4" in MODULE.splitlines()[0])
+        self.assertTrue(MODULE.startswith("#![allow(dead_code)]") and "slice 5a" in MODULE.splitlines()[0])
         for banned in ("println!", "print!", "dbg!", "log::", "debug!", "info!", "warn!", "error!", "trace!", "panic!",
                        "todo!", "unreachable!", ".unwrap()", ".expect(", "format!", "std::fs", "File", "tauri", "serde",
                        "localStorage", "Clone", "Display"):
@@ -37,7 +37,7 @@ class TokenStoreSource(unittest.TestCase):
 
     def test_main_rs_only_declares_the_module_and_nothing_calls_it(self):
         main = read("src/main.rs")
-        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_signin;", "mod coach_tokens;"])
+        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_commands;", "mod coach_signin;", "mod coach_tokens;"])
         self.assertEqual(main.count("coach_tokens"), 1)
         self.assertIn(f"tauri::generate_handler![{HANDLERS}]", main)
         for path in ("tauri.conf.json", "capabilities/main.json"):

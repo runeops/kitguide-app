@@ -24,11 +24,12 @@ class SignInSource(unittest.TestCase):
         for part in ("const MAX_REQUEST_BYTES: usize = 8192;", "redirect(reqwest::redirect::Policy::none())", ".https_only(!cfg!(test))", ".connect_timeout(Duration::from_secs(10))",
                      ".timeout(Duration::from_secs(30))", "response.take(MAX_HTTP_BYTES + 1)", "if body.len() as u64 > MAX_HTTP_BYTES", "!= reqwest::StatusCode::OK",
                      "rustls::crypto::ring::default_provider().install_default()", 'const AUTH: &str = "https://auth.openai.com";',
-                     "pub fn openai() -> Self { Self { base: AUTH.into() } }", "#[cfg(test)]\n    fn at(base: &str)"):
+                     "pub fn openai() -> Self { Self { base: AUTH.into() } }", "#[cfg(test)]\n    pub(crate) fn at(base: &str)"):
             self.assertIn(part, CODE, part)
         self.assertEqual(CODE.count("Self { base:"), 2)
     def test_dark_and_the_crates_live_only_in_the_windows_table(self):
-        self.assertEqual((MAIN.count("coach_signin"), MAIN.count("mod coach_signin;\n")), (1, 1))
+        self.assertEqual(re.findall(r"coach_signin\w*", MAIN), ["coach_signin", *(f"coach_signin_{a}" for a in ("status", "start", "disconnect", "manage_usage"))])  # the mod line and the four action names
+        self.assertEqual(MAIN.count("#[cfg(windows)]\nmod coach_signin;\n"), 1)
         self.assertIn("tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move]", MAIN)
         self.assertTrue(SIX <= (cargo := tomllib.loads(read("Cargo.toml")))["target"]["cfg(windows)"]["dependencies"].keys() and not SIX & cargo["dependencies"].keys())
         self.assertFalse({p["name"] for p in tomllib.loads(read("Cargo.lock"))["package"]} & {"siwc", "aws-lc-rs", "aws-lc-sys"})

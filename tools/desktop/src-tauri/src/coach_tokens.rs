@@ -1,4 +1,4 @@
-#![allow(dead_code)] // Dark until sign-in slice 4 wires it in: nothing calls this module yet.
+#![allow(dead_code)] // Sign-in slice 5a calls load, save and disconnect; refresh waits for the coach chat (slice 6).
 //! Sign-in token store (ChatGPT sign-in slice 3). The refresh token is the only secret kept; it lives in Windows
 //! Credential Manager and nowhere else (never a file, a log, the webview or an error text). Access and ID tokens stay
 //! in memory, so every start refreshes once.

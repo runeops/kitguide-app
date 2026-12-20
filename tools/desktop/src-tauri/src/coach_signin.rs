@@ -1,4 +1,4 @@
-#![allow(dead_code)] // Dark until sign-in slice 5 wires it in: nothing calls this module yet.
+#![allow(dead_code)] // Sign-in slice 5a calls begin, finish and revoke; refresh waits for the coach chat (slice 6).
 //! Sign in with ChatGPT (slice 4), Kitguide's own PKCE loopback client. Errors never carry a token, code, verifier, state or URL.
 use crate::coach_tokens::{RefreshError, RefreshToken, SecretStore, StoreError, TokenStore};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -82,9 +82,9 @@ pub struct Provider { base: String }
 impl Provider {
     pub fn openai() -> Self { Self { base: AUTH.into() } }
     #[cfg(test)]
-    fn at(base: &str) -> Self { Self { base: base.into() } }
+    pub(crate) fn at(base: &str) -> Self { Self { base: base.into() } }
     /// GET (no body) or form POST; only HTTP 200 with a body up to MAX_HTTP_BYTES is read. Call off the async runtime.
-    #[allow(deprecated)] fn fetch(&self, path: &str, post: Option<String>) -> Result<Value, SignInError> {
+    #[allow(deprecated)] fn send(&self, path: &str, post: Option<String>) -> Result<Vec<u8>, SignInError> {
         if rustls::crypto::CryptoProvider::get_default().is_none() { let _ = rustls::crypto::ring::default_provider().install_default(); } // as the updater plugin does
         let client = reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::none()).https_only(!cfg!(test))
             .connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(30)).build().map_err(|_| SignInError::Network)?;
@@ -95,8 +95,9 @@ impl Provider {
         let mut body = Vec::new(); // bounded: one byte over the limit is enough to refuse
         response.take(MAX_HTTP_BYTES + 1).read_to_end(&mut body).map_err(|_| SignInError::Network)?;
         if body.len() as u64 > MAX_HTTP_BYTES { return Err(SignInError::Response); }
-        serde_json::from_slice(&body).map_err(|_| SignInError::Response)
+        Ok(body)
     }
+    fn fetch(&self, path: &str, post: Option<String>) -> Result<Value, SignInError> { serde_json::from_slice(&self.send(path, post)?).map_err(|_| SignInError::Response) }
 }
 #[derive(Debug)] // AccessToken and IdToken print redacted; the client id is not a secret
 pub struct Session { pub access: AccessToken, pub id: Option<IdToken>, pub client_id: String }
@@ -141,6 +142,10 @@ pub fn refresh<S: SecretStore>(store: &TokenStore<S>, p: &Provider, client_id: &
         let (s, rotated) = session(p, &p.fetch("/api/accounts/oauth/token", Some(body))?, client_id, None)?;
         Ok((rotated, s.access))
     }).map_err(|e| match e { RefreshError::NotSignedIn => SignInError::SignInAgain, RefreshError::Store(s) => SignInError::Store(s), RefreshError::Exchange(x) => x })
+}
+/// Revokes the refresh token at the provider; HTTP 200 (an empty body, also for an already invalid token) is Ok.
+pub fn revoke(p: &Provider, token: &RefreshToken, client_id: &str) -> Result<(), SignInError> {
+    p.send("/api/accounts/oauth/revoke", Some(form(&[("token", token.expose()), ("token_type_hint", "refresh_token"), ("client_id", client_id)]))).map(|_| ())
 }
 #[cfg(test)]
 #[path = "test_coach_signin.rs"]

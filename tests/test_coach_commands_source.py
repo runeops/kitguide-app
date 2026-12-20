@@ -1,0 +1,39 @@
+"""ChatGPT sign-in slice 5a, the coach_signin_* actions answered in Rust. Stdlib only: reads source files, runs nothing."""
+from pathlib import Path
+import re, unittest
+SRC = Path(__file__).resolve().parents[1] / "tools/desktop/src-tauri/src"
+MODULE, TESTS, MAIN, SIGNIN = ((SRC / name).read_text(encoding="utf-8") for name in ("coach_commands.rs", "test_coach_commands.rs", "main.rs", "coach_signin.rs"))
+CODE = re.sub(r"(?<!:)//.*", "", MODULE)  # comments dropped; the "//" in https:// stays
+NAMES = ["coach_signin_status", "coach_signin_start", "coach_signin_disconnect", "coach_signin_manage_usage"]
+
+class SignInCommandsSource(unittest.TestCase):
+    def test_the_four_actions_are_answered_in_request_before_the_engine(self):
+        for name in NAMES:
+            variant = "".join(part.title() for part in name.split("_"))
+            self.assertEqual((len(re.findall(rf"\b{variant}\b", MAIN)), MAIN.count(f'Self::{variant} => "{name}"')), (2, 1))
+        body = MAIN[MAIN.index("async fn request("):MAIN.index("async fn choose_game(")]
+        self.assertLess(body.index("coach_commands::handle(&app, action.name())"), body.index("exchange_with_code(&app, action.name(), payload)"))
+        self.assertIn("pub const ACTIONS: [&str; 4] = [" + ", ".join(f'"{n}"' for n in NAMES) + "];", CODE)
+        self.assertTrue("-> Option<Result<Value, &'static str>>" in CODE and "payload" not in CODE and MAIN.count("#[tauri::command]") == 10)  # fixed texts by type; no new command
+    def test_nothing_secret_can_print_and_only_two_fixed_hosts_open(self):
+        for banned in ("print!", "dbg!", "log::", "panic!", "todo!", "unimplemented!", "unreachable!", ".unwrap()", ".expect(", ":?}", "{e}", "map_err(|e|", "e.to_string()"):
+            self.assertNotIn(banned, CODE, banned)
+        for banned in ("assert_eq!", "assert_ne!", "print!", "dbg!", ":?}", "{u}", "{url}", "{q"):
+            self.assertNotIn(banned, TESTS, banned)  # a failing test never prints a URL, state, nonce, code or token
+        for part in ('const USAGE: &str = "https://chatgpt.com/settings/usage";', "if !auth_url(&url) || open(&url).is_err()",
+                     'u.scheme() == "https" && u.host_str() == Some("auth.openai.com") && u.username().is_empty() && u.password().is_none() && u.port().is_none()'):
+            self.assertIn(part, CODE, part)
+        self.assertEqual(re.findall(r"(?<![.:\w])open\(([^)]*)\)", CODE), ["USAGE", "&url"])  # the opener closure; File::open and .open(&temp) are files
+        self.assertTrue(CODE.count("open_url(") == 1 and CODE.index("Attempt::begin(&host_id)") < CODE.index("open(&url)"))
+    def test_the_id_file_is_atomic_never_follows_a_link_and_is_written_only_after_sign_in(self):
+        for part in ("create_new(true)", "file.sync_all()", "fs::rename(&temp, &path)", "let _ = fs::remove_file(&temp);", "take(MAX_FILE + 1)", "const MAX_FILE: u64 = 4096;"):
+            self.assertIn(part, CODE, part)
+        self.assertEqual((CODE.count("fs::symlink_metadata("), CODE.count("write_ids(")), (3, 2))  # read, write, delete; the function and keep_ids
+        self.assertLess(CODE.index("finish(attempt"), CODE.index("keep_ids(dir, store, &Ids"))
+        self.assertNotRegex(CODE, r"fs::write\(|File::create|token\.expose|access|IdToken")
+    def test_revoke_and_the_windows_gate(self):
+        self.assertIn('p.send("/api/accounts/oauth/revoke", Some(form(&[("token", token.expose()), ("token_type_hint", "refresh_token"), ("client_id", client_id)]))).map(|_| ())', SIGNIN)
+        self.assertIn("let (credential, file) = (store.disconnect(), delete_ids(dir));", CODE)
+        for item in ("use {crate::coach_signin::", "fn answer(app", "fn new_host_id(", "fn start<", "fn disconnect<"):
+            self.assertEqual((CODE.count(item), CODE.count("#[cfg(windows)] " + item)), (1, 1), item)
+        self.assertTrue("#[cfg(not(windows))] fn answer" in CODE and '#[cfg(all(test, windows))]\n#[path = "test_coach_commands.rs"]\nmod tests;' in MODULE)
