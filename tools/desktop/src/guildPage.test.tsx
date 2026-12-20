@@ -147,6 +147,11 @@ describe('sources, nav and style', () => {
     expect(pageSource.replace(/\r\n/g, '\n')).toContain('side by side.</p>\n    <GuildPairing />\n    {status === null && !error ? null');
     expect(pageSource.match(/GuildPairing/g)).toHaveLength(3);
   });
+  it('slice 10b adds only the Guild consent import and its one render line, last in the section after the sharing panel', () => {
+    for (const line of ["import GuildConsent from './GuildConsent.tsx';", '<GuildConsent />']) expect(pageSource.split(line)).toHaveLength(2);
+    expect(pageSource.replace(/\r\n/g, '\n')).toContain('<GuildSharingStatus status={status} error={error} />\n    <GuildConsent />\n  </section>;');
+    expect(pageSource.match(/GuildConsent/g)).toHaveLength(3);
+  });
   it('the old empty state, subtitle and matrix sentences are gone from the page and the guild scenarios', () => {
     const scenario = (id: string): string => readFileSync(new URL(`../../../tests/fixtures/e2e/${id}/scenario.json`, import.meta.url), 'utf8');
     for (const source of [pageSource, scenario('guild-matrix-library'), scenario('guild-matrix-empty')])

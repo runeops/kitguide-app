@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GuildPairing from './GuildPairing.tsx';
+import GuildConsent from './GuildConsent.tsx';
 import GuildSharingStatus, { loadSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
 import type { Addon } from './api';
@@ -30,6 +31,7 @@ export function GuildView({ status, error, onRetry, packages, now = Date.now() }
       <button onClick={onRetry}>Check again</button></div>}
     <Matrix packages={packages} status={status} now={now} />
     <GuildSharingStatus status={status} error={error} />
+    <GuildConsent />
   </section>;
 }
 

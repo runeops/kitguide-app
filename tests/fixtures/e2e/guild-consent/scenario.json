@@ -1,0 +1,34 @@
+{
+  "id": "guild-consent",
+  "description": "The Guild consent block at the bottom of the Guild tab, after the Guild sharing panel. Only for this folder, tests/e2e/engine.py answers guild_consent_status as configured and paired with sharing not agreed to; the preview is the real engine's, read from library/ (a byte-for-byte copy of guild-matrix-library's synthetic game folder and collection), so it is ready. The exact document sits in a closed details, so the page text never holds it. The gate cannot click, so opening the preview, the opt-in, turning sharing on and off, the hub revoke retry, the hub check and every typed refusal are proven by vitest.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [],
+  "pages": [
+    {
+      "id": "guild",
+      "nav": "Guild",
+      "wait_for": "Guild consent",
+      "fixtureless": true,
+      "expect": [
+        {
+          "block": ["Guild sharing", null],
+          "contains": [
+            "Guild consent",
+            "Off. You have not agreed to share your installed addons, so nothing is shared.",
+            "Installed addons: family, version, managed flag and Forever-compatible flag, read from addon files only (D-013).",
+            "Shared with: your guild",
+            "Show exactly what will be shared",
+            "The generated_at and observed_at times are filled in when the document is sent.",
+            "I have reviewed exactly what will be shared and agree to share it with my guild.",
+            "Open what will be shared above before you agree.",
+            "Turn on sharing",
+            "Check with the guild hub"
+          ],
+          "absent": ["isn't available", "isn't connected", "isn't paired", "Turn off sharing", "Couldn't", "left out", "guildhub-share", "goldfixmaps"]
+        }
+      ]
+    }
+  ]
+}
