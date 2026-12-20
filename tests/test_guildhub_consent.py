@@ -116,6 +116,8 @@ class ConsentStateFiles(unittest.TestCase):
             self.record.write_text(text, encoding="utf-8")
             self.assertTrue(consent.revoke_local(self.home))
             self.assertFalse(os.path.lexists(self.record))
+        self.record.mkdir()  # an empty folder in its place goes too (a non-empty one: the bridge test below)
+        self.assertTrue(consent.revoke_local(self.home))
         target = self.link(self.record)
         self.assertTrue(consent.revoke_local(self.home))
         self.assertEqual((os.path.lexists(self.record), json.loads(target.read_text(encoding="utf-8"))), (False, PENDING))
@@ -139,6 +141,11 @@ class ConsentStateFiles(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "consent_state_unreadable")
             self.assertEqual((self.pending.read_text(encoding="utf-8"), os.path.lexists(self.record)), (text, False))
         self.pending.unlink()
+        self.pending.mkdir()  # a folder in its place is unreadable too, and left as it is
+        for call in self.FAIL_CLOSED:
+            self.assertRaises(consent.ConsentStateUnreadable, call, self.home)
+        self.assertEqual((self.pending.is_dir(), os.path.lexists(self.record)), (True, False))
+        self.pending.rmdir()
         target = self.link(self.pending)
         for call in self.FAIL_CLOSED:
             self.assertRaises(consent.ConsentStateUnreadable, call, self.home)
@@ -229,6 +236,18 @@ class BridgeConsentActions(unittest.TestCase):
             grant(self.home)
         self.assertEqual(set(self.hub.paths()), {"/v1/consent/revoke"})
         self.assertClean(result)
+
+    def test_a_record_that_will_not_go_still_reaches_the_hub_and_the_pending_file(self):
+        self.paired()
+        (consent.consent_path(self.home) / "keep").mkdir(parents=True)  # unreadable, so already no consent
+        self.hub.answers = [OSError("lost"), REVOKED]
+        lost, done = self.ask("revoke"), self.ask("revoke")
+        self.assertEqual([(r["state"], r["hub"], r["local_error"]) for r in (lost, done)] + [self.state()],
+                         [("revoked_local", "pending", "consent_state_unreadable"), ("revoked", "done", "consent_state_unreadable"), (False, False)])
+        with patch.object(consent, "revoke_local", MagicMock(side_effect=consent.ConsentStateUnreadable("x"))), \
+                patch.object(consent, "has_consent", return_value=True):  # still reads as consent: an error, the hub still told
+            still_on = self.ask("revoke")
+        self.assertEqual((still_on["state"], still_on["reason"], still_on["hub"], len(self.hub.calls)), ("error", "consent_state_unreadable", "done", 3))
 
     def race(self, action, rival, step):
         """A rival thread starts while the hub answers; `step` (the local write after the hub) waits for it to finish.

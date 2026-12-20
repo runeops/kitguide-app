@@ -430,7 +430,8 @@ class Desktop:
                         "local_granted": consent.has_consent(self.home), "pending_revoke": pending}
             if action == "guild_consent_revoke":
                 with consent.held(self.home):  # one hold for the whole revoke: no grant runs between its steps
-                    consent.revoke_local(self.home)  # local off first, whatever the hub, pairing, key or network
+                    local_error = attempt(consent.revoke_local)  # local off first, whatever the hub, pairing, key or network
+                    local_on = local_error is not None and consent.has_consent(self.home)  # an unremovable folder: still off
                     try:
                         response = call("consent_revoke")
                         done = ((response.status == 200 and response.ok) or
@@ -438,9 +439,9 @@ class Desktop:
                         reason = response.error or "unrecognized_error"
                     except Exception as error:  # noqa: BLE001 - not sent or not signed: the hub revoke is pending
                         done, reason = False, code_of(error)
-                    if done:
-                        return {"state": "revoked", "reason": None, "hub": "done", "pending_error": attempt(consent.clear_pending)}
-                    return {"state": "revoked_local", "reason": reason, "hub": "pending", "pending_error": attempt(consent.mark_pending)}
+                    result = {"state": "revoked", "reason": None, "hub": "done"} if done else {"state": "revoked_local", "reason": reason, "hub": "pending"}
+                    return {**result, "pending_error": attempt(consent.clear_pending if done else consent.mark_pending),
+                            "local_error": local_error, **({"state": "error", "reason": local_error} if local_on else {})}
             response = call("consent_grant" if action == "guild_consent_grant" else "my_consents")
             if not (response.status == 200 and response.ok):
                 return answered(response)

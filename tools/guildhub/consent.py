@@ -110,9 +110,9 @@ def _locked(home, work):
 
 
 def _remove(home, name):
-    """Remove one of the App's files as an entry (a link is never followed; a linked folder is refused)."""
+    """Remove one of the App's files as an entry, never following a link; a folder in its place only if empty (rmdir)."""
     path = safe_path(home) / name
-    return os.path.lexists(path) and (os.unlink(path) or True)
+    return os.path.lexists(path) and ((os.rmdir if os.path.isdir(path) and not os.path.islink(path) else os.unlink)(path) or True)
 
 
 def pending_revoke(home) -> bool:
