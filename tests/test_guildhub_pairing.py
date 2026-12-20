@@ -243,7 +243,10 @@ class BridgePairingActions(unittest.TestCase):
 
     def test_409_rotates_once_without_resending_and_the_next_pair_uses_the_new_key(self):
         self.store.seed = SEED
-        self.hub.answers = [refusal(409, "device_key_reused"), PAIRED]
+        self.hub.answers = [refusal(500, "device_key_reused"), refusal(403, "device_key_reused")]
+        for _ in range(2):  # the error code without HTTP 409 never rotates the key
+            self.assertEqual((self.pair()["state"], self.store.seed, self.store.writes), ("refused", SEED, 0))
+        self.hub.calls, self.hub.answers = [], [refusal(409, "device_key_reused"), PAIRED]
         result = self.pair()
         self.assertEqual((result["state"], result["reason"], result["next"]), ("key_rotated", "device_key_reused", "pair_again_same_code"))
         self.assertEqual((len(self.hub.calls), self.store.writes), (1, 1))
@@ -269,7 +272,10 @@ class BridgePairingActions(unittest.TestCase):
 
     def test_a_lost_201_then_auth_invalid_keeps_the_same_key(self):
         self.store.seed = SEED
-        self.hub.answers = [OSError("lost"), refusal(401, "auth_invalid"), PAIRED]
+        self.hub.answers = [refusal(500, "auth_invalid"), OSError("lost"), refusal(401, "auth_invalid"), PAIRED]
+        odd = self.ask("guild_pairing_check", {"guild_id": GUILD})  # auth_invalid without HTTP 401 is a plain refusal
+        self.assertEqual((odd["state"], odd["next"]), ("refused", None))
+        self.hub.calls = []
         lost = self.pair()
         self.assertEqual((lost["state"], lost["next"]), ("unknown", "check"))
         check = self.ask("guild_pairing_check")  # the guild id saved by the attempt

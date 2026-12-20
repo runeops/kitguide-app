@@ -327,14 +327,14 @@ class Desktop:
                 response = hub.device_status(guild_id, credential)
                 if response.ok:
                     return answer("paired" if response.device_status == "active" else "revoked", member_status=response.member_status)
-                if response.error == "auth_invalid":  # never paired with this key: keep it, retry the same code
+                if response.status == 401 and response.error == "auth_invalid":  # never paired with this key: keep it
                     return answer("not_paired", "auth_invalid", next="retry_same_code")
             else:
                 pairing_state.save_guild_id(self.home, guild_id)  # on the attempt, so a lost answer can be checked
                 response = hub.pair(guild_id, code, credential)
                 if response.ok:
                     return answer("paired", member_status=response.member_status)
-                if response.error == "device_key_reused":
+                if response.status == 409 and response.error == "device_key_reused":  # the code alone never rotates
                     device_key.rotate_key(store=store)  # once; the member pairs again with the same code
                     return answer("key_rotated", "device_key_reused", next="pair_again_same_code")
             if response.status == 0 or response.error == "unreadable_response":
