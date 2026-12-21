@@ -287,12 +287,12 @@ class Desktop:
 
         def answer(state, reason=None, **extra):
             return {"state": state, "reason": reason, "next": None, "member_status": None, "retry_after_s": None, **extra}
-        def paired(member_status):  # a successful pairing clears a saved forget receipt; never changes the answer
+        def paired(member_status):  # a successful pairing clears a saved forget receipt; a failure is said, the pairing stands
             try:
                 forget.clear_receipt(self.home)
-            except Exception:  # noqa: BLE001 - best effort
-                pass
-            return answer("paired", member_status=member_status)
+                return answer("paired", member_status=member_status)
+            except Exception:  # noqa: BLE001 - typed, never its text (the status hides a receipt while paired)
+                return answer("paired", member_status=member_status, forget_receipt="not_cleared")
         def key():  # (none | present | corrupt | unavailable, identity); never creates a key
             try:
                 return ("none", None) if (found := device_key.public_identity(store=store)) is None else ("present", found)
@@ -474,7 +474,7 @@ class Desktop:
                 return "corrupt"
             except device_key.DeviceKeyError:
                 return "unavailable"
-        def wipe(keep_marker):  # files first, the key LAST; an incomplete wipe keeps (rewrites) the marker when it can
+        def wipe(keep_marker):  # files first, the key LAST; Clear this PC only keeps (rewrites) an unconfirmed marker
             uncleared = forget.wipe_files(self.home)
             try:
                 device_key.delete_key(store=store)
@@ -496,16 +496,16 @@ class Desktop:
             except pairing_state.PairingStateUnreadable:
                 guild_id = "unreadable"
             refused, found = gate.Gate(self.home).pairing_refusal(), key()
-            return {"state": "off" if refused else "ready", "reason": refused, "configured": refused is None,
-                    "paired": found == "present" and guild_id not in (None, "unreadable"), "key": found,
-                    "pending_forget": pending, "receipt": forget.read_receipt(self.home)}
+            paired = found == "present" and guild_id not in (None, "unreadable")
+            return {"state": "off" if refused else "ready", "reason": refused, "configured": refused is None, "paired": paired,
+                    "key": found, "pending_forget": pending, "receipt": None if paired else forget.read_receipt(self.home)}
         if payload.get("confirm") is not True:
             return {"state": "refused", "reason": "confirm_required"}
         try:
             with consent.held(self.home):  # one hold for the whole operation (re-entrant with Gate._send)
                 if action == "guild_forget_clear_local":  # Clear this PC only: no network; the hub may still hold data
-                    uncleared = wipe(forget.marked(self.home))
-                    return ({"state": "wipe_incomplete", "reason": "wipe_incomplete", "uncleared": uncleared} if uncleared
+                    failed = wipe(forget.marked(self.home))
+                    return ({"state": "wipe_incomplete", "reason": "partial_wipe", "failed": failed} if failed
                             else {"state": "cleared_local", "reason": None})
                 guild_id = pairing_state.load_guild_id(self.home)
                 identity = device_key.public_identity(store=store) if guild_id else None
@@ -525,18 +525,20 @@ class Desktop:
                 response = hub.forget_me(guild_id, credential)
                 confirmed, reason = response.status == 200 and response.ok, response.error or "unrecognized_error"
                 if confirmed or (response.status == 401 and reason == "auth_invalid"):
-                    if uncleared := wipe(True):
-                        return {"state": "wipe_incomplete", "reason": "wipe_incomplete",
-                                "hub": "forgotten" if confirmed else "unrecognized", "uncleared": uncleared}
+                    # The hub answered: no hub-retry marker is kept; what is left is Clear this PC only's to retry.
+                    failed = wipe(False)
+                    receipt = {"receipt_id": response.receipt_id, "at": response.receipt_at} if confirmed else {}
+                    if confirmed and not failed:
+                        try:
+                            forget.save_receipt(self.home, response.receipt_id, response.receipt_at)
+                        except Exception:  # noqa: BLE001 - shown once from memory, said to be unsaved
+                            failed = [forget.RECEIPT_FILE]
+                    if failed:
+                        return {"state": "wipe_incomplete", "reason": "partial_wipe",
+                                "hub": "forgotten" if confirmed else "unrecognized", "failed": failed, **receipt}
                     if not confirmed:  # the hub no longer recognizes this PC: signed out, local guild data cleared
                         return {"state": "forgotten_unrecognized", "reason": "auth_invalid", "http_status": 401}
-                    try:
-                        forget.save_receipt(self.home, response.receipt_id, response.receipt_at)
-                        saved = True
-                    except Exception:  # noqa: BLE001 - the forget and the wipe still happened
-                        saved = False
-                    return {"state": "forgotten", "reason": None, "receipt_id": response.receipt_id,
-                            "at": response.receipt_at, "receipt_saved": saved}
+                    return {"state": "forgotten", "reason": None, **receipt}
                 if response.status in (0, 200, 500, 503) or (response.status == 401 and reason in ("auth_stale", "auth_replayed", "auth_missing")):
                     return {"state": "pending", "reason": reason, "http_status": response.status, "next": "retry"}
                 return {"state": "refused", "reason": reason, "http_status": response.status}

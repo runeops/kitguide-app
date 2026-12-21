@@ -109,7 +109,7 @@ class Bridge(unittest.TestCase):
         self.hub.answers = [FORGOTTEN]
         done = self.ask("")
         self.assertEqual(seen, [(False, True, None, True, True)])
-        self.assertEqual(done, {"state": "forgotten", "reason": None, "receipt_id": RID, "at": T0 + 9, "receipt_saved": True})
+        self.assertEqual(done, {"state": "forgotten", "reason": None, "receipt_id": RID, "at": T0 + 9})
         self.assertEqual((self.left(), self.store.seed), (["guild-forget-receipt.json", "guild-sharing.lock"], None))
         self.assertEqual(json.loads((self.home / "guild-forget-receipt.json").read_text(encoding="utf-8")),
                          {"schema": 1, "kind": "self_forget", "receipt_id": RID, "at": T0 + 9})
@@ -177,24 +177,57 @@ class Bridge(unittest.TestCase):
                          (["coach-shared-log.jsonl", "desktop.json", "guild-sharing.lock"], None, "{}"))
         self.assertEqual(self.hub.calls, [])
 
-    def test_partial_failure_names_logical_items_and_keeps_the_marker(self):
+    def test_partial_failure_after_the_hub_answered_names_items_and_leaves_clear_local(self):
         self.paired()
         pairing = self.home / "guild-pairing.json"
         self.hub.on_call = lambda request: (os.unlink(pairing), pairing.mkdir(), (pairing / "x").write_text("1", encoding="utf-8"))
         self.store.delete = MagicMock(side_effect=OSError(5, "LEAKED " + str(self.home)))
         self.hub.answers = [FORGOTTEN]
         done = self.ask("")
-        self.assertEqual(done, {"state": "wipe_incomplete", "reason": "wipe_incomplete", "hub": "forgotten",
-                                "uncleared": ["guild-pairing.json", "device_key"]})
-        self.assertEqual((forget.pending(self.home), forget.read_receipt(self.home), self.store.seed), (True, None, SEED))
+        self.assertEqual(done, {"state": "wipe_incomplete", "reason": "partial_wipe", "hub": "forgotten",
+                                "failed": ["guild-pairing.json", "device_key"], "receipt_id": RID, "at": T0 + 9})
+        self.assertEqual((self.left(), forget.read_receipt(self.home), self.store.seed), (["guild-pairing.json", "guild-sharing.lock"], None, SEED))
+        status = self.ask("_status")  # no hub-retry marker: the leftover key is surfaced for Clear this PC only
+        self.assertEqual((status["paired"], status["key"], status["pending_forget"]), (False, "present", False))
         self.store.delete = MagicMock(return_value=True)
         os.unlink(self.home / "guild-pairing.json" / "x")
         self.assertEqual(self.ask("_clear_local"), {"state": "cleared_local", "reason": None})
         self.assertEqual(self.left(), ["guild-sharing.lock"])
         self.store.delete = MagicMock(side_effect=OSError("LEAKED"))
-        self.assertEqual(self.ask("_clear_local"), {"state": "wipe_incomplete", "reason": "wipe_incomplete", "uncleared": ["device_key"]})
+        self.assertEqual(self.ask("_clear_local"), {"state": "wipe_incomplete", "reason": "partial_wipe", "failed": ["device_key"]})
         self.assertEqual(self.left(), ["guild-sharing.lock"])  # no marker invented by Clear this PC only
+        forget.mark_pending(self.home)  # an unconfirmed hub forget: Clear this PC only keeps its marker on a partial wipe
+        self.assertEqual(self.ask("_clear_local")["failed"], ["device_key"])
+        self.assertTrue(forget.pending(self.home))
+        self.assertEqual(len(self.hub.calls), 1)
+        self.assertClean(done, status)
+
+    def test_401_auth_invalid_key_failure_and_unsaved_receipt_never_recreate_the_marker(self):
+        self.paired()
+        delete = self.store.delete
+        self.store.delete = MagicMock(side_effect=OSError("LEAKED"))
+        self.hub.answers = [refusal(401, "auth_invalid")]
+        self.assertEqual(self.ask(""), {"state": "wipe_incomplete", "reason": "partial_wipe", "hub": "unrecognized", "failed": ["device_key"]})
+        self.assertEqual((self.left(), self.store.seed), (["guild-sharing.lock"], SEED))
+        self.store.delete = delete
+        self.paired()
+        self.hub.answers = [FORGOTTEN]
+        with patch.object(forget, "save_receipt", MagicMock(side_effect=OSError("LEAKED"))):
+            done = self.ask("")
+        self.assertEqual(done, {"state": "wipe_incomplete", "reason": "partial_wipe", "hub": "forgotten",
+                                "failed": ["guild-forget-receipt.json"], "receipt_id": RID, "at": T0 + 9})
+        self.assertEqual((self.left(), self.store.seed), (["guild-sharing.lock"], None))
         self.assertClean(done)
+
+    def test_sharing_not_off_aborts_before_the_hub(self):
+        self.paired()
+        os.unlink(self.home / "guild-sharing-consent.json")
+        (self.home / "guild-sharing-consent.json").mkdir()
+        (self.home / "guild-sharing-consent.json" / "x").write_text("1", encoding="utf-8")
+        self.hub.answers = [FORGOTTEN]
+        self.assertEqual(self.ask(""), {"state": "error", "reason": "consent_state_unreadable"})
+        self.assertEqual((self.hub.calls, self.store.seed, pairing_state.load_guild_id(self.home), forget.marked(self.home)),
+                         ([], SEED, GUILD, False))
 
     def test_confirm_required_and_production_defaults_send_nothing(self):
         self.paired()
@@ -221,6 +254,7 @@ class Bridge(unittest.TestCase):
                                   "pending_forget": True, "receipt": None})
         (self.home / "guild-forget-pending.json").write_text('{"schema": true, "action": "forget"}', encoding="utf-8")
         forget.save_receipt(self.home, RID, T0)
+        os.unlink(self.home / "guild-pairing.json")  # a receipt is shown only while not paired
         before = self.left()
         status = remounted.request("guild_forget_status", {})
         self.assertEqual((status["pending_forget"], status["receipt"]), ("unreadable", {"kind": "self_forget", "receipt_id": RID, "at": T0}))
@@ -246,6 +280,15 @@ class Bridge(unittest.TestCase):
             action = "guild_pairing_pair" if "pairing_code" in payload else "guild_pairing_check"
             result = self.app.request(action, payload)
             self.assertEqual((result["state"], forget.read_receipt(self.home) is not None), ("refused" if kept else "paired", kept))
+            self.assertNotIn("forget_receipt", result)
+        forget.save_receipt(self.home, RID, T0)  # a receipt the new pairing cannot remove: said, never shown while paired
+        self.hub.answers = [ME_ACTIVE]
+        with patch.object(forget, "clear_receipt", MagicMock(side_effect=forget.ForgetStateUnreadable("LEAKED"))):
+            result = self.app.request("guild_pairing_check", {"guild_id": GUILD})
+        self.assertEqual((result["state"], result["forget_receipt"]), ("paired", "not_cleared"))
+        status = self.ask("_status")
+        self.assertEqual((status["paired"], status["receipt"], forget.read_receipt(self.home)["receipt_id"]), (True, None, RID))
+        self.assertClean(result, status)
         with self.assertRaises(ValueError):
             forget.save_receipt(self.home, RID.upper(), T0)
 

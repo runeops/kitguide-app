@@ -4,6 +4,7 @@ bridge deletes it, LAST), never the network. Callers hold the folder's lock (con
 - PENDING_FILE, a hub forget not yet confirmed: exactly PENDING or no file, written before the hub is asked so Retry
   and Clear this PC only survive a restart. A linked, corrupt, JSON null or other marker is ForgetStateUnreadable.
 - RECEIPT_FILE, a confirmed self forget: {"schema": 1, "kind", "receipt_id", "at"}, no member, guild or device id.
+  A paired PC never shows one (the bridge hides a receipt a new pairing could not remove).
 - wipe_files removes WIPE as entries (links unlinked, never followed; a folder only if empty) and returns the names
   it could not clear. guild-sharing.lock and every other file stay. Codes only, never text or paths.
 """
@@ -63,12 +64,9 @@ def mark_pending(home) -> None:
 
 
 def turn_off_sharing(home) -> None:
-    """Local sharing off first: the consent record (any content) removed as an entry. Raises only if consent is still on."""
-    try:
-        consent.revoke_local(home)
-    except consent.ConsentStateUnreadable:
-        if consent.has_consent(home):
-            raise ForgetStateUnreadable(ForgetStateUnreadable.code) from None
+    """Local sharing off first: the consent record (any content) removed as an entry. Any entry left in its place raises
+    ConsentStateUnreadable, so the hub is never asked while it is still there."""
+    consent.revoke_local(home)
 
 
 def read_receipt(home):
@@ -85,7 +83,7 @@ def read_receipt(home):
 
 
 def save_receipt(home, receipt_id, at) -> None:
-    """After a clean wipe only. Atomic; a linked receipt path raises."""
+    """After a clean wipe only. Atomic; a linked receipt path raises (the caller reports it as not saved)."""
     if type(receipt_id) is not str or not _RECEIPT_ID.match(receipt_id) or type(at) is not int:
         raise ValueError("A receipt is 32 lowercase hex characters and the hub's epoch ms.")
     record = {"schema": 1, "kind": KIND, "receipt_id": receipt_id, "at": at}
