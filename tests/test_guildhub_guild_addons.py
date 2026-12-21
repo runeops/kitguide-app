@@ -218,6 +218,22 @@ class Cap(unittest.TestCase):
                 text = raw(body)
                 self.assertEqual(self.ask(reply(200, raw=text + b" " * (65_537 - len(text))), call).error, "unreadable_response")
 
+    def test_refusals_over_64_kib_are_read_within_the_route_cap(self):  # review 1 High: not unreadable, not a retry
+        for status in (200, 403):
+            text = raw({"ok": False, "error": "guild_closed"})
+            for size, code in ((65_589, "guild_closed"), (gate.MATRIX_MAX_BYTES, "guild_closed"),
+                               (gate.MATRIX_MAX_BYTES + 1, "unreadable_response")):
+                with self.subTest(status=status, size=size):
+                    got = self.ask(reply(status, raw=text + b" " * (size - len(text))))
+                    self.assertEqual((got.status, got.ok, got.error, got.matrix), (status, False, code, None))
+                    self.assertEqual(guild_addons.classify(got.status, got.ok, got.error, got.matrix)[0],
+                                     "unknown" if (status, code) == (200, "unreadable_response") else "refused")
+        deep = b"[" * 200_000 + b"]" * 200_000  # inside the route cap: unreadable, never a RecursionError out of the Gate
+        self.assertEqual(self.ask(reply(200, raw=deep)).error, "unreadable_response")
+        self.assertEqual(self.ask(reply(403, raw=deep)).error, "unreadable_response")
+        text = raw({"ok": False, "error": "guild_closed"})  # other routes keep the 65,536-byte parse
+        self.assertEqual(self.ask(reply(403, raw=text + b" " * (65_537 - len(text))), "heartbeat").error, "unreadable_response")
+
     def test_urllib_transport_reads_the_route_cap_plus_one(self):
         class Big(BaseHTTPRequestHandler):
             def do_GET(self):
@@ -298,6 +314,9 @@ class Parser(unittest.TestCase):
         bounds = changed((("served_at",), 0), (("sharers",), [sharer(f"{i:032x}", is_self=i == 7) for i in range(999)]))
         self.assertEqual(len(guild_addons.parse(raw(bounds))[0]["sharers"]), 999)
         self.assertIsNotNone(guild_addons.parse(raw(changed((("served_at",), 8_640_000_000_000_000))))[0])
+        for age in (0, 8_640_000_000_000_001, 10 ** 30):  # review 1 High: age_ms is any int >= 0, no stamp cap
+            with self.subTest(age_ms=age):
+                self.assertEqual(guild_addons.parse(raw(changed((SEC + ("age_ms",), age))))[0]["sharers"][0]["sections"][0]["age_ms"], age)
 
     def test_drops_and_exact_keys(self):
         other = {**SECTION, "kind": "raid.roster", "consent_group": 5, "data": "anything", "observed_at": None}
@@ -341,6 +360,16 @@ class Parser(unittest.TestCase):
         for path, value in unknown:
             with self.subTest(unknown=path):
                 self.assertRejected(changed((S + ("sections",), [changed((path, value), base=UNKNOWN)])))
+        presence = [[(E + ("version_unknown_reason",), None)], [(E + ("unknown_reason",), None)],  # review 1 High
+                    [(E + ("version",), None), (E + ("version_unknown_reason",), None)],
+                    [(E + ("forever_compatible",), None), (E + ("unknown_reason",), None)], [(SEC + ("unknown_reason",), None)],
+                    *([(SEC + (k,), DROP)] for k in ("audience", "source", "confidence"))]
+        for edit in presence:
+            with self.subTest(presence=edit):
+                self.assertRejected(changed(*edit))
+        for key in ("audience", "source", "confidence", "data"):
+            with self.subTest(unknown_absent=key):
+                self.assertRejected(changed((S + ("sections",), [changed(((key,), DROP), base=UNKNOWN)])))
         two = [(E + ("version",), None), (E + ("version_unknown_reason",), "bogus")]
         self.assertRejected(changed(*two))
         self.assertRejected(changed((E + ("forever_compatible",), None), (E + ("unknown_reason",), "not_a_version_token")))

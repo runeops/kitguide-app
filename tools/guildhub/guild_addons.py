@@ -81,19 +81,21 @@ def _entry(e, r):
           and "version" in e and "forever_compatible" in e)
     version, version_reason = e["version"], e.get("version_unknown_reason")
     forever, forever_reason = e["forever_compatible"], e.get("unknown_reason")
-    _need(_enum(version_reason, r["version_unknown_reason"]) if version is None
-          else _text(version, r["version"]) and version_reason is None)
-    _need(_enum(forever_reason, r["unknown_reason"]) if forever is None else type(forever) is bool and forever_reason is None)
+    # catalog present_iff_null: the reason KEY is present iff the value is null (an explicit null reason is a violation)
+    _need(("version_unknown_reason" in e) is (version is None) and ("unknown_reason" in e) is (forever is None))
+    _need(_enum(version_reason, r["version_unknown_reason"]) if version is None else _text(version, r["version"]))
+    _need(_enum(forever_reason, r["unknown_reason"]) if forever is None else type(forever) is bool)
     return {"family": e["family"], "version": version, "version_unknown_reason": version_reason, "managed": e["managed"],
             "forever_compatible": forever, "unknown_reason": forever_reason}
 
 
 def _section(s, r):
-    reason = s.get("unknown_reason")
-    _need(s.get("consent_group") == KIND and _int(s.get("age_ms"))
+    reason = s.get("unknown_reason")  # its key present, even as null, means an unknown section (null fails the enum)
+    _need(s.get("consent_group") == KIND and _int(s.get("age_ms"), high=float("inf"))  # age_ms: any int >= 0 (8.3)
+          and all(k in s for k in ("audience", "source", "confidence", "data"))  # null, never absent
           and all(_int(s.get(k)) for k in ("received_at", "refreshed_at", "expires_at"))
           and _enum(s.get("stale_band"), STALE_BANDS) and _text(s.get("observed_at"), r["observed_at"]))
-    if reason is None:  # readable
+    if "unknown_reason" not in s:  # readable
         _need(s.get("audience") == "guild" and all(_int(s.get(k), 1, 1) for k in ("catalog_version", "section_version"))
               and (s.get("source") is None or _enum(s["source"], r["source"]))
               and (s.get("confidence") is None or _enum(s["confidence"], r["confidence"])))
