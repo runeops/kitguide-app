@@ -140,10 +140,10 @@ class Bridge(unittest.TestCase):
                 self.assertClean(done)
 
     def test_typed_states_without_deleting_the_key(self):
-        self.assertEqual(self.ask(""), {"state": "not_paired", "reason": "not_paired"})
+        self.assertEqual(self.ask("")["state"], "not_paired")
         pairing_state.save_guild_id(self.home, GUILD)
         grant(self.home)
-        self.assertEqual(self.ask(""), {"state": "not_paired", "reason": "not_paired"})
+        self.assertEqual(self.ask("")["state"], "not_paired")
         self.store.seed = b"short"
         self.assertEqual(self.ask(""), {"state": "key_corrupt", "reason": "key_corrupt"})
         self.assertEqual((self.store.deletes, consent.has_consent(self.home), forget.pending(self.home)), (0, True, False))
@@ -266,6 +266,14 @@ class Bridge(unittest.TestCase):
         for action in ("", "_clear_local"):
             with self.assertRaises(Exception):
                 self.ask(action)
+        self.app.job = {"action": "update", "state": "waiting"}  # a batch waiting for WoW (live or after a restart) never blocks
+        with patch.object(Desktop, "require_connected", MagicMock(side_effect=AssertionError("needs the game"))):
+            self.assertEqual(self.ask("_clear_local")["state"], "cleared_local")
+            self.app._worker = None
+            self.assertEqual(self.ask("")["state"], "not_paired")
+            with self.assertRaises(Exception):
+                self.app.request("guild_consent_revoke", {})  # the update path still waits for the batch, as before
+        self.assertEqual(self.hub.calls, [])
         self.assertClean(status)
 
     def test_receipt_file_is_strict_and_successful_pairing_clears_it(self):

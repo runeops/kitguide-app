@@ -1212,6 +1212,9 @@ class Desktop:
             return self.cancel_deferred(payload.get("job_id"))
         with self._job_lock:
             waiting = self._waiting_job()
+        if action in {"guild_forget", "guild_forget_clear_local"}:  # guild files and the key only: a batch waiting for WoW never blocks them
+            require(waiting or self._worker is None or not self._worker.is_alive(), "An action is still running. Wait for its result.")
+            return self.guild_forget(action, payload)  # never the desktop job
         # Also after a restart, before the wait resumes: one staged batch per installation at a time.
         require(not waiting, "Prepared updates are waiting for WoW to close. Cancel them or let them finish first.")
         require(self._worker is None or not self._worker.is_alive(), "An action is still running. Wait for its result.")
@@ -1223,8 +1226,6 @@ class Desktop:
             return self.guild_pairing(action, payload)  # like the tick: waits for a running action, never the desktop job
         if action in {"guild_consent_grant", "guild_consent_revoke", "guild_consent_check"}:
             return self.guild_consent(action)  # like the pairing writes: waits for a running action, never the desktop job
-        if action in {"guild_forget", "guild_forget_clear_local"}:
-            return self.guild_forget(action, payload)  # like the consent writes: waits for a running action, never the desktop job
         if action == "start_job":
             return self._start_job(payload.get("action"), payload.get("payload", {}))
         if action in ("retry_update", "resume_update"):
