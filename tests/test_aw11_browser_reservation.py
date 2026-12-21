@@ -89,6 +89,9 @@ class Volume:
 class BrowserWorkspace(Workspace):
     def setUp(self):
         super().setUp()
+        owner = patch("portable_steward.curseforge.SHARED_BUILD", False)  # The owner build: CurseForge browser route on.
+        owner.start()
+        self.addCleanup(owner.stop)
         cap = patch("size_policy.MAX_ARCHIVE_BYTES", CAP)
         cap.start()
         self.addCleanup(cap.stop)

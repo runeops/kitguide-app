@@ -18,6 +18,9 @@ from portable_steward.library import Game, Library
 
 class UpdateFixture(unittest.TestCase):
     def setUp(self):
+        owner = patch("portable_steward.curseforge.SHARED_BUILD", False)  # The owner build: CurseForge browser route on.
+        owner.start()
+        self.addCleanup(owner.stop)
         directory = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)

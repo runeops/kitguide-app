@@ -122,6 +122,9 @@ class CurseForgeWorld:
 
 class LifecycleFixture(unittest.TestCase):
     def setUp(self):
+        owner = patch("portable_steward.curseforge.SHARED_BUILD", False)  # The owner build: CurseForge browser route on.
+        owner.start()
+        self.addCleanup(owner.stop)
         scratch = tempfile.TemporaryDirectory(dir=ROOT / "tests")
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)

@@ -217,6 +217,9 @@ class Fakes(unittest.TestCase):
     browsers = [EDGE]
 
     def setUp(self):
+        owner = patch("portable_steward.curseforge.SHARED_BUILD", False)  # The owner build: CurseForge browser route on.
+        owner.start()
+        self.addCleanup(owner.stop)
         if not hasattr(self, "root"):  # The update fixture already made one.
             scratch = tempfile.TemporaryDirectory(dir=ROOT / "tests")
             self.addCleanup(scratch.cleanup)

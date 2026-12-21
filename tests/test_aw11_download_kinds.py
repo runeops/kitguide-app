@@ -172,6 +172,9 @@ class CurseForgeBrowserRoute(unittest.TestCase):
     """curseforge.BrowserPublisher.download: a browser row's typed cause is not rewrapped."""
 
     def setUp(self):
+        owner = patch("portable_steward.curseforge.SHARED_BUILD", False)  # The owner build: CurseForge browser route on.
+        owner.start()
+        self.addCleanup(owner.stop)
         temporary = tempfile.TemporaryDirectory(dir=Path(__file__).parent)
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)

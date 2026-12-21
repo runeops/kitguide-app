@@ -17,6 +17,10 @@ import size_policy
 OVERSIZED=size_policy.MAX_ARCHIVE_BYTES+1
 
 class BrowserPublisherTests(unittest.TestCase):
+    def setUp(self):
+        owner = patch("portable_steward.curseforge.SHARED_BUILD", False)  # The owner build: CurseForge browser route on.
+        owner.start()
+        self.addCleanup(owner.stop)
     def release(self, tag, filename, size=200, digest='a'*64):
         return {'tag_name':tag,'draft':False,'prerelease':False,'assets':[{
             'id':1,'name':filename,'size':size,'state':'uploaded','digest':'sha256:'+digest,

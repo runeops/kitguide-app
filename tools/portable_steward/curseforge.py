@@ -8,6 +8,10 @@ from portable_steward.library import require
 from portable_steward.publisher_browser import PublisherSession, run
 from portable_steward.publishers import IDENTITY, known_addresses
 
+# Fail closed: a shared build (any build given to someone other than the owner) keeps CurseForge browser
+# automation off and uses the manual ZIP and Downloads pickup routes. Only a committed owner build sets False.
+SHARED_BUILD = True
+OFF = "CurseForge browser automation is off in this build."
 MOVED = re.compile(r"Publisher address changed to https://www\.curseforge\.com/wow/addons/([a-z0-9-]+)\b")
 
 
@@ -28,9 +32,12 @@ class BrowserPublisher:
         self.session.close()
 
     def run(self, queue, directory=None, progress=None):
+        require(not SHARED_BUILD, OFF)
         return run(queue, self.home, directory, progress or self.progress, self.preferred, session=self.session)
 
     def prime(self, packages):
+        if SHARED_BUILD:
+            return
         sources = {row.get("update_source") or row["source"] for row in packages.values()}
         # AW-13: slugs whose package records an authoritative project ID. Only those may be looked up at
         # the address CurseForge moved them to; the resolver then compares the ID found there.
@@ -45,6 +52,7 @@ class BrowserPublisher:
                 self.rows.update({row["key"]: {"reason": str(error)} for row in queue})
 
     def lookup(self, slug, file_id=None):
+        require(not SHARED_BUILD, OFF)
         if slug not in self.rows or file_id:
             job = {"key": slug, "slug": slug, "project_id": None}
             if file_id: job["file_id"] = file_id
@@ -52,6 +60,7 @@ class BrowserPublisher:
         return self.rows[slug]
 
     def resolve(self, intent, beta=False):
+        require(not SHARED_BUILD, OFF)
         slug = intent["source"].rsplit("/", 1)[-1]
         row = self.lookup(slug, intent.get("file_id"))
         moved = MOVED.match(row.get("reason") or "")
@@ -73,6 +82,8 @@ class BrowserPublisher:
         return result
 
     def download(self, intent, asset, destination, progress):
+        if SHARED_BUILD:
+            raise PublisherDownloadRequired("Publisher browser support is unavailable. Open the release page for the selected file.")
         slug = intent["source"].rsplit("/", 1)[-1]
         require(isinstance(asset, dict) and type(asset.get("id")) is int, "Choose a verified publisher release.")
         expected = intent["source"] + f"/files/{asset['id']}"
