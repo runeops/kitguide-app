@@ -93,9 +93,23 @@ describe('settle', () => {
     expect(settle(loaded, 'guild_forget', ok({ state: 'forgotten_unrecognized', reason: 'auth_invalid' }), ok(null)).status).toMatchObject({ ...gone, receipt: null });
     expect(settle(loaded, 'guild_forget_clear_local', ok({ state: 'cleared_local' }), { reason: 'x' }).status).toMatchObject({ ...gone, receipt: null });
     for (const state of ['pending', 'hub_not_configured']) expect(settle(loaded, 'guild_forget', ok({ state }), null).status).toMatchObject({ paired: true, pending: true });
-    for (const state of ['wipe_incomplete', 'refused', 'error', 'cleared_local']) expect(settle(loaded, 'guild_forget', ok({ state }), null).status).toEqual(loaded.status);
+    for (const state of ['refused', 'error', 'cleared_local']) expect(settle(loaded, 'guild_forget', ok({ state }), null).status).toEqual(loaded.status);
     expect(settle(loaded, 'guild_forget', ok({ state: 'pending' }), ok(raw)).status?.pending).toBe(false); // a fresh read wins
     const unsaved = settle(loaded, 'guild_forget', ok({ state: 'wipe_incomplete', hub: 'forgotten', failed: [RECEIPT_FILE], receipt_id: ID, at: AT }), null);
     expect([unsaved.unsaved, settle(unsaved, 'guild_forget_status', ok(raw), null).unsaved, settle(unsaved, 'guild_forget_clear_local', ok({ state: 'cleared_local' }), null).unsaved]).toEqual([{ receipt_id: ID, at: AT }, { receipt_id: ID, at: AT }, null]);
+  });
+  it('a partial wipe with a failed re-read keeps only what it proves: paired only if both the key and the pairing are left', () => {
+    const pending = { ...loaded, status: { ...loaded.status!, pending: true } }, wipe = (failed: unknown, old: Forget = pending, action: 'guild_forget' | 'guild_forget_clear_local' = 'guild_forget_clear_local') =>
+      settle(old, action, ok({ state: 'wipe_incomplete', reason: 'partial_wipe', failed }), { reason: 'busy' }).status;
+    expect(wipe(['guild-sharing-state.json'])).toEqual({ configured: true, paired: false, key: 'none', pending: true, receipt: null }); // the key went: no Retry
+    expect(wipe(['device_key'])).toMatchObject({ paired: false, key: 'present', pending: true }); // the pairing went
+    expect(wipe(['device_key', 'guild-pairing.json'])).toEqual(pending.status); // both left: still paired, still pending
+    expect(wipe(['guild-pairing.json'], loaded)).toMatchObject({ paired: false, key: 'none', pending: false }); // no marker: none rewritten
+    expect(wipe(['guild-sharing-state.json'], pending, 'guild_forget')).toMatchObject({ paired: false, pending: false }); // the hub answered, its marker removed
+    expect(wipe(['guild-forget-pending.json', 'device_key'], loaded, 'guild_forget')).toMatchObject({ paired: false, key: 'present', pending: true });
+    expect(wipe('device_key')).toMatchObject({ paired: false, key: 'none' }); // an untyped list proves nothing kept
+    const gone = { ...START, status: readStatus({ ...unpaired, key: 'corrupt', pending_forget: true }) };
+    expect([wipe([RECEIPT_FILE], gone)?.receipt, wipe(['device_key'], gone)?.receipt, wipe(['device_key'], gone)?.key]).toEqual([{ receipt_id: ID, at: AT }, null, 'corrupt']);
+    for (const failed of [['guild-sharing-state.json'], ['device_key'], [RECEIPT_FILE]]) expect(readStatus({ ...raw, ...wipe(failed), pending_forget: true })).not.toBeNull(); // a status the engine could send
   });
 });

@@ -99,6 +99,17 @@ it('a partial wipe and an unreadable forget state say what is left and never a c
   await answer('Confirm leave and forget me', { state: 'error', reason: 'forget_state_unreadable', failed: ['guild-forget-receipt.json'] }, status());
   expect([note()?.[2], names()]).toEqual([`${SAID.forget_state_unreadable} It couldn't clear the leave and forget me receipt. Clear this PC only tries again.`, ['Leave and forget me', 'Clear this PC only']]);
   expect(html()).not.toMatch(/\.json|device_key|forget_state/);
+  await opened(status({ pending_forget: true })); click('Clear this PC only'); // the review case: the key went, one file stayed, the re-read failed
+  await answer('Confirm clear this PC only', { state: 'wipe_incomplete', reason: 'partial_wipe', failed: ['guild-sharing-state.json'] }, Promise.reject(new Error('x')));
+  expect([names(), note()?.[1]]).toEqual([['Clear this PC only'], 'alert']); // never Retry once unpaired
+});
+it('unpaired with a corrupt or unreachable key says so; a corrupt key offers Clear this PC only', async () => {
+  for (const [key, line, offer] of [['corrupt', LINE.corrupt, ['Clear this PC only']], ['unavailable', LINE.unavailable, []], ['none', LINE.unpaired, []]] as const)
+    for (const fields of [{}, { state: 'off', reason: 'hub_not_configured', configured: false }]) {
+      expect(await opened(status({ ...fields, paired: false, key }))).toContain(`<p>${line}</p>`); expect(names()).toEqual(offer);
+    }
+  expect(await opened(status({ paired: false, key: 'corrupt', receipt: GONE.receipt }))).toContain(`<p>${LINE.corrupt}</p><p>Receipt ${ID}`);
+  click('Clear this PC only'); expect([names(), sent()]).toEqual([['Confirm clear this PC only', 'Cancel'], ['guild_forget_status']]);
 });
 it('the busy error and typed refusals leave calm notes; nothing crashes or claims a wipe', async () => {
   await opened(); click('Leave and forget me'); request.mockRejectedValueOnce(new Error('An action is still running. Wait for its result.')).mockResolvedValueOnce(status());
@@ -122,7 +133,8 @@ it('one action at a time: disabled in flight, a second click sends nothing, late
   expect([html().includes(DONE.forgotten), request.mock.calls.length]).toEqual([false, 3]);
 });
 it('the real engine default (no hub) shows one calm line with none of the words other Guild scenarios forbid', async () => {
-  const shown = await opened(DEFAULT); expect([shown, names()]).toEqual([`${HEAD}<p>${LINE.unpaired}</p></article>`, []]);
+  const shown = [await opened(DEFAULT), await opened({ ...DEFAULT, key: 'none' })].join('') + LINE.corrupt; // off Windows, on Windows, a corrupt key
+  expect(shown).toBe([LINE.unavailable, LINE.unpaired].map(line => `${HEAD}<p>${line}</p></article>`).join('') + LINE.corrupt); expect(names()).toEqual([]);
   for (const word of ["isn't available", "isn't connected", "isn't paired", 'Turn off sharing', "Couldn't", 'left out', 'guildhub-share', 'goldfixmaps', 'null', 'undefined'])
     expect(shown.toLowerCase()).not.toContain(word.toLowerCase());
 });

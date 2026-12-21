@@ -17,6 +17,8 @@ export const LINE = {
   pending: "You asked to leave and be forgotten, but the guild hub hasn't confirmed yet. Sharing is off on this PC.",
   unreadable: "Kitguide can't read its saved leave and forget me state on this PC, so a request to the guild hub may still be owed. Clear this PC only clears it.",
   receipt: 'You left your guild and the guild hub forgot you.',
+  corrupt: "The saved guild key on this PC can't be read, so Kitguide can't ask the guild hub to forget you. You can clear this PC only.",
+  unavailable: "Kitguide can't reach Windows Credential Manager, so it can't check this PC's guild key. Try again later, or reopen Kitguide.",
 };
 // What the confirmations say before anything is sent (D-025).
 export const FORGET = { lead: 'This removes, on the guild hub and on this PC:', discord: 'Copies already posted to Discord are not recalled.',
@@ -93,7 +95,13 @@ const PROVEN: Record<string, Partial<Status>> = { 'guild_forget forgotten': GONE
   'guild_forget pending': { pending: true }, 'guild_forget hub_not_configured': { pending: true } };
 export function settle(old: Forget, action: ForgetAction, outcome: Outcome, reread: Outcome | null): Forget {
   const mount = action === 'guild_forget_status', reply = fields(replyOf(outcome)), proof = `${action} ${String(reply.state)}`;
-  const proven = !mount && old.status && Object.hasOwn(PROVEN, proof)
-    ? { ...old.status, ...PROVEN[proof], ...(proof === 'guild_forget forgotten' && { receipt: receiptOf(reply.receipt_id, reply.at) }) } : old.status;
+  const kept = (name: string) => Array.isArray(reply.failed) && reply.failed.includes(name), was = old.status;
+  // A partial wipe proves what it cleared: the key or the pairing gone means not paired; the marker stays if its file
+  // couldn't be removed, or Clear this PC only rewrote it (it keeps an unconfirmed marker).
+  const partial = was && reply.state === 'wipe_incomplete' && { paired: was.paired && kept('device_key') && kept('guild-pairing.json'),
+    key: kept('device_key') ? was.key : 'none', receipt: kept('guild-forget-receipt.json') ? was.receipt : null,
+    pending: kept('guild-forget-pending.json') || (action === 'guild_forget_clear_local' && was.pending !== false) };
+  const proven = !mount && was && (partial || Object.hasOwn(PROVEN, proof))
+    ? { ...was, ...(partial || PROVEN[proof]), ...(proof === 'guild_forget forgotten' && { receipt: receiptOf(reply.receipt_id, reply.at) }) } : was;
   return { ...old, status: readStatus(replyOf(mount ? outcome : reread)) ?? proven, busy: false, ask: null, ...(!mount && said(action, outcome)) };
 }
