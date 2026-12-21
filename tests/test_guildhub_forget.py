@@ -221,6 +221,29 @@ class Bridge(unittest.TestCase):
         self.assertEqual((self.left(), self.store.seed), (["guild-sharing.lock"], None))
         self.assertClean(done)
 
+    def test_a_new_forget_clears_an_older_receipt_before_any_early_answer(self):
+        self.paired(receipt=False)
+        self.hub.answers = [FORGOTTEN]
+        self.assertEqual(self.ask("")["state"], "forgotten")
+        self.assertEqual(self.ask(""), {"state": "not_paired", "reason": "not_paired"})  # the repeat attempt
+        self.assertEqual((self.ask("_status")["receipt"], self.left()), (None, ["guild-sharing.lock"]))
+        pairing_state.save_guild_id(self.home, GUILD)
+        for seed, marker, expected in ((b"short", None, {"state": "key_corrupt", "reason": "key_corrupt"}),
+                                       (SEED, "null", {"state": "error", "reason": "forget_state_unreadable"})):
+            self.store.seed = seed
+            if marker:
+                (self.home / "guild-forget-pending.json").write_text(marker, encoding="utf-8")
+            forget.save_receipt(self.home, RID, T0)
+            self.assertEqual((self.ask(""), forget.read_receipt(self.home)), (expected, None))
+        os.unlink(self.home / "guild-forget-pending.json")
+        self.paired(receipt=False)
+        (self.home / "guild-forget-receipt.json").mkdir()  # a receipt that cannot be removed: said, and nothing else changes
+        (self.home / "guild-forget-receipt.json" / "x").write_text("1", encoding="utf-8")
+        done = self.ask("")
+        self.assertEqual(done, {"state": "error", "reason": "forget_state_unreadable", "failed": ["guild-forget-receipt.json"]})
+        self.assertEqual((consent.has_consent(self.home), forget.marked(self.home), self.store.seed, len(self.hub.calls)), (True, False, SEED, 1))
+        self.assertClean(done)
+
     def test_sharing_not_off_aborts_before_the_hub(self):
         self.paired()
         os.unlink(self.home / "guild-sharing-consent.json")

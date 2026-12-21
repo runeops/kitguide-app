@@ -508,14 +508,17 @@ class Desktop:
                     failed = wipe(forget.marked(self.home))
                     return ({"state": "wipe_incomplete", "reason": "partial_wipe", "failed": failed} if failed
                             else {"state": "cleared_local", "reason": None})
+                try:  # first, before any early answer: an older receipt is never mistaken for this action's result
+                    forget.clear_receipt(self.home)
+                except forget.ForgetStateUnreadable:  # said and named, never ignored; nothing else changed
+                    return {"state": "error", "reason": "forget_state_unreadable", "failed": [forget.RECEIPT_FILE]}
                 guild_id = pairing_state.load_guild_id(self.home)
                 identity = device_key.public_identity(store=store) if guild_id else None
                 if identity is None:
                     return {"state": "not_paired", "reason": "not_paired"}
-                forget.pending(self.home)  # a corrupt or linked marker fails closed before anything changes
+                forget.pending(self.home)  # a corrupt or linked marker fails closed before sharing, marker or hub
                 hub = gate.Gate(self.home)
                 refused = hub.pairing_refusal()
-                forget.clear_receipt(self.home)
                 forget.turn_off_sharing(self.home)
                 forget.mark_pending(self.home)
                 if refused:  # nothing sent: key and pairing kept, Retry later or Clear this PC only
