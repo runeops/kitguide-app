@@ -48,9 +48,9 @@ it('D-036: the mount reads only the local status and preview; nothing shows whil
   await opened(status({ local_granted: true })); expect(sent()).toEqual(['guild_consent_status', 'guild_consent_preview']); // offered, never sent by itself
 });
 it('the placement: the block is the last thing on the Guild tab, after the Guild sharing panel', async () => {
-  request.mockImplementation(async (action: string) => action === 'guild_consent_status' ? status() : action === 'guild_consent_preview' ? preview() : { configured: false, key: 'none' });
+  request.mockImplementation(async (action: string) => action === 'guild_consent_status' ? status() : action === 'guild_consent_preview' ? preview() : action === 'guild_matrix_view' ? { state: 'off', reason: 'hub_not_configured', next: null } : { configured: false, key: 'none' });
   const page = () => { reset(); return renderToStaticMarkup(<GuildView status={null} error="" onRetry={() => {}} packages={null} />); };
-  page(); for (const effect of hooks.effects.slice(0, 2)) effect(); await flush(); const shown = page();
+  page(); for (const effect of hooks.effects) effect(); await flush(); const shown = page();
   expect([shown.indexOf('Guild pairing'), shown.indexOf('Guild sharing'), shown.indexOf('Guild consent')].every((n, i, all) => n > -1 && (i === 0 || n > all[i - 1]))).toBe(true);
   const tail = shown.split(HEAD)[1]; expect([tail.endsWith('</article></section>'), tail.split('</article>').length]).toEqual([true, 2]);
 });

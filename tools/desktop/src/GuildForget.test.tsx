@@ -45,9 +45,9 @@ it('the mount reads only the local status; nothing shows while pending, on a fai
 });
 it('the placement: the block is the last thing on the Guild tab, directly after Guild consent', async () => {
   const consent = { state: 'ready', reason: null, configured: true, paired: true, key: 'present', local_granted: false, pending_revoke: false };
-  request.mockImplementation(async (action: string) => action === 'guild_forget_status' ? status() : action === 'guild_consent_status' ? consent : null);
+  request.mockImplementation(async (action: string) => action === 'guild_forget_status' ? status() : action === 'guild_consent_status' ? consent : action === 'guild_matrix_view' ? { state: 'off', reason: 'hub_not_configured', next: null } : null);
   const page = () => { reset(); return renderToStaticMarkup(<GuildView status={null} error="" onRetry={() => {}} packages={null} />).replace(/&#x27;/g, "'"); };
-  page(); for (const effect of hooks.effects.slice(0, 3)) effect(); await flush();
+  page(); for (const effect of hooks.effects) effect(); await flush();
   const after = page().split('<h2 id="guild-consent-heading">Guild consent</h2>')[1] ?? '';
   expect(after.slice(after.indexOf('</article>') + '</article>'.length)).toBe(`${HEAD}<p>${LINE.ready}</p><div class="actions"><button>Leave and forget me</button></div></article></section>`);
 });

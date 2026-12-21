@@ -111,6 +111,9 @@ def main():
         forget_request = desktop_bridge.Desktop.request
         paired = {"state": "ready", "reason": None, "configured": True, "paired": True, "key": "present", "pending_forget": False, "receipt": None}
         desktop_bridge.Desktop.request = lambda self, action, payload: dict(paired) if action == "guild_forget_status" else forget_request(self, action, payload)
+    if (folder := Path(args.scenario).resolve().parent).name == "guild-matrix-members":  # exactly this folder: a ready guild_matrix_view, read from its own JSON
+        matrix_request, matrix = desktop_bridge.Desktop.request, (folder / "guild-matrix-view.json").read_text(encoding="utf-8")
+        desktop_bridge.Desktop.request = lambda self, action, payload: json.loads(matrix) if action == "guild_matrix_view" else matrix_request(self, action, payload)
     @contextlib.contextmanager
     def no_lock(_path):
         yield

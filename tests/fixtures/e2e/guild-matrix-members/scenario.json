@@ -1,0 +1,39 @@
+{
+  "id": "guild-matrix-members",
+  "description": "The Guild matrix with other members' columns, run at 1240x850 and 760x560 (tests/e2e/run.mjs keys the sizes by this id). Only for this folder, tests/e2e/engine.py answers guild_matrix_view with guild-matrix-view.json: a synthetic ready answer with one is_self sharer and three others (Member A, B and C by ascending synthetic id) at fresh, aging and stale, an Unknown (no version line) cell, Not listed cells and a member-only family. library/ is a byte-for-byte copy of guild-matrix-library's synthetic game folder and collection, so the You column is real. The empty state is hidden once other members share; the gate cannot click or scroll, so Check again, every other state and the guards are proven by vitest.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [],
+  "pages": [
+    {
+      "id": "guild",
+      "nav": "Guild",
+      "wait_for": "Member C",
+      "fixtureless": true,
+      "expect": [
+        {
+          "block": ["Your guild", "Guild sharing"],
+          "contains": [
+            "Addons side by side",
+            "Each cell shows where it came from. Under You, the header says whether your guild has your list and how old it is.",
+            "Members are listed as Member A, Member B and so on. The guild hub doesn't share names."
+          ],
+          "absent": ["No other members yet", "Only your column is filled in", "Couldn't", "0e0e0e", "1c1c1c", "5d5d5d", "9f9f9f"]
+        },
+        {
+          "block": ["Addon\tYou", "Guild sharing"],
+          "contains": [
+            "Not shared", "Member A", "Addon files · 3 min old · fresh", "Member B", "Addon files · 2 days old · aging", "Member C", "Addon files · 9 days old · stale",
+            "On this PC", "2.1.0", "Addon files · 3 min old", "2.0.0", "Addon files · 2 days old", "Not listed", "Addon files · 9 days old",
+            "On this PC", "1.4.2", "Addon files · 3 min old", "Unknown (no version line)", "Addon files · 2 days old", "Not listed", "Addon files · 9 days old",
+            "On this PC", "3.0.1", "Addon files · 3 min old", "Not listed", "Addon files · 2 days old", "3.0.0", "Addon files · 9 days old",
+            "Addon files · 3 min old", "Not listed", "Addon files · 2 days old", "1.0.0", "Addon files · 9 days old"
+          ],
+          "rows": [["Addon", "You"], ["GoldfixMaps", "2.1.0"], ["GoldfixTimers", "1.4.2"], ["TestBags", "3.0.1"], ["goldfixquests", "Not in your collection", "Not listed"]],
+          "absent": ["Member D", "undefined"]
+        }
+      ]
+    }
+  ]
+}

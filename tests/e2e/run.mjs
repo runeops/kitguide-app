@@ -15,6 +15,8 @@ const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const OUT = path.resolve(ROOT, arg('--out', path.join('staging', 'e2e')));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' };
 class SetupError extends Error {}
+// Extra window sizes by scenario id (scenario.json keeps its exact keys): one run per size, its screenshots named <id>-<page>-<w>x<h>.png.
+const VIEWPORTS = { 'guild-matrix-members': [{ width: 1240, height: 850 }, { width: 760, height: 560 }] };
 
 // The engine speaks the bridge's newline JSON: {id, action, payload} in, {id, ok, data | error} out.
 function startEngine(scenarioFile, profile) {
@@ -94,14 +96,14 @@ async function poll(page, spec) {
   }
 }
 
-async function runScenario(browser, file, report) {
-  const scenario = JSON.parse(fs.readFileSync(file, 'utf8')), id = scenario.id;
-  const engine = startEngine(file, path.join(OUT, 'profile', id));
-  const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 1, locale: 'en-US',
+async function runScenario(browser, file, report, size = null) {
+  const scenario = JSON.parse(fs.readFileSync(file, 'utf8')), id = scenario.id, tag = size ? `-${size.width}x${size.height}` : '', key = id + tag;
+  const engine = startEngine(file, path.join(OUT, 'profile', key));
+  const context = await browser.newContext({ viewport: size ?? { width: 1200, height: 900 }, deviceScaleFactor: 1, locale: 'en-US',
     timezoneId: scenario.browser_timezone || 'Pacific/Kiritimati' });
   const problems = [];
   let passed = true;
-  report[id] = {};
+  report[key] = {};
   try {
     const page = await context.newPage();
     page.on('console', message => { if (message.type() === 'error') problems.push(`console error: ${message.text()}`); });
@@ -130,12 +132,12 @@ async function runScenario(browser, file, report) {
         results = [{ check: `open ${spec.nav}`, failures: [`could not open the page: ${error.message.split('\n')[0]}`] }];
       }
       results.push({ check: 'no console error, page error or missing engine answer', failures: problems.splice(0) });
-      await page.screenshot({ path: path.join(OUT, 'shots', `${id}-${spec.id}.png`), fullPage: true }).catch(error =>
+      await page.screenshot({ path: path.join(OUT, 'shots', `${id}-${spec.id}${tag}.png`), fullPage: true }).catch(error =>
         results.push({ check: 'screenshot', failures: [`screenshot failed: ${error.message.split('\n')[0]}`] }));
-      report[id][spec.id] = results.map(r => ({ ...r, ok: !r.failures.length }));
+      report[key][spec.id] = results.map(r => ({ ...r, ok: !r.failures.length }));
       const failures = results.flatMap(r => r.failures);
       passed &&= !failures.length;
-      console.log(failures.length ? `FAIL ${id}/${spec.id}: ${failures.join('; ')}` : `PASS ${id}/${spec.id}`);
+      console.log(failures.length ? `FAIL ${key}/${spec.id}: ${failures.join('; ')}` : `PASS ${key}/${spec.id}`);
     }
   } finally {
     await context.close();
@@ -153,7 +155,7 @@ async function main() {
   const report = {};
   let failed = false;
   try {
-    for (const file of files) failed = !(await runScenario(browser, file, report)) || failed;
+    for (const file of files) for (const size of VIEWPORTS[JSON.parse(fs.readFileSync(file, 'utf8')).id] ?? [null]) failed = !(await runScenario(browser, file, report, size)) || failed;
   } finally {
     await browser.close();
     fs.mkdirSync(OUT, { recursive: true });
