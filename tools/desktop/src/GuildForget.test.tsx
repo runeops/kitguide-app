@@ -39,6 +39,9 @@ it('the mount reads only the local status; nothing shows while pending, on a fai
   for (const bad of [Promise.reject(new Error('engine stopped')), null, { state: 'ready' }, status({ configured: 'true' }), status({ pending_forget: 'yes' }), status({ state: 'error' }), status({ receipt: { receipt_id: ID } })])
     expect(await opened(bad)).toBe('');
   expect(sent()).toEqual(['guild_forget_status']);
+  for (const key of ['none', 'corrupt', 'unavailable']) for (const pending_forget of [false, true]) { // paired needs a present key: never offer Leave or Retry on a contradiction
+    expect(await opened(status({ key, pending_forget }))).toBe(''); expect(sent()).toEqual(['guild_forget_status']);
+  }
 });
 it('the placement: the block is the last thing on the Guild tab, directly after Guild consent', async () => {
   const consent = { state: 'ready', reason: null, configured: true, paired: true, key: 'present', local_granted: false, pending_revoke: false };

@@ -61,8 +61,9 @@ export const receiptOf = (id: unknown, at: unknown): Receipt | null => typeof id
 export function readStatus(reply: unknown): Status | null {
   const { state, configured, paired, key, pending_forget: pending, receipt: saved } = fields(reply), r = fields(saved);
   // A saved receipt is exactly { kind, receipt_id, at }, and only on a PC that isn't paired (the engine hides it otherwise).
+  // The engine says paired only while the key is present, so paired with any other key is a contradiction, not a status.
   const receipt = saved === null ? null : Object.keys(r).length === 3 && r.kind === 'self_forget' ? receiptOf(r.receipt_id, r.at) ?? undefined : undefined;
-  if (!(state === 'ready' ? configured === true : state === 'off' && configured === false) || typeof paired !== 'boolean' || (paired && receipt)
+  if (!(state === 'ready' ? configured === true : state === 'off' && configured === false) || typeof paired !== 'boolean' || (paired && (receipt || key !== 'present'))
     || !['none', 'present', 'corrupt', 'unavailable'].includes(key as string) || !(typeof pending === 'boolean' || pending === 'unreadable') || receipt === undefined) return null;
   return { configured: state === 'ready', paired, key: key as Status['key'], pending, receipt };
 }

@@ -20,6 +20,14 @@ describe('readStatus and receiptOf trust only the known words', () => {
       { ...unpaired, receipt: { ...unpaired.receipt, at: -1 } }, { ...unpaired, receipt: { ...unpaired.receipt, receipt_id: ID.toUpperCase() } }]) expect(readStatus(bad)).toBeNull();
     for (const state of ['ERROR', undefined, null, '__proto__']) expect(readStatus({ ...raw, state })).toBeNull();
   });
+  it('rejects paired with any key but present, the contradiction the engine never sends', () => {
+    for (const key of ['none', 'corrupt', 'unavailable']) for (const base of [raw, { ...raw, state: 'off', reason: 'hub_not_configured', configured: false }, { ...raw, pending_forget: true }]) {
+      expect(readStatus({ ...base, key })).toBeNull();
+      expect(readStatus({ ...base, key, paired: false })).toMatchObject({ paired: false, key });
+    }
+    expect(readStatus({ ...raw, state: 'off', reason: 'hub_not_configured', configured: false })).toMatchObject({ paired: true, key: 'present' });
+    expect(settle(START, 'guild_forget_status', ok({ ...raw, key: 'none' }), null).status).toBeNull();
+  });
   it('a receipt is 32 lowercase hex and a safe epoch ms a Date can show', () => {
     expect([receiptOf(ID, 0), receiptOf(ID, 8.64e15)]).toEqual([{ receipt_id: ID, at: 0 }, { receipt_id: ID, at: 8.64e15 }]);
     for (const [id, at] of [[ID.slice(1), AT], [`${ID}\n`, AT], [`${ID}0`, AT], [ID.replace('0', 'g'), AT], [1, AT], [ID, -1], [ID, 1.5], [ID, '1'], [ID, NaN], [ID, 8.64e15 + 1], [ID, null]])
