@@ -1,0 +1,27 @@
+{
+  "id": "guild-forget",
+  "description": "The Leave and forget me block at the bottom of the Guild tab, directly after Guild consent. Only for this folder, tests/e2e/engine.py answers guild_forget_status as configured and paired, with a device key, nothing pending and no receipt; Guild consent stays the real engine's. The gate cannot click, so the two-step confirmations, the receipt, Retry, Clear this PC only, partial wipes and every typed refusal are proven by vitest.",
+  "provenance": "synthetic",
+  "clock": "2026-12-07T18:00:00Z",
+  "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [],
+  "pages": [
+    {
+      "id": "guild",
+      "nav": "Guild",
+      "wait_for": "Leave and forget me",
+      "fixtureless": true,
+      "expect": [
+        {
+          "block": ["Guild consent", null],
+          "contains": ["Guild consent", "Leave and forget me", "Leaving asks the guild hub to forget you, then clears your guild data on this PC."]
+        },
+        {
+          "block": ["Leave and forget me", null],
+          "contains": ["Leave and forget me", "Leaving asks the guild hub to forget you, then clears your guild data on this PC.", "Leave and forget me"],
+          "absent": ["Confirm leave", "Retry", "Clear this PC only", "Receipt", "Discord", "couldn't", "not paired", "guild-forget"]
+        }
+      ]
+    }
+  ]
+}

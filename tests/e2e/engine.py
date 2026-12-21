@@ -107,6 +107,10 @@ def main():
         consent_request = desktop_bridge.Desktop.request
         unshared = {"state": "ready", "reason": None, "configured": True, "paired": True, "key": "present", "local_granted": False, "pending_revoke": False}
         desktop_bridge.Desktop.request = lambda self, action, payload: dict(unshared) if action == "guild_consent_status" else consent_request(self, action, payload)
+    if Path(args.scenario).resolve().parent.name == "guild-forget":  # exactly this folder: configured and paired, nothing pending, no receipt
+        forget_request = desktop_bridge.Desktop.request
+        paired = {"state": "ready", "reason": None, "configured": True, "paired": True, "key": "present", "pending_forget": False, "receipt": None}
+        desktop_bridge.Desktop.request = lambda self, action, payload: dict(paired) if action == "guild_forget_status" else forget_request(self, action, payload)
     @contextlib.contextmanager
     def no_lock(_path):
         yield
