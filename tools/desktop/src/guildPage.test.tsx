@@ -187,7 +187,8 @@ describe('sources, nav and style', () => {
     const guild = rules(css);
     expect(guild).toEqual(['.guild .empty{margin-bottom:var(--space-4)}', '.guild-matrix{margin-bottom:var(--space-4)}.guild-matrix td small,.guild-matrix th small{display:block;color:var(--muted);font-weight:400}'
       + '.guild-matrix tbody th{color:var(--text);font-size:var(--text-md)}',
-      '.guild-matrix-scroll{overflow-x:auto;max-width:100%}.guild-matrix-scroll:focus-visible{outline:2px solid var(--gold);outline-offset:2px}']);
+      '.guild-matrix-scroll{overflow-x:auto;max-width:100%}.guild-matrix-scroll:focus-visible{outline:2px solid var(--gold);outline-offset:2px}'
+      + '.guild-matrix-scroll table{min-width:max-content}.guild-matrix-scroll th,.guild-matrix-scroll td{white-space:nowrap}']);
     expect(rules(css.replace(/\r?\n/g, '\r\n'))).toEqual(guild);
     expect(guild.join('')).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
   });

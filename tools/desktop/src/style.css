@@ -94,7 +94,7 @@ dialog h3{overflow-wrap:anywhere}
 .roster-table td{color:var(--text)}.roster-table td.unknown{color:var(--muted)}.roster .notice details{flex-basis:100%}.roster .empty-symbol{color:var(--gold-text);font-family:var(--font-serif)}
 .guild .empty{margin-bottom:var(--space-4)}
 .guild-matrix{margin-bottom:var(--space-4)}.guild-matrix td small,.guild-matrix th small{display:block;color:var(--muted);font-weight:400}.guild-matrix tbody th{color:var(--text);font-size:var(--text-md)}
-.guild-matrix-scroll{overflow-x:auto;max-width:100%}.guild-matrix-scroll:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.guild-matrix-scroll{overflow-x:auto;max-width:100%}.guild-matrix-scroll:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.guild-matrix-scroll table{min-width:max-content}.guild-matrix-scroll th,.guild-matrix-scroll td{white-space:nowrap}
 .today select{background:var(--field);border:1px solid var(--border);border-radius:var(--radius-md);color:var(--text);padding:var(--space-2)}.today select:focus-visible{outline:2px solid var(--gold)}.today textarea{min-height:calc(var(--space-7) * 5)}
 .today .checkbox{margin:var(--space-3) 0}
 .today .shared-log{margin-top:var(--space-6)}.today .shared-log ul{list-style:none;margin:var(--space-3) 0;padding:0}.today .shared-log li{margin-bottom:var(--space-3)}.today .shared-log small{display:block}

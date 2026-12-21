@@ -128,6 +128,11 @@ async function runScenario(browser, file, report, size = null) {
         const label = spec.nav.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         await page.getByRole('button', { name: new RegExp(`(^|\\W)${label}($|\\W)`) }).click({ timeout: 15_000 });
         results = await poll(page, spec);
+        const region = page.getByRole('region', { name: 'Guild addon matrix' }); // at a narrow size it must overflow and scroll by keyboard
+        if (size && size.width < 1000 && await region.count()) { await region.focus(); await page.keyboard.press('ArrowRight');
+          const moved = await page.waitForFunction(() => document.querySelector('.guild-matrix-scroll').scrollLeft > 0, null, { timeout: 3000 }).then(() => true, () => false);
+          results.push({ check: 'the guild matrix scrolls sideways by keyboard', failures: moved ? [] : ['ArrowRight on the focused matrix did not scroll it'] });
+          await region.evaluate(el => { el.scrollLeft = 0; el.blur(); window.scrollTo(0, 0); }); }
       } catch (error) {
         results = [{ check: `open ${spec.nav}`, failures: [`could not open the page: ${error.message.split('\n')[0]}`] }];
       }

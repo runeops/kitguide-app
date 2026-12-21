@@ -94,6 +94,10 @@ it('ready with other sharers: the keyboard-scroll region, Member A, B, C with so
     + '</tbody></table></div></section>');
   expect([shown.match(/[0-9a-f]{32}/i), shown.includes('No other members yet'), button()]).toEqual([null, false, undefined]); // no id, no empty state, no button
   expect(await opened(GUILD_A, [])).toContain('<tbody><tr><th scope="row">goldfixmaps</th><td class="unknown">Not in your collection</td>'); // members' rows with no local addons
+  const unloaded = await opened(GUILD_A, null); // the snapshot is still pending: the note stays, the member columns still show, every You cell is Unknown
+  expect(unloaded).toContain(`<p>Your collection isn't loaded, so your column is Unknown.</p><div class="guild-matrix-scroll" tabindex="0" role="region" aria-label="Guild addon matrix">`);
+  expect(unloaded).toContain(`<tr><th scope="row">goldfixmaps</th><td class="unknown">Unknown</td><td>2.1.0${meta('3 min old')}</td>`);
+  expect([unloaded.includes('>Member C<'), unloaded.includes('Not in your collection'), unloaded.match(/[0-9a-f]{32}/i)]).toEqual([true, false, null]);
 });
 
 it('cross-tenant: one guild shows none of another guild\'s members, families or versions, and a later non-ready answer drops every member column', async () => {
@@ -104,17 +108,19 @@ it('cross-tenant: one guild shows none of another guild\'s members, families or 
   expect(html()).toBe(`${INTRO}${N(`This guild is closed, ${UNSEEN}`)}${YOU}`);
 });
 
-it('Check again re-reads only on retry; one read at a time, older and post-unmount answers are dropped', async () => {
+it('Check again re-reads only on retry; one read at a time, a StrictMode replay sends nothing more, post-unmount answers are dropped', async () => {
   expect(await opened(new Error('busy'))).toContain('<button>Check again</button>');
   const [again, late] = [later(), later()]; request.mockReturnValueOnce(again.done);
   button()!.props.onClick!(); button()!.props.onClick!(); expect(sent()).toEqual(['guild_matrix_view', 'guild_matrix_view']); // in flight: nothing more
   again.ok(GUILD_A); await flush(); expect(html()).toContain('Member C');
-  hooks.state = []; hooks.refs = []; hooks.effects = []; request.mockReset(); const [first, second] = [later(), later()];
-  request.mockReturnValueOnce(first.done).mockReturnValueOnce(second.done).mockReturnValueOnce(late.done);
-  html(); hooks.effects[0]()(); const stop = hooks.effects[0](); // StrictMode: mount, clean up, mount again
-  second.ok({ state: 'unknown' }); await flush(); first.ok(GUILD_A); await flush(); expect(html()).not.toContain('Member');
-  button()!.props.onClick!(); stop(); late.ok(GUILD_A); await flush(); // closed before the answer came back
-  expect([html().includes('Member'), sent()]).toEqual([false, ['guild_matrix_view', 'guild_matrix_view', 'guild_matrix_view']]);
+  const fresh = () => { hooks.state = []; hooks.refs = []; hooks.effects = []; request.mockReset(); html(); }, first = later();
+  fresh(); request.mockReturnValueOnce(first.done); hooks.effects[0]()(); hooks.effects[0](); // StrictMode: mount, clean up, mount again
+  expect(sent()).toEqual(['guild_matrix_view']); // the replay re-arms the mount flag only; the pending read is not sent twice
+  first.ok(GUILD_A); await flush(); expect(html()).toContain('>Member C<'); // and its answer still lands
+  fresh(); request.mockReturnValueOnce(late.done); hooks.effects[0]()(); late.ok(GUILD_A); await flush(); // closed before the answer came back
+  expect([html().includes('Member'), sent()]).toEqual([false, ['guild_matrix_view']]);
+  request.mockResolvedValueOnce({ state: 'unknown' }); hooks.effects[0](); await flush(); // the dropped read freed the guard: a later mount reads again
+  expect([html().includes('<button>Check again</button>'), sent()]).toEqual([true, ['guild_matrix_view', 'guild_matrix_view']]);
 });
 
 it('a foreign shared hook slot and ref (as in guildPage.test.tsx) read as loading and send nothing', () => {
@@ -136,7 +142,8 @@ it('the source sets no timer, keeps no cache, has no colour literal, one request
   expect([source.match(/request\(/g), source.match(/from '[^']*'/g)]).toEqual([["request("], ["from 'react'", "from './api'", "from './GuildSharingStatus'", "from './guildMatrix'", "from './guildMembers'"]]);
   expect(source).toContain('{/* KA-26 (Ring 1): the core fingerprint goes here, above the table. */}');
   const css: string = readFileSync(new URL('./style.css', import.meta.url), 'utf8'), lines = css.split(/\r?\n/).filter(line => line.includes('.guild-matrix-scroll'));
-  expect(lines).toEqual(['.guild-matrix-scroll{overflow-x:auto;max-width:100%}.guild-matrix-scroll:focus-visible{outline:2px solid var(--gold);outline-offset:2px}']);
+  expect(lines).toEqual(['.guild-matrix-scroll{overflow-x:auto;max-width:100%}.guild-matrix-scroll:focus-visible{outline:2px solid var(--gold);outline-offset:2px}'
+    + '.guild-matrix-scroll table{min-width:max-content}.guild-matrix-scroll th,.guild-matrix-scroll td{white-space:nowrap}']);
   expect(lines.join('')).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|animation|transition/i);
   expect(css).toContain('@media(prefers-reduced-motion:reduce){*{animation:none!important;scroll-behavior:auto!important}}');
 });
