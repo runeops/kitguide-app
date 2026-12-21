@@ -76,6 +76,11 @@ def _unique_keys(pairs):
     return dict(pairs)
 
 
+def whole(text):  # json parse_int: any int exactly, though int() refuses over sys.get_int_max_str_digits() (>= 640)
+    half = len(text) // 2  # split under 640 chars; the cost is the 4 MiB cap's, like int() with no limit
+    return int(text) if len(text) <= 600 else -whole(text[1:]) if text[0] == "-" else whole(text[:-half]) * 10 ** half + whole(text[-half:])
+
+
 def _entry(e, r):
     _need(type(e) is dict and _text(e.get("family"), r["family"]) and type(e.get("managed")) is bool
           and "version" in e and "forever_compatible" in e)
@@ -138,9 +143,9 @@ def parse(data):
         return None, refusal()
     try:
         _need(type(data) is bytes and len(data) <= MAX_BYTES)
-        doc = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys, parse_constant=lambda _: _need(False))  # NaN
+        doc = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_keys, parse_int=whole, parse_constant=lambda _: _need(False))
         return _matrix(doc, _RULES), None
-    except Exception:  # noqa: BLE001 - bad UTF-8 or JSON, deep nesting (RecursionError), huge numbers, any violation
+    except Exception:  # noqa: BLE001 - bad UTF-8 or JSON, deep nesting (RecursionError), NaN, any violation
         return None, "unreadable_response"
 
 

@@ -231,6 +231,11 @@ class Cap(unittest.TestCase):
         deep = b"[" * 200_000 + b"]" * 200_000  # inside the route cap: unreadable, never a RecursionError out of the Gate
         self.assertEqual(self.ask(reply(200, raw=deep)).error, "unreadable_response")
         self.assertEqual(self.ask(reply(403, raw=deep)).error, "unreadable_response")
+        long_int = b'{"ok": false, "error": "guild_closed", "n": ' + b"9" * 5000 + b"}"  # review 2: never unreadable for it
+        for status in (200, 403):
+            self.assertEqual(self.ask(reply(status, raw=long_int)).error, "guild_closed")
+        age = raw(EXAMPLE).replace(b"10799877", b"9" * 5000)  # a 200 matrix with it is read whole through the Gate
+        self.assertEqual(self.ask(reply(200, raw=age)).matrix["sharers"][0]["sections"][0]["age_ms"], 10 ** 5000 - 1)
         text = raw({"ok": False, "error": "guild_closed"})  # other routes keep the 65,536-byte parse
         self.assertEqual(self.ask(reply(403, raw=text + b" " * (65_537 - len(text))), "heartbeat").error, "unreadable_response")
 
@@ -317,6 +322,11 @@ class Parser(unittest.TestCase):
         for age in (0, 8_640_000_000_000_001, 10 ** 30):  # review 1 High: age_ms is any int >= 0, no stamp cap
             with self.subTest(age_ms=age):
                 self.assertEqual(guild_addons.parse(raw(changed((SEC + ("age_ms",), age))))[0]["sharers"][0]["sections"][0]["age_ms"], age)
+        big = raw(EXAMPLE).replace(b'"age_ms": 10799877', b'"age_ms": ' + b"9" * 4301)  # review 2 High: past int()'s digit limit
+        self.assertEqual(guild_addons.parse(big)[0]["sharers"][0]["sections"][0]["age_ms"], 10 ** 4301 - 1)
+        self.assertEqual(guild_addons.parse(big.replace(b'"age_ms": 9', b'"age_ms": -9')), (None, "unreadable_response"))
+        for text, value in (("1" + "0" * 9000, 10 ** 9000), ("12345" * 999, 12345 * (10 ** 4995 - 1) // 99999)):
+            self.assertEqual((guild_addons.whole(text), guild_addons.whole("-" + text)), (value, -value))  # exact, odd splits too
 
     def test_drops_and_exact_keys(self):
         other = {**SECTION, "kind": "raid.roster", "consent_group": 5, "data": "anything", "observed_at": None}

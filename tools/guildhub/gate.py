@@ -211,8 +211,8 @@ def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=90
     common = {"status": raw.status, "date_ms": _date_ms(headers.get("date")) if headers.get("date") else None,
               "retry_after_s": int(retry) if isinstance(retry, str) and _RETRY_AFTER.match(retry) and int(retry) <= retry_after_max else None}
     try:
-        body = json.loads(raw.body.decode("utf-8")) if len(raw.body) <= (MATRIX_MAX_BYTES if matrix else MAX_RESPONSE_BYTES) else None
-    except (UnicodeDecodeError, ValueError, RecursionError):  # the matrix route's own cap, for every status
+        body = json.loads(raw.body.decode("utf-8"), parse_int=str if matrix else None) if len(raw.body) <= (MATRIX_MAX_BYTES if matrix else MAX_RESPONSE_BYTES) else None
+    except (UnicodeDecodeError, ValueError, RecursionError):  # matrix: its own cap for every status; ints unread here (parse's)
         body = None
     if forget and raw.status == 200:  # only the typed receipt: any other 200 body is unreadable, never a refusal
         if (type(body) is dict and body.get("ok") is True and body.get("kind") == "self_forget" and type(body.get("at")) is int
