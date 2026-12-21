@@ -555,6 +555,45 @@ class Desktop:
         except Exception as error:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
             return {"state": "error", "reason": error.code if isinstance(error, typed) else "forget_failed"}
 
+    def guild_matrix_view(self):
+        """Slice 12b (dark): the guild addon matrix, in memory only (tables T2-T6). Local guards first, then the Gate's
+        signed read; typed codes only: never a guild id, device id, key, signature, path or body text."""
+        import base64
+        from guildhub import device_key, gate, guild_addons, pairing_state, signing
+        store, off = self.pairing_key_store, ("hub_not_configured", "not_https", "query_in_url", "reader_disabled", "reader_unavailable")
+        states = {"not_paired": "not_paired", "signed_out": "signed_out", "forget_state_unreadable": "error",
+                  "state_unreadable": "error", "state_busy": "error"} | dict.fromkeys(off, "off")
+        def plain(value):  # the parser's tuples as JSON lists, recursively; nothing added or dropped
+            return ({k: plain(v) for k, v in value.items()} if isinstance(value, dict) else
+                    [plain(v) for v in value] if isinstance(value, (tuple, list)) else value)
+        try:
+            hub = gate.Gate(self.home)
+            if refused := hub.pairing_refusal():
+                raise gate.GateRefused(refused)
+            guild_id = pairing_state.load_guild_id(self.home)
+            identity = device_key.public_identity(store=store) if guild_id else None
+            if identity is None:
+                raise gate.GateRefused("not_paired")
+            credential = signing.DeviceCredential(base64.urlsafe_b64decode(identity.public_key + "="), guild_id,
+                                                  lambda message: device_key.sign(message, store=store))
+            response = hub.guild_addons(guild_id, credential)
+            state, reason, then = guild_addons.classify(response.status, response.ok, response.error, response.matrix)
+            answer = {"state": state, "reason": reason, "next": then}
+            if state != "ready":
+                return {**answer, "http_status": response.status}
+            answer |= {key: plain(response.matrix[key]) for key in ("served_at", "viewer_role", "sharers")}
+            json.dumps(answer)  # an int too long for JSON text fails here, typed, never in the bridge's output
+            return answer
+        except gate.GateRefused as refusal:
+            return {"state": states.get(refusal.code, "refused"), "reason": refusal.code, "next": None}
+        except pairing_state.PairingStateUnreadable:
+            return {"state": "error", "reason": "pairing_state_unreadable", "next": None}
+        except device_key.DeviceKeyError as error:
+            code = "key_corrupt" if isinstance(error, device_key.CorruptDeviceKeyError) else "key_unavailable"
+            return {"state": code, "reason": code, "next": None}
+        except Exception:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
+            return {"state": "error", "reason": "matrix_failed", "next": None}
+
     def collection_bytes(self, workflow):
         """The bytes Export collection writes for the full collection, or None if it cannot export one."""
         try:
@@ -1171,6 +1210,9 @@ class Desktop:
             return self.guild_consent_preview() if action == "guild_consent_preview" else self.guild_consent(action)
         if action in {"guild_forget_status", "guild_forget", "guild_forget_clear_local"}:  # status, confirm, busy, work:
             return self.guild_forget(action, payload)  # never the game, the job record or the desktop job
+        if action == "guild_matrix_view":  # like the forget writes: waits for a live worker only, never the desktop job
+            require(self._worker is None or not self._worker.is_alive(), "An action is still running. Wait for its result.")
+            return self.guild_matrix_view()  # not a READ_ACTION: the Gate persists last_sent_ms when it signs
         if self.installation_state == "unavailable" and action not in {
                 "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "cooldowns_view", "skills_view", "raid_readiness_view", "browser_preference",
                 "cancel_update", "guild_sharing_tick", "guild_pairing_pair", "guild_pairing_check", "guild_pairing_clear_key",

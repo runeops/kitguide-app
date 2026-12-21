@@ -131,6 +131,8 @@ class DesktopBoundaries(unittest.TestCase):
         for variant, name in (("Status", "_status"), ("", ""), ("ClearLocal", "_clear_local")):  # slice 11a, dark
             self.assertIn(f'Self::GuildForget{variant} => "guild_forget{name}"', main)
             self.assertRegex(main, rf"enum Action \{{[^}}]*\bGuildForget{variant}\b")
+        self.assertIn('Self::GuildMatrixView => "guild_matrix_view"', main)  # slice 12b, dark
+        self.assertRegex(main, r"enum Action \{[^}]*\bGuildMatrixView\b")
 
 
 class NoSeedInTools(unittest.TestCase):
