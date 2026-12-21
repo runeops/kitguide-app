@@ -77,8 +77,8 @@ class OnlyTheGateReachesTheNetwork(unittest.TestCase):
         senders = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
                    and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_send"
                            for n in ast.walk(f))]
-        self.assertEqual(sorted(senders), ["consent_grant", "consent_revoke", "device_status", "forget_me", "heartbeat",
-                                           "my_consents", "pair", "upload"])
+        self.assertEqual(sorted(senders), ["consent_grant", "consent_revoke", "device_status", "forget_me", "guild_addons",
+                                           "heartbeat", "my_consents", "pair", "upload"])
 
     def test_nothing_outside_the_gate_names_the_transport_or_the_hub_paths(self):
         offenders = []
@@ -86,7 +86,7 @@ class OnlyTheGateReachesTheNetwork(unittest.TestCase):
             if path == GUILDHUB / "gate.py" or "node_modules" in path.parts:
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
-            if re.search(r"urllib_transport|\._transport\b|_send\(|/v1/(upload|heartbeat|devices/|enroll/begin|login/begin|consent/|me\b)", text):
+            if re.search(r"urllib_transport|\._transport\b|_send\(|/v1/(upload|heartbeat|devices/|enroll/begin|login/begin|consent/|me\b|guild/addons)", text):
                 offenders.append(path.relative_to(ROOT).as_posix())
         self.assertEqual(offenders, [])
 

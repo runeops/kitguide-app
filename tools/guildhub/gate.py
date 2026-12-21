@@ -10,6 +10,9 @@ Typed operations only, to fixed paths on an allowlisted https origin:
         guild, no local consent and no signed-out latch (the hub answers 401), through the same Gate._send.
     Gate(home).forget_me(...): POST /v1/me/forget, body exactly {} (slice 11a), the same pairing-style opener. Its 200 is
         ok only as the typed receipt (ok true, kind "self_forget", 32 lowercase hex receipt_id, int at), else unreadable.
+    Gate(home).guild_addons(...): GET /v1/guild/addons, no body (slice 12a, dark): the pairing-style opener (no local
+        consent; pending revoke ignored), then Gate._matrix_guards. Only this route reads up to MATRIX_MAX_BYTES; its
+        200 is guild_addons.parse's whole typed matrix (HubResponse.matrix), else unreadable_response.
 
 Before anything is signed or sent, Gate._open refuses with GateRefused(code), and the transport is never called,
 when any of these is off (in this order): the origin is in the allowlist (HUB_ORIGINS, empty in this slice, so
@@ -57,7 +60,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from guildhub import consent, signing
+from guildhub import consent, forget, guild_addons, signing
 from guildhub.sharing_state import StateBusy, StateStore, StateUnreadable
 
 # The hub origins the Gate may send to. Empty in this slice: Kitguide Lead pins the production origin later.
@@ -71,6 +74,7 @@ CONSENT_REVOKE_PATH = "/v1/consent/revoke"
 ME_PATH = "/v1/me"
 CONSENT_PATHS = (CONSENT_GRANT_PATH, CONSENT_REVOKE_PATH, ME_PATH)
 FORGET_PATH = "/v1/me/forget"
+GUILD_ADDONS_PATH = "/v1/guild/addons"
 CONSENT_BODY = json.dumps({"consent_group": consent.CONSENT_GROUP, "catalog_version": consent.CATALOG_VERSION,
                            "section_version": consent.SECTION_VERSION}, separators=(",", ":")).encode("ascii")
 # /v1/me consents[]: exactly these typed keys are kept (any other key is dropped).
@@ -81,6 +85,7 @@ _PAIRING_CODE = re.compile(r"[0-9A-HJKMNP-TV-Z]{12}\Z")  # Crockford base32: no 
 UPLOAD_MAX_BYTES = 262_144
 TIMEOUT_SECONDS = 10
 MAX_RESPONSE_BYTES = 65_536
+MATRIX_MAX_BYTES = 4 * 1024 * 1024  # GUILD_ADDONS_PATH only; every other route reads MAX_RESPONSE_BYTES
 
 # Every error code the hub contract names (docs/device-auth.md, "Error codes"). Anything else is unrecognized_error.
 KNOWN_ERRORS = frozenset({
@@ -114,6 +119,7 @@ class TransportRequest:
     headers: tuple  # ((name, value), ...)
     body: bytes = field(repr=False)
     timeout: float
+    max_bytes: int = MAX_RESPONSE_BYTES  # the most body the transport may read (it reads one byte more to tell)
 
 
 @dataclass(frozen=True)
@@ -143,6 +149,7 @@ class HubResponse:
     consents: tuple | None = None  # /v1/me 200 only: dicts of exactly CONSENT_ITEM's keys and types
     receipt_id: str | None = None  # forget 200 only: 32 lowercase hex
     receipt_at: int | None = None  # forget 200 only: the hub's clock (ms)
+    matrix: dict | None = field(default=None, repr=False)  # guild addons 200 only: guild_addons.parse's typed matrix
 
 
 LOST = HubResponse(status=0, ok=False, error="network_error")
@@ -161,10 +168,10 @@ def urllib_transport(request: TransportRequest) -> TransportResponse:
     try:
         with opener.open(outgoing, timeout=request.timeout) as answer:
             return TransportResponse(answer.status, {k.lower(): v for k, v in answer.headers.items()},
-                                     answer.read(MAX_RESPONSE_BYTES + 1))
+                                     answer.read(request.max_bytes + 1))
     except urllib.error.HTTPError as answer:
         try:
-            body = answer.read(MAX_RESPONSE_BYTES + 1)
+            body = answer.read(request.max_bytes + 1)
         finally:
             answer.close()
         return TransportResponse(answer.code, {k.lower(): v for k, v in (answer.headers or {}).items()}, body)
@@ -197,7 +204,7 @@ def _consent_fields(path, body):
 
 
 def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=900, status_field=None,
-                   consent_path=None, forget=False) -> HubResponse:
+                   consent_path=None, forget=False, matrix=False) -> HubResponse:
     """Reads only typed fields. The body's text never leaves this function except as a known error code."""
     headers = raw.headers or {}
     retry = headers.get("retry-after")
@@ -212,6 +219,12 @@ def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=90
                 and type(body.get("receipt_id")) is str and _GUILD.match(body["receipt_id"])):  # the same 32 lowercase hex
             return HubResponse(ok=True, receipt_id=body["receipt_id"], receipt_at=body["at"], **common)
         return HubResponse(ok=False, error="unreadable_response", **common)
+    if matrix and raw.status == 200:  # the whole typed matrix, a 200 ok:false code, or unreadable: never partial
+        typed = guild_addons.parse(raw.body)[0]
+        if typed is not None:
+            return HubResponse(ok=True, matrix=typed, **common)
+        if type(body) is not dict or body.get("ok") is not False:
+            return HubResponse(ok=False, error="unreadable_response", **common)
     if type(body) is not dict or type(body.get("ok")) is not bool:
         return HubResponse(ok=False, error="unreadable_response", **common)
     if not body["ok"]:
@@ -334,13 +347,29 @@ class Gate:
 
     def _open_pairing(self, path, pairing):
         """Origin, fixed path, the passed credential for this guild. No consent, provider or latch: opted in by asking.
-        Pairing, the consent routes and forget only."""
+        Pairing, the consent routes, forget and the guild addons read (which adds _matrix_guards) only."""
         url, (guild_id, credential) = self._origin_url(path), pairing
-        if path not in (PAIR_PATH, DEVICE_PATH, *CONSENT_PATHS, FORGET_PATH):
+        if path not in (PAIR_PATH, DEVICE_PATH, *CONSENT_PATHS, FORGET_PATH, GUILD_ADDONS_PATH):
             raise GateRefused("query_in_url")
         if not isinstance(credential, signing.DeviceCredential) or credential.guild_id != guild_id:
             raise GateRefused("not_paired")
+        if path == GUILD_ADDONS_PATH:
+            self._matrix_guards(credential)
         return url, credential
+
+    def _matrix_guards(self, credential):
+        """Table 8.1 after the origin and credential, in order: forget pending (or its marker unreadable), this device
+        latched signed out (read only: never written or cleared here), state unreadable or busy, the reader's refusal."""
+        try:
+            if forget.pending(self.home):
+                raise GateRefused("forget_pending")
+            latched = self.store.load()["signed_out_device"]
+        except (forget.ForgetStateUnreadable, StateUnreadable, StateBusy) as error:
+            raise GateRefused(error.code) from None
+        if latched == credential.device_id:
+            raise GateRefused("signed_out")
+        if guild_addons.refusal():
+            raise GateRefused(guild_addons.refusal())
 
     def pairing_refusal(self):
         """The code pairing would refuse with now (origin checks only), or None. Never signs, sends or writes."""
@@ -413,6 +442,10 @@ class Gate:
         """Slice 11a: the member leaves and the hub forgets them. Never re-sent: a retry is a new call, a new stamp."""
         return self._send("POST", FORGET_PATH, b"{}", (("Content-Type", "application/json"),), pairing=(guild_id, credential))
 
+    def guild_addons(self, guild_id, credential) -> HubResponse:
+        """Slice 12a: the guild addon matrix, in memory only. A retry is a new call, a new stamp."""
+        return self._send("GET", GUILD_ADDONS_PATH, b"", (), pairing=(guild_id, credential))
+
     def begin_url(self, kind, guild_id, invite_code=None) -> str:
         """The browser's begin URL, query values percent-encoded. Never signed, sent or logged; refusals never echo."""
         if type(kind) is not str or kind not in BEGIN_PATHS:
@@ -458,7 +491,8 @@ class Gate:
             except StateUnreadable:
                 raise GateRefused("state_unreadable") from None
             headers = tuple(signing.signed_headers(credential, method, path, stamp, body).items()) + tuple(extra_headers)
-            request = TransportRequest(method, url, headers, body, TIMEOUT_SECONDS)
+            cap = MATRIX_MAX_BYTES if path == GUILD_ADDONS_PATH else MAX_RESPONSE_BYTES  # route-only 4 MiB read
+            request = TransportRequest(method, url, headers, body, TIMEOUT_SECONDS, cap)
             try:
                 raw = self._transport(request)
             except Exception:  # noqa: BLE001 - no answer: never retried with these bytes, and no text kept
@@ -469,6 +503,8 @@ class Gate:
                 response = parse_response(raw, retry_after_max=86_400, consent_path=path)
             elif path == FORGET_PATH:
                 response = parse_response(raw, retry_after_max=86_400, forget=True)
+            elif path == GUILD_ADDONS_PATH:
+                response = parse_response(raw, retry_after_max=86_400, matrix=True)
             else:
                 response = parse_response(raw, success=(200, 201) if path == PAIR_PATH else (200,), retry_after_max=86_400,
                                           status_field="member_status" if path == PAIR_PATH else "device_status")
