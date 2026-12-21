@@ -8,6 +8,8 @@ Typed operations only, to fixed paths on an allowlisted https origin:
     Gate(home).consent_grant(...), .consent_revoke(...), .my_consents(...): /v1/consent/grant, /v1/consent/revoke (the
         exact CONSENT_BODY), /v1/me (GET, no body). Like pairing: origin checks and the credential passed for this
         guild, no local consent and no signed-out latch (the hub answers 401), through the same Gate._send.
+    Gate(home).forget_me(...): POST /v1/me/forget, body exactly {} (slice 11a), the same pairing-style opener. Its 200 is
+        ok only as the typed receipt (ok true, kind "self_forget", 32 lowercase hex receipt_id, int at), else unreadable.
 
 Before anything is signed or sent, Gate._open refuses with GateRefused(code), and the transport is never called,
 when any of these is off (in this order): the origin is in the allowlist (HUB_ORIGINS, empty in this slice, so
@@ -68,6 +70,7 @@ CONSENT_GRANT_PATH = "/v1/consent/grant"
 CONSENT_REVOKE_PATH = "/v1/consent/revoke"
 ME_PATH = "/v1/me"
 CONSENT_PATHS = (CONSENT_GRANT_PATH, CONSENT_REVOKE_PATH, ME_PATH)
+FORGET_PATH = "/v1/me/forget"
 CONSENT_BODY = json.dumps({"consent_group": consent.CONSENT_GROUP, "catalog_version": consent.CATALOG_VERSION,
                            "section_version": consent.SECTION_VERSION}, separators=(",", ":")).encode("ascii")
 # /v1/me consents[]: exactly these typed keys are kept (any other key is dropped).
@@ -138,6 +141,8 @@ class HubResponse:
     granted_at: int | None = None  # consent grant 200 only: the hub's clock (ms)
     already_revoked: bool | None = None  # consent revoke 200 only
     consents: tuple | None = None  # /v1/me 200 only: dicts of exactly CONSENT_ITEM's keys and types
+    receipt_id: str | None = None  # forget 200 only: 32 lowercase hex
+    receipt_at: int | None = None  # forget 200 only: the hub's clock (ms)
 
 
 LOST = HubResponse(status=0, ok=False, error="network_error")
@@ -192,7 +197,7 @@ def _consent_fields(path, body):
 
 
 def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=900, status_field=None,
-                   consent_path=None) -> HubResponse:
+                   consent_path=None, forget=False) -> HubResponse:
     """Reads only typed fields. The body's text never leaves this function except as a known error code."""
     headers = raw.headers or {}
     retry = headers.get("retry-after")
@@ -202,6 +207,11 @@ def parse_response(raw: TransportResponse, *, success=(200,), retry_after_max=90
         body = json.loads(raw.body.decode("utf-8")) if len(raw.body) <= MAX_RESPONSE_BYTES else None
     except (UnicodeDecodeError, ValueError):
         body = None
+    if forget and raw.status == 200:  # only the typed receipt: any other 200 body is unreadable, never a refusal
+        if (type(body) is dict and body.get("ok") is True and body.get("kind") == "self_forget" and type(body.get("at")) is int
+                and type(body.get("receipt_id")) is str and _GUILD.match(body["receipt_id"])):  # the same 32 lowercase hex
+            return HubResponse(ok=True, receipt_id=body["receipt_id"], receipt_at=body["at"], **common)
+        return HubResponse(ok=False, error="unreadable_response", **common)
     if type(body) is not dict or type(body.get("ok")) is not bool:
         return HubResponse(ok=False, error="unreadable_response", **common)
     if not body["ok"]:
@@ -324,9 +334,9 @@ class Gate:
 
     def _open_pairing(self, path, pairing):
         """Origin, fixed path, the passed credential for this guild. No consent, provider or latch: opted in by asking.
-        Pairing and the consent routes only."""
+        Pairing, the consent routes and forget only."""
         url, (guild_id, credential) = self._origin_url(path), pairing
-        if path not in (PAIR_PATH, DEVICE_PATH, *CONSENT_PATHS):
+        if path not in (PAIR_PATH, DEVICE_PATH, *CONSENT_PATHS, FORGET_PATH):
             raise GateRefused("query_in_url")
         if not isinstance(credential, signing.DeviceCredential) or credential.guild_id != guild_id:
             raise GateRefused("not_paired")
@@ -399,6 +409,10 @@ class Gate:
     def my_consents(self, guild_id, credential) -> HubResponse:
         return self._send("GET", ME_PATH, b"", (), pairing=(guild_id, credential))
 
+    def forget_me(self, guild_id, credential) -> HubResponse:
+        """Slice 11a: the member leaves and the hub forgets them. Never re-sent: a retry is a new call, a new stamp."""
+        return self._send("POST", FORGET_PATH, b"{}", (("Content-Type", "application/json"),), pairing=(guild_id, credential))
+
     def begin_url(self, kind, guild_id, invite_code=None) -> str:
         """The browser's begin URL, query values percent-encoded. Never signed, sent or logged; refusals never echo."""
         if type(kind) is not str or kind not in BEGIN_PATHS:
@@ -453,6 +467,8 @@ class Gate:
                 response = parse_response(raw)
             elif path in CONSENT_PATHS:
                 response = parse_response(raw, retry_after_max=86_400, consent_path=path)
+            elif path == FORGET_PATH:
+                response = parse_response(raw, retry_after_max=86_400, forget=True)
             else:
                 response = parse_response(raw, success=(200, 201) if path == PAIR_PATH else (200,), retry_after_max=86_400,
                                           status_field="member_status" if path == PAIR_PATH else "device_status")

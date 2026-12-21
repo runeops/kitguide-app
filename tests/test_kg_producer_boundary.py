@@ -77,7 +77,7 @@ class OnlyTheGateReachesTheNetwork(unittest.TestCase):
         senders = [f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
                    and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_send"
                            for n in ast.walk(f))]
-        self.assertEqual(sorted(senders), ["consent_grant", "consent_revoke", "device_status", "heartbeat",
+        self.assertEqual(sorted(senders), ["consent_grant", "consent_revoke", "device_status", "forget_me", "heartbeat",
                                            "my_consents", "pair", "upload"])
 
     def test_nothing_outside_the_gate_names_the_transport_or_the_hub_paths(self):
@@ -128,6 +128,9 @@ class DesktopBoundaries(unittest.TestCase):
         for variant in ("Status", "Preview", "Grant", "Revoke", "Check"):  # slice 10a, dark: no UI calls them yet
             self.assertIn(f'Self::GuildConsent{variant} => "guild_consent_{variant.lower()}"', main)
             self.assertRegex(main, rf"enum Action \{{[^}}]*\bGuildConsent{variant}\b")
+        for variant, name in (("Status", "_status"), ("", ""), ("ClearLocal", "_clear_local")):  # slice 11a, dark
+            self.assertIn(f'Self::GuildForget{variant} => "guild_forget{name}"', main)
+            self.assertRegex(main, rf"enum Action \{{[^}}]*\bGuildForget{variant}\b")
 
 
 class NoSeedInTools(unittest.TestCase):
