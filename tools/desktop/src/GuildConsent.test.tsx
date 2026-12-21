@@ -87,8 +87,8 @@ it('Review 1 High 2: after revoked_local the retry stays even when the re-read s
     click('Turn off sharing'); await flush();
     expect([html().includes(`<p>${LINE.pending}</p>`), labels().map(([l]) => l)]).toEqual([true, ['Retry turning off on the guild hub', 'Check with the guild hub']]);
   }
-  request.mockResolvedValueOnce({ state: 'revoked', reason: null, hub: 'done' }).mockResolvedValueOnce(status({ pending_revoke: 'unreadable' }));
-  click('Retry turning off on the guild hub'); await flush(); expect([note()?.[2], labels().map(([l]) => l)]).toEqual([DONE.revoked, ['Check with the guild hub']]);
+  request.mockResolvedValueOnce({ state: 'revoked', reason: null, hub: 'done' }).mockResolvedValueOnce(status());
+  click('Retry turning off on the guild hub'); await flush(); expect([note()?.[2], labels().map(([l]) => l)]).toEqual([DONE.revoked, ['Turn on sharing', 'Check with the guild hub']]);
 });
 it('turning off shows what it removes and needs the confirmation; a pending hub revoke offers retry, even after a failed re-read', async () => {
   expect(await opened(status({ local_granted: true }))).not.toContain('<input');
@@ -111,7 +111,13 @@ it('not connected, not paired, a corrupt key and an unreadable consent state: no
   for (const [fields, said] of [[{ paired: false, key: 'none' }, SAID.not_paired], [{ paired: false, key: 'corrupt' }, SAID.key_corrupt], [{ paired: false, key: 'unavailable' }, SAID.key_unavailable]] as const) {
     expect((await opened(status({ ...fields, local_granted: true }))).includes(`<p>${said}</p>`)).toBe(true); expect(labels()).toEqual([['Turn off sharing', false]]);
   }
-  expect([(await opened(status({ pending_revoke: 'unreadable' }))).includes(`<p class="notice error" role="alert">${LINE.unreadable}</p>`), labels()]).toEqual([true, [['Check with the guild hub', false]]]);
+  // Review 2 High: after a remount an unreadable pending file may hide an owed hub revoke, so the pending line and Retry stay.
+  const unreadable = await opened(status({ pending_revoke: 'unreadable' })), retry = ['Retry turning off on the guild hub', false];
+  expect([unreadable.includes(`<p>${LINE.pending}</p>`), unreadable.includes(`<p class="notice error" role="alert">${LINE.unreadable}</p>`), labels()]).toEqual([true, true, [retry, ['Check with the guild hub', false]]]);
+  await opened(status({ ...off, pending_revoke: 'unreadable' })); expect(labels()).toEqual([retry]);
+  request.mockResolvedValueOnce({ state: 'revoked_local', reason: 'hub_not_configured', hub: 'pending' }).mockResolvedValueOnce(status({ ...off, pending_revoke: 'unreadable' }));
+  click(retry[0] as string); await flush(); expect([sent().slice(2), labels()]).toEqual([['guild_consent_revoke', 'guild_consent_status'], [retry]]);
+  expect((await opened(status({ pending_revoke: 'unreadable', local_granted: true }))).includes(`<p>${LINE.on}</p>`)).toBe(true); expect(labels()[0]).toEqual(['Turn off sharing', false]);
 });
 it('Check with the guild hub is sent only on click and compares the hub with this PC', async () => {
   const exact = { ...FIXED, audience: 'guild', granted_at: '2026-12-07T18:00:00Z' };

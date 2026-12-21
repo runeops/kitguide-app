@@ -24,7 +24,8 @@ export default function GuildConsent() {
   useEffect(() => { const g = guard.current; g.alive = true; g.busy = false; run('guild_consent_status'); return () => { g.alive = false; }; }, []);
   if (!s?.status || s.preview === undefined) return null;
   const { status, preview, note, busy, confirm, seen, ack, hub, retry } = s, linked = status.configured && status.paired, ready = !!preview && seen && ack;
-  const owed = !status.on && (status.pending === true || retry); // the hub revoke is owed: offer the retry
+  // The hub revoke is owed: offer the retry. An unreadable pending file may hide one (Review 2), and retrying is harmless.
+  const owed = !status.on && (status.pending === true || status.pending === 'unreadable' || retry);
   const flip = (patch: Partial<Consent>) => set(old => ({ ...old, ...patch }));
   const button = (label: string, onClick: () => void, off = false, className?: string) => <button className={className} disabled={busy || off} onClick={onClick}>{label}</button>;
   return <article className="panel" aria-labelledby="guild-consent-heading"><h2 id="guild-consent-heading">Guild consent</h2>
