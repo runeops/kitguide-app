@@ -61,6 +61,8 @@ describe('M1 payload guard', () => {
     ['version with reason', withEntry({ version_unknown_reason: 'unreadable' })], ['managed string', withEntry({ managed: 'no' })],
     ['forever null, no reason', withEntry({ forever_compatible: null })], ['forever string', withEntry({ forever_compatible: 'yes' })],
     ['forever set with reason', withEntry({ unknown_reason: 'x' })],
+    ['32-hex version', withEntry({ version: mid(5) })], ['uppercase 32-hex version', withEntry({ version: mid(5).toUpperCase() })],
+    ['embedded 32-hex family', withEntry({ family: `x${mid(5)}` })],
   ];
   it('accepts a well-formed ready answer', () => {
     expect(guildMembersView(good(), LOCAL).state).toBe('ready');
@@ -114,6 +116,12 @@ describe('M2 answer -> view', () => {
   it('keeps only a short code as reason, never an id', () => {
     expect(guildMembersView({ state: 'error', reason: mid(3) }, null)).toMatchObject({ reason: null, details: null });
     expect(guildMembersView({ state: 'error', reason: { x: 1 } }, null)).toMatchObject({ reason: null, details: null });
+    for (const state of ['error', 'refused', 'unknown', 'off']) for (const reason of [`x${mid(3)}`, `${mid(3)}_y`, `a_${mid(3)}_b`]) {
+      const view = guildMembersView({ state, reason }, LOCAL);
+      expect([view.reason, view.details, JSON.stringify(view)]).toEqual([null, null, expect.not.stringMatching(/[0-9a-f]{32}/i)]);
+    }
+    const alone = guildMembersView(ready([sharer(1, [], { is_self: true })], { reason: `x${mid(3)}` }), null);
+    expect([alone.state, alone.reason]).toEqual(['ready_alone', null]);
     expect(guildMembersView({ state: 'unknown', reason: 'network_error' }, null)).toMatchObject({ reason: 'network_error', rows: [] });
     expect(guildMembersView(REQUEST_REJECTED, null).reason).toBe('request_rejected');
   });

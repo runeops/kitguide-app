@@ -27,9 +27,9 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const oneOf = (v: unknown, ...allowed: unknown[]) => allowed.includes(v);
 const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const HEX32 = /^[0-9a-f]{32}$/, FAMILY = /^[0-9_-]{0,79}[a-z][a-z0-9_-]{0,79}$/;
-// A reason is kept only as a short bridge code, never anything that could be an id.
-const code = (v: unknown) => (typeof v === 'string' && /^[a-z0-9_]{1,64}$/.test(v) && !HEX32.test(v) ? v : null);
+const HEX32 = /^[0-9a-f]{32}$/, HEX_RUN = /[0-9a-f]{32}/i, FAMILY = /^[0-9_-]{0,79}[a-z][a-z0-9_-]{0,79}$/;
+// A hub string that reaches the view (reason, family, version) never holds a 32-hex run, which could be an id.
+const code = (v: unknown) => (typeof v === 'string' && /^[a-z0-9_]{1,64}$/.test(v) && !HEX_RUN.test(v) ? v : null);
 const VERSION_WORDS: Record<string, string> = { no_version_line: 'no version line', not_a_version_token: 'not a version',
   unreadable: 'unreadable', not_scanned: 'not scanned' };
 const SECTION_WORDS: Record<string, string> = { not_in_catalog: 'Unknown (not in catalog)', unreadable: 'Unknown (section unreadable)' };
@@ -72,9 +72,11 @@ const letters = (n: number): string => (n >= 26 ? letters(Math.floor(n / 26) - 1
 
 // M1: one entry, one section, then the whole ready answer; null on any violation.
 function entryOk(e: unknown): e is Entry {
-  if (!isObj(e) || typeof e.family !== 'string' || e.family.length > 80 || !FAMILY.test(e.family) || typeof e.managed !== 'boolean') return false;
+  if (!isObj(e) || typeof e.family !== 'string' || e.family.length > 80 || !FAMILY.test(e.family) || HEX_RUN.test(e.family)
+    || typeof e.managed !== 'boolean') return false;
   const version = e.version === null ? own(VERSION_WORDS, e.version_unknown_reason)
-    : typeof e.version === 'string' && e.version.length > 0 && e.version.length <= 32 && !Object.hasOwn(e, 'version_unknown_reason');
+    : typeof e.version === 'string' && e.version.length > 0 && e.version.length <= 32 && !HEX_RUN.test(e.version)
+      && !Object.hasOwn(e, 'version_unknown_reason');
   return version && (e.forever_compatible === null ? typeof e.unknown_reason === 'string'
     : typeof e.forever_compatible === 'boolean' && !Object.hasOwn(e, 'unknown_reason'));
 }
