@@ -40,7 +40,7 @@ STOPPED = ("Kitguide couldn't copy your data from its old folder, so it can't op
 # list or a folder, so they are tracked like feature_import.
 READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
                 "waypoint_inbox", "guild_sharing_status", "guild_pairing_status", "cooldowns_view", "skills_view",
-                "raid_readiness_view", "guild_consent_status", "guild_consent_preview"}
+                "raid_readiness_view", "guild_consent_status", "guild_consent_preview", "guild_forget_status"}
 
 
 def now():
@@ -282,11 +282,17 @@ class Desktop:
     def guild_pairing(self, action, payload):
         """Slice 9a (dark), typed codes only: never a code, key, signature or error text; the invite only in the begin URL."""
         import base64
-        from guildhub import device_key, gate, pairing_state, sharing_state, signing
+        from guildhub import device_key, forget, gate, pairing_state, sharing_state, signing
         store, payload = self.pairing_key_store, payload if isinstance(payload, dict) else {}
 
         def answer(state, reason=None, **extra):
             return {"state": state, "reason": reason, "next": None, "member_status": None, "retry_after_s": None, **extra}
+        def paired(member_status):  # a successful pairing clears a saved forget receipt; never changes the answer
+            try:
+                forget.clear_receipt(self.home)
+            except Exception:  # noqa: BLE001 - best effort
+                pass
+            return answer("paired", member_status=member_status)
         def key():  # (none | present | corrupt | unavailable, identity); never creates a key
             try:
                 return ("none", None) if (found := device_key.public_identity(store=store)) is None else ("present", found)
@@ -326,14 +332,14 @@ class Desktop:
             if action == "guild_pairing_check":
                 response = hub.device_status(guild_id, credential)
                 if response.ok:
-                    return answer("paired" if response.device_status == "active" else "revoked", member_status=response.member_status)
+                    return paired(response.member_status) if response.device_status == "active" else answer("revoked", member_status=response.member_status)
                 if response.status == 401 and response.error == "auth_invalid":  # never paired with this key: keep it
                     return answer("not_paired", "auth_invalid", next="retry_same_code")
             else:
                 pairing_state.save_guild_id(self.home, guild_id)  # on the attempt, so a lost answer can be checked
                 response = hub.pair(guild_id, code, credential)
                 if response.ok:
-                    return answer("paired", member_status=response.member_status)
+                    return paired(response.member_status)
                 if response.status == 409 and response.error == "device_key_reused":  # the code alone never rotates
                     device_key.rotate_key(store=store)  # once; the member pairs again with the same code
                     return answer("key_rotated", "device_key_reused", next="pair_again_same_code")
@@ -450,6 +456,98 @@ class Desktop:
             return {"state": "granted", "reason": None, "granted_at_ms": response.granted_at}
         except Exception as error:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
             return failed(error)
+
+    def guild_forget(self, action, payload):
+        """Slice 11a (dark): Leave & forget me. Local sharing off and the pending marker first, then the hub while the key
+        and guild-pairing.json still exist, then on a confirmed answer the guild files and the device key LAST. Typed codes
+        only: never a guild id, device id, key, signature, path or error text. Hub refusals pair HTTP status and code."""
+        import base64
+        from guildhub import consent, device_key, forget, gate, pairing_state, sharing_state, signing
+        store, payload = self.pairing_key_store, payload if isinstance(payload, dict) else {}
+        typed = (forget.ForgetStateUnreadable, pairing_state.PairingStateUnreadable, consent.ConsentStateUnreadable,
+                 sharing_state.StateBusy, sharing_state.StateUnreadable)
+
+        def key():
+            try:
+                return "none" if device_key.public_identity(store=store) is None else "present"
+            except device_key.CorruptDeviceKeyError:
+                return "corrupt"
+            except device_key.DeviceKeyError:
+                return "unavailable"
+        def wipe(keep_marker):  # files first, the key LAST; an incomplete wipe keeps (rewrites) the marker when it can
+            uncleared = forget.wipe_files(self.home)
+            try:
+                device_key.delete_key(store=store)
+            except Exception:  # noqa: BLE001 - named, never its text
+                uncleared.append("device_key")
+            if uncleared and keep_marker:
+                try:
+                    forget.mark_pending(self.home)
+                except Exception:  # noqa: BLE001 - the uncleared names still say what is left
+                    pass
+            return uncleared
+        if action == "guild_forget_status":  # local read: never writes, sends or deletes
+            try:
+                pending = forget.pending(self.home)
+            except forget.ForgetStateUnreadable:
+                pending = "unreadable"
+            try:
+                guild_id = pairing_state.load_guild_id(self.home)
+            except pairing_state.PairingStateUnreadable:
+                guild_id = "unreadable"
+            refused, found = gate.Gate(self.home).pairing_refusal(), key()
+            return {"state": "off" if refused else "ready", "reason": refused, "configured": refused is None,
+                    "paired": found == "present" and guild_id not in (None, "unreadable"), "key": found,
+                    "pending_forget": pending, "receipt": forget.read_receipt(self.home)}
+        if payload.get("confirm") is not True:
+            return {"state": "refused", "reason": "confirm_required"}
+        try:
+            with consent.held(self.home):  # one hold for the whole operation (re-entrant with Gate._send)
+                if action == "guild_forget_clear_local":  # Clear this PC only: no network; the hub may still hold data
+                    uncleared = wipe(forget.marked(self.home))
+                    return ({"state": "wipe_incomplete", "reason": "wipe_incomplete", "uncleared": uncleared} if uncleared
+                            else {"state": "cleared_local", "reason": None})
+                guild_id = pairing_state.load_guild_id(self.home)
+                identity = device_key.public_identity(store=store) if guild_id else None
+                if identity is None:
+                    return {"state": "not_paired", "reason": "not_paired"}
+                forget.pending(self.home)  # a corrupt or linked marker fails closed before anything changes
+                hub = gate.Gate(self.home)
+                refused = hub.pairing_refusal()
+                forget.clear_receipt(self.home)
+                forget.turn_off_sharing(self.home)
+                forget.mark_pending(self.home)
+                if refused:  # nothing sent: key and pairing kept, Retry later or Clear this PC only
+                    return {"state": "hub_not_configured" if refused == "hub_not_configured" else "refused", "reason": refused,
+                            "next": "clear_local"}
+                credential = signing.DeviceCredential(base64.urlsafe_b64decode(identity.public_key + "="), guild_id,
+                                                      lambda message: device_key.sign(message, store=store))
+                response = hub.forget_me(guild_id, credential)
+                confirmed, reason = response.status == 200 and response.ok, response.error or "unrecognized_error"
+                if confirmed or (response.status == 401 and reason == "auth_invalid"):
+                    if uncleared := wipe(True):
+                        return {"state": "wipe_incomplete", "reason": "wipe_incomplete",
+                                "hub": "forgotten" if confirmed else "unrecognized", "uncleared": uncleared}
+                    if not confirmed:  # the hub no longer recognizes this PC: signed out, local guild data cleared
+                        return {"state": "forgotten_unrecognized", "reason": "auth_invalid", "http_status": 401}
+                    try:
+                        forget.save_receipt(self.home, response.receipt_id, response.receipt_at)
+                        saved = True
+                    except Exception:  # noqa: BLE001 - the forget and the wipe still happened
+                        saved = False
+                    return {"state": "forgotten", "reason": None, "receipt_id": response.receipt_id,
+                            "at": response.receipt_at, "receipt_saved": saved}
+                if response.status in (0, 200, 500, 503) or (response.status == 401 and reason in ("auth_stale", "auth_replayed", "auth_missing")):
+                    return {"state": "pending", "reason": reason, "http_status": response.status, "next": "retry"}
+                return {"state": "refused", "reason": reason, "http_status": response.status}
+        except device_key.CorruptDeviceKeyError:
+            return {"state": "key_corrupt", "reason": "key_corrupt"}
+        except device_key.DeviceKeyError:
+            return {"state": "key_unavailable", "reason": "key_unavailable"}
+        except gate.GateRefused as refusal:
+            return {"state": "refused", "reason": refusal.code}
+        except Exception as error:  # noqa: BLE001 - a typed result, never a traceback or the exception's text
+            return {"state": "error", "reason": error.code if isinstance(error, typed) else "forget_failed"}
 
     def collection_bytes(self, workflow):
         """The bytes Export collection writes for the full collection, or None if it cannot export one."""
@@ -1065,10 +1163,12 @@ class Desktop:
             return self.guild_pairing(action, payload)
         if action in {"guild_consent_status", "guild_consent_preview"}:  # local reads, like the pairing status
             return self.guild_consent_preview() if action == "guild_consent_preview" else self.guild_consent(action)
+        if action == "guild_forget_status":  # a local read, like the consent status
+            return self.guild_forget(action, payload)
         if self.installation_state == "unavailable" and action not in {
                 "choose_game", "change_history", "storage_summary", "job_notes", "waypoint_inbox", "cooldowns_view", "skills_view", "raid_readiness_view", "browser_preference",
                 "cancel_update", "guild_sharing_tick", "guild_pairing_pair", "guild_pairing_check", "guild_pairing_clear_key",
-                "guild_consent_grant", "guild_consent_revoke", "guild_consent_check"}:  # Turning sharing off never needs the game. Cancelling a waiting batch writes only Kitguide's own job record.
+                "guild_consent_grant", "guild_consent_revoke", "guild_consent_check", "guild_forget", "guild_forget_clear_local"}:  # Turning sharing off never needs the game. Cancelling a waiting batch writes only Kitguide's own job record.
             self.require_connected()
         if action == "change_history":
             from portable_steward.change_history import ChangeHistory
@@ -1121,6 +1221,8 @@ class Desktop:
             return self.guild_pairing(action, payload)  # like the tick: waits for a running action, never the desktop job
         if action in {"guild_consent_grant", "guild_consent_revoke", "guild_consent_check"}:
             return self.guild_consent(action)  # like the pairing writes: waits for a running action, never the desktop job
+        if action in {"guild_forget", "guild_forget_clear_local"}:
+            return self.guild_forget(action, payload)  # like the consent writes: waits for a running action, never the desktop job
         if action == "start_job":
             return self._start_job(payload.get("action"), payload.get("payload", {}))
         if action in ("retry_update", "resume_update"):
