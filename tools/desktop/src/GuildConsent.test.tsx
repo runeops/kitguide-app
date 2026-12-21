@@ -43,7 +43,8 @@ it('D-036: the mount reads only the local status and preview; nothing shows whil
   const read = later(); request.mockReturnValueOnce(read.done).mockResolvedValueOnce(preview());
   expect(html()).toBe(''); hooks.effects[0](); expect([html(), sent()]).toEqual(['', ['guild_consent_status']]);
   read.ok(status()); await flush(); expect(sent()).toEqual(['guild_consent_status', 'guild_consent_preview']); expect(html()).toContain(HEAD);
-  for (const bad of [Promise.reject(new Error('engine stopped')), null, { state: 'ready' }, status({ configured: 'true' }), status({ pending_revoke: 'yes' })]) expect(await opened(bad)).toBe('');
+  for (const bad of [Promise.reject(new Error('engine stopped')), null, { state: 'ready' }, status({ configured: 'true' }), status({ pending_revoke: 'yes' }),
+    status({ state: 'error', reason: 'consent_failed' }), status({ configured: false })]) expect(await opened(bad)).toBe(''); // Review 1 High 3: never Grant on an error status
   await opened(status({ local_granted: true })); expect(sent()).toEqual(['guild_consent_status', 'guild_consent_preview']); // offered, never sent by itself
 });
 it('the placement: the block is the last thing on the Guild tab, after the Guild sharing panel', async () => {
@@ -76,6 +77,18 @@ it('turns sharing on only after the preview was opened and the opt-in ticked; gr
   await opened(); open(); tick(); request.mockResolvedValueOnce({ state: 'member_pending', reason: 'member_pending' }).mockRejectedValueOnce('busy');
   click('Turn on sharing'); await flush(); expect([note()?.[2], html().includes(LINE.off)]).toEqual([SAID.member_pending, true]);
   expect(html()).not.toMatch(/member_pending|busy/);
+  await opened(); open(); tick(); request.mockResolvedValueOnce({ state: 'refused', reason: 'member_pending', http_status: 500 }).mockResolvedValueOnce(status());
+  click('Turn on sharing'); await flush(); expect(html()).not.toContain('not approved'); // Review 1 High 1: only 403 member_pending says so
+});
+it('Review 1 High 2: after revoked_local the retry stays even when the re-read says no hub revoke is pending', async () => {
+  for (const pending_revoke of [false, 'unreadable']) {
+    await opened(status({ local_granted: true })); click('Turn off sharing');
+    request.mockResolvedValueOnce({ state: 'revoked_local', reason: 'network_error', hub: 'pending', pending_error: 'consent_state_unreadable' }).mockResolvedValueOnce(status({ pending_revoke }));
+    click('Turn off sharing'); await flush();
+    expect([html().includes(`<p>${LINE.pending}</p>`), labels().map(([l]) => l)]).toEqual([true, ['Retry turning off on the guild hub', 'Check with the guild hub']]);
+  }
+  request.mockResolvedValueOnce({ state: 'revoked', reason: null, hub: 'done' }).mockResolvedValueOnce(status({ pending_revoke: 'unreadable' }));
+  click('Retry turning off on the guild hub'); await flush(); expect([note()?.[2], labels().map(([l]) => l)]).toEqual([DONE.revoked, ['Check with the guild hub']]);
 });
 it('turning off shows what it removes and needs the confirmation; a pending hub revoke offers retry, even after a failed re-read', async () => {
   expect(await opened(status({ local_granted: true }))).not.toContain('<input');
@@ -112,7 +125,7 @@ it('one action at a time: disabled in flight, a second click sends nothing, late
   const [first, second, grant] = [later(), later(), later()];
   request.mockReturnValueOnce(first.done).mockReturnValueOnce(second.done).mockResolvedValueOnce(preview()).mockReturnValueOnce(grant.done);
   html(); hooks.effects[0]()(); const stop = hooks.effects[0](); // StrictMode: mount, clean up, mount again
-  second.ok(status()); await flush(); first.ok(status({ configured: false })); await flush(); expect(labels()[0]).toEqual(['Turn on sharing', true]);
+  second.ok(status()); await flush(); first.ok(status({ state: 'off', reason: 'hub_not_configured', configured: false })); await flush(); expect(labels()[0]).toEqual(['Turn on sharing', true]);
   open(); tick(); click('Turn on sharing'); click('Turn on sharing'); click('Check with the guild hub');
   expect([sent(), labels().every(([, off]) => off), box()!.props.disabled]).toEqual([['guild_consent_status', 'guild_consent_status', 'guild_consent_preview', 'guild_consent_grant'], true, true]);
   stop(); grant.ok({ state: 'granted', reason: null }); await flush();
@@ -121,7 +134,7 @@ it('one action at a time: disabled in flight, a second click sends nothing, late
 it('the sources hold no URL, storage, logging, colour literal, inline style or new class, and the copy is calm sentence case', async () => {
   for (const text of [source, helperSource]) expect(text).not.toMatch(/https?:|fetch|XMLHttpRequest|localStorage|sessionStorage|cookie|invoke|@tauri-apps|console\.|setTimeout|setInterval|#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|style=|tailwind|shadcn|dangerously/i);
   expect([source.match(/from '[^']*'/g), helperSource.match(/from '[^']*'/g), source.match(/request\(/g)?.length]).toEqual([["from 'react'", "from './api'", "from './guildConsent.ts'"], null, 1]);
-  const views = [await opened(), await opened(status({ local_granted: true })), await opened(status({ configured: false }), UNAVAILABLE), await opened(status({ pending_revoke: 'unreadable' }))].join('');
+  const views = [await opened(), await opened(status({ local_granted: true })), await opened(status({ state: 'off', reason: 'hub_not_configured', configured: false }), UNAVAILABLE), await opened(status({ pending_revoke: 'unreadable' }))].join('');
   expect(new Set(views.match(/class="[^"]*"/g))).toEqual(new Set(['panel', 'external', 'release-notes', 'checkbox', 'actions', 'primary', 'text-button', 'notice error'].map(name => `class="${name}"`)));
   for (const head of views.match(/<(h2|button|summary)[^>]*>[^<]+/g) ?? []) expect(head.split('>')[1]).toMatch(/^[A-Z][^A-Z]*$/);
   expect(views.replace(/<pre[^]*?<\/pre>/g, '')).not.toMatch(/!|\bMember\b|could not be read:/);

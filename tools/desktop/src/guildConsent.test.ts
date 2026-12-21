@@ -12,8 +12,12 @@ describe('readStatus and readPreview trust only the known words', () => {
   it('reads a status with every field typed, and nothing else', () => {
     expect(readStatus(raw)).toEqual({ configured: true, paired: true, key: 'present', on: false, pending: false });
     expect(readStatus({ ...raw, pending_revoke: 'unreadable', local_granted: true })?.pending).toBe('unreadable');
+    expect(readStatus({ ...raw, state: 'off', reason: 'hub_not_configured', configured: false })?.configured).toBe(false);
     for (const bad of [null, [], 'ready', {}, { ...raw, configured: 'true' }, { ...raw, paired: 1 }, { ...raw, key: 'PRESENT' }, { ...raw, local_granted: null }, { ...raw, pending_revoke: 'yes' }])
       expect(readStatus(bad)).toBeNull();
+    // Review 1 High 3: the state is checked too, and must agree with configured; an error reply never shows the block or Grant.
+    for (const state of ['error', 'ERROR', 'granted', undefined, null]) expect(readStatus({ ...raw, state })).toBeNull();
+    expect([readStatus({ ...raw, state: 'off' }), readStatus({ ...raw, configured: false })]).toEqual([null, null]);
   });
   it('reads a ready preview exactly, and anything else as unavailable', () => {
     expect(readPreview(ready)).toEqual({ json: ready.document_json, label: 'Installed addons.', omitted: 2 });
@@ -34,8 +38,14 @@ describe('noteFor says what happened in calm sentences, never a code alone or a 
     expect(grant({ state: 'member_pending', reason: 'member_pending' })?.text).toMatch(/^Your guild membership is not approved yet\./);
     expect(grant({ state: 'unknown', reason: 'network_error', next: 'retry' })).toEqual({ text: SAID.unknown, alert: true });
     for (const state of ['not_paired', 'key_corrupt', 'key_unavailable']) expect(grant({ state, reason: state })?.text).toBe(SAID[state]);
-    for (const reason of ['hub_not_configured', 'not_paired', 'consent_version_mismatch', 'guild_frozen', 'guild_closed', 'member_suspended', 'auth_invalid', 'auth_stale', 'state_busy'])
-      expect(grant({ state: 'refused', reason, http_status: 403 })).toEqual({ text: SAID[reason], alert: true });
+    for (const [http_status, reason] of [[409, 'consent_version_mismatch'], [403, 'guild_frozen'], [403, 'guild_closed'], [403, 'member_suspended'], [401, 'auth_invalid'], [401, 'auth_stale']] as const)
+      expect(grant({ state: 'refused', reason, http_status })).toEqual({ text: SAID[reason], alert: true });
+    for (const reason of ['hub_not_configured', 'not_paired', 'state_busy']) expect(grant({ state: 'refused', reason })).toEqual({ text: SAID[reason], alert: true }); // the Gate: nothing sent
+    // Review 1 High 1: a hub code is read with its HTTP status. member_pending under 500 or 401 (the engine's refused) is not "not approved".
+    for (const [http_status, reason] of [[500, 'member_pending'], [401, 'member_pending'], [403, 'auth_invalid'], [500, 'guild_frozen'], [403, 'hub_not_configured'], [409, 'unknown']] as const)
+      expect(grant({ state: 'refused', reason, http_status })?.text).toBe(GENERIC);
+    expect([grant({ state: 'refused', reason: 'member_pending' })?.text, grant({ state: 'member_pending', reason: 'member_pending', http_status: 500 })?.text,
+      grant({ state: 'member_pending', reason: 'auth_invalid' })?.text, grant({ state: 'refused', reason: 'member_pending', http_status: 403 })?.text]).toEqual([GENERIC, GENERIC, GENERIC, SAID.member_pending]);
     expect(grant({ state: 'error', reason: 'consent_state_unreadable' })?.text).toBe(SAID.consent_state_unreadable);
     for (const reason of ['constructor', '__proto__', 'toString', 'granted', 'nope']) expect(grant({ state: 'refused', reason })?.text).toBe(GENERIC);
     expect([grant({ state: 'error', reason: 'consent_failed' })?.text, grant({ state: 'weird' })?.text, grant({ state: 'refused' })?.text]).toEqual([SAID.error, GENERIC, GENERIC]);
@@ -56,6 +66,7 @@ describe('noteFor says what happened in calm sentences, never a code alone or a 
     expect([check([EXACT], false), check([{ ...EXACT, audience: 'public' }], true)]).toEqual([{ text: DONE.hub_only, alert: true }, { text: DONE.local_only, alert: true }]);
     expect(check('nope', true)).toEqual({ text: DONE.check_unreadable, alert: true });
     expect(noteFor('guild_consent_check', ok({ state: 'member_pending', reason: 'member_pending' }), true)?.text).toBe(SAID.member_pending);
+    expect(noteFor('guild_consent_check', ok({ state: 'refused', reason: 'member_pending', http_status: 401 }), true)?.text).toBe(GENERIC);
   });
 });
 
@@ -74,6 +85,14 @@ describe('settle', () => {
     expect(settle(on, 'guild_consent_revoke', ok({ state: 'granted' }), null, null).status?.on).toBe(true);
     expect(settle(loaded, 'guild_consent_grant', ok({ state: 'granted' }), ok({ ...raw, local_granted: false }), null).status?.on).toBe(false); // a fresh read wins
     expect(settle(loaded, 'guild_consent_grant', { reason: 'busy' }, null, null)).toMatchObject({ status: loaded.status, ack: true });
+  });
+  it('Review 1 High 2: revoked_local keeps the hub revoke owed even when the re-read says it is not pending', () => {
+    const on = { ...loaded, status: { ...loaded.status!, on: true } }, local = ok({ state: 'revoked_local', reason: 'network_error', hub: 'pending', pending_error: 'consent_state_unreadable' });
+    for (const pending_revoke of [false, 'unreadable', true]) expect(settle(on, 'guild_consent_revoke', local, ok({ ...raw, pending_revoke }), null)).toMatchObject({ retry: true, status: { on: false } });
+    const owed = settle(on, 'guild_consent_revoke', local, ok(raw), null);
+    expect([settle(owed, 'guild_consent_check', ok({ state: 'unknown' }), null, null).retry, settle(owed, 'guild_consent_revoke', ok({ state: 'refused' }), null, null).retry,
+      settle(owed, 'guild_consent_revoke', ok({ state: 'revoked', hub: 'done' }), ok(raw), null).retry, settle(owed, 'guild_consent_grant', ok({ state: 'granted' }), null, null).retry,
+      settle(START, 'guild_consent_status', ok(raw), null, ok(ready)).retry]).toEqual([true, true, false, false, false]);
   });
   it('a check keeps what the hub has until the next grant or revoke', () => {
     const checked = settle(loaded, 'guild_consent_check', ok({ state: 'ready', consents: [EXACT] }), null, null);

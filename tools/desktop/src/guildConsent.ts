@@ -6,8 +6,9 @@ export type Status = { configured: boolean; paired: boolean; key: 'none' | 'pres
 export type Preview = { json: string; label: string; omitted: number } | null; // null: unavailable, so sharing can't be turned on
 export type Note = { text: string; alert: boolean };
 // preview is undefined until the mount read it; hub is what the last check found (null: not checked since the last change).
-export type Consent = { status: Status | null; preview?: Preview; note: Note | null; busy: boolean; confirm: boolean; seen: boolean; ack: boolean; hub: boolean | null };
-export const START: Consent = { status: null, note: null, busy: false, confirm: false, seen: false, ack: false, hub: null };
+// retry: the last revoke answered revoked_local, so the hub revoke is owed even if the status read after it says otherwise.
+export type Consent = { status: Status | null; preview?: Preview; note: Note | null; busy: boolean; confirm: boolean; seen: boolean; ack: boolean; hub: boolean | null; retry: boolean };
+export const START: Consent = { status: null, note: null, busy: false, confirm: false, seen: false, ack: false, hub: null, retry: false };
 
 // The lines the block shows from the status and preview it read.
 export const LINE = {
@@ -49,16 +50,21 @@ export const SAID: Record<string, string> = {
   error: "Kitguide couldn't finish this on this PC. Try again, or reopen Kitguide.",
 };
 export const GENERIC = `The guild hub didn't accept this. ${OFFICER}`;
+// The lane's rule: a hub refusal is read by HTTP status and code together. A code under any other status gets GENERIC.
+const HUB = ['401 auth_invalid', '401 auth_stale', '403 guild_frozen', '403 guild_closed', '403 member_suspended', '403 member_pending', '409 consent_version_mismatch'];
+// Codes a refusal or error carries when nothing reached the hub (no http_status): the Gate's and this PC's own.
+const LOCAL = ['hub_not_configured', 'not_paired', 'key_corrupt', 'key_unavailable', 'consent_state_unreadable', 'state_busy'];
 
 const fields = (value: unknown) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
 const replyOf = (outcome: Outcome | null) => (outcome && 'reply' in outcome ? outcome.reply : null);
 const exact = (r: Record<string, unknown>) => r.consent_group === 'addons.inventory' && r.catalog_version === 1 && r.section_version === 1;
 
 export function readStatus(reply: unknown): Status | null {
-  const { configured, paired, key, local_granted: on, pending_revoke: pending } = fields(reply);
-  if (typeof configured !== 'boolean' || typeof paired !== 'boolean' || typeof on !== 'boolean' || !['none', 'present', 'corrupt', 'unavailable'].includes(key as string)
-    || !(typeof pending === 'boolean' || pending === 'unreadable')) return null;
-  return { configured, paired, key: key as Status['key'], on, pending };
+  const { state, configured, paired, key, local_granted: on, pending_revoke: pending } = fields(reply);
+  // The state must agree with configured as the engine sends it (ready when configured, off when not); error or any other word shows nothing.
+  if (!(state === 'ready' ? configured === true : state === 'off' && configured === false) || typeof paired !== 'boolean' || typeof on !== 'boolean'
+    || !['none', 'present', 'corrupt', 'unavailable'].includes(key as string) || !(typeof pending === 'boolean' || pending === 'unreadable')) return null;
+  return { configured: state === 'ready', paired, key: key as Status['key'], on, pending };
 }
 
 export function readPreview(reply: unknown): Preview {
@@ -80,7 +86,10 @@ export function noteFor(action: ConsentAction, outcome: Outcome, local: boolean 
   const done = action === 'guild_consent_grant' && state === 'granted' ? 'granted' : action !== 'guild_consent_revoke' ? null
     : state === 'revoked' || state === 'revoked_local' ? state : state === 'error' ? 'revoke_error' : null;
   if (done) return { text: DONE[done], alert: done === 'revoke_error' };
-  const code = ['member_pending', 'unknown', 'not_paired', 'key_corrupt', 'key_unavailable'].includes(state) ? state : ['refused', 'error'].includes(state) ? String(r.reason) : '';
+  // member_pending is the engine's own state for a 403 member_pending only; a refused reply from the hub carries its http_status.
+  const reason = String(r.reason), http = r.http_status, code = state === 'member_pending' ? (reason === state && (http === undefined || http === 403) ? state : '')
+    : ['unknown', 'not_paired', 'key_corrupt', 'key_unavailable'].includes(state) ? state
+    : state === 'refused' && http !== undefined ? (HUB.includes(`${String(http)} ${reason}`) ? reason : '') : ['refused', 'error'].includes(state) && LOCAL.includes(reason) ? reason : '';
   return { text: Object.hasOwn(SAID, code) ? SAID[code] : state === 'error' ? SAID.error : GENERIC, alert: true };
 }
 
@@ -92,6 +101,8 @@ export function settle(old: Consent, action: ConsentAction, outcome: Outcome, re
   const fresh = readStatus(replyOf(mount ? outcome : reread));
   const status = fresh ?? (!mount && old.status && Object.hasOwn(PROVEN, proof) ? { ...old.status, ...PROVEN[proof] } : old.status);
   const hub = action === 'guild_consent_check' ? (reply.state === 'ready' ? hubHas(reply.consents) : old.hub) : mount ? old.hub : null;
-  return { ...old, status, hub, preview: mount ? readPreview(replyOf(preview)) : old.preview, note: noteFor(action, outcome, status?.on),
+  // revoked_local proves the hub revoke is owed, even when the pending file couldn't be written and the re-read says not pending.
+  const retry = proof === 'guild_consent_revoke revoked_local' || (proof !== 'guild_consent_revoke revoked' && proof !== 'guild_consent_grant granted' && old.retry);
+  return { ...old, status, hub, retry, preview: mount ? readPreview(replyOf(preview)) : old.preview, note: noteFor(action, outcome, status?.on),
     busy: false, confirm: false, ack: proof === 'guild_consent_grant granted' ? false : old.ack };
 }
