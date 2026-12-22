@@ -105,7 +105,8 @@ describe('TodayView', () => {
     for (const v of [null, FULL, view([ghost]), view([]), view([], { found: false })]) for (const context of [undefined, DOWN]) {
       const html = (markup({ view: v, context }) + markup({ view: v, error: 'x', context })).replace(/<textarea[^]*?<\/textarea>/g, ''); // the prompt is data, pinned above
       for (const label of html.match(/<(h[12]|button[^>]*|summary|div class="eyebrow"|label[^>]*)>[^<]+/g) ?? []) expect(label.split('>')[1]).toMatch(/^[A-Z][^A-Z]*$/);
-      expect(html.replace(/<[^>]+>/g, ' ').replace(/ChatGPT|16 KB|this PC/g, '')).not.toMatch(/!|N\/A|Addonwell|\b[A-Z]{2,}\b/); // 16 KB: the unit, as in the prompt's note; this PC: the ruled missing-file copy
+      expect(html.replace(/<[^>]+>/g, ' ').replace(/ChatGPT|16 KB/g, '').split(MISSING[1]).join(MISSING[1].replace(' on this PC', '')))
+        .not.toMatch(/!|N\/A|Addonwell|\b[A-Z]{2,}\b/); // 16 KB: the unit, as in the prompt's note; only the ruled missing-file sentence may say PC
     }
     expect(markup({ view: view([ghost]) })).toContain('Professions: Unknown\nGold: Unknown\nLast saved: Unknown');
     find(shown({ view: FULL }), 'select')[0].props.onChange!({ target: { value: '2' } }); expect(copy).not.toHaveBeenCalled();

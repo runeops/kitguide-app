@@ -105,6 +105,14 @@ describe('SkillList', () => {
     expect(failed).toContain('could not be read: x');
     for (const html of [refused, failed]) expect(html).not.toMatch(/empty compact|listed in this file|Check again|Reading your/);
   });
+  it('a reread that fails or is refused after a good read shows only the banner, never the earlier characters', () => {
+    for (const [v, error, reason] of [[view([hide, weave]), 'Profession skills could not be read: x', 'could not be read: x'],
+      [view([hide, weave], { error: 'This file needs a newer Kitguide version.' }), '', 'needs a newer Kitguide version']] as const) {
+      const html = renderToStaticMarkup(<SkillList view={v} error={error} />);
+      expect(html).toContain(reason);
+      expect(html).not.toMatch(/Skilla|<table|skills-character|empty compact|listed in this file|Check again|Reading your/);
+    }
+  });
   it('Check again is a native button that re-reads the skills view through the section\'s own load', async () => {
     const listeners: Record<string, () => void> = {};
     vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: () => {} });

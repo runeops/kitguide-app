@@ -7,7 +7,8 @@ import { formatGoldShort, latestGold, professionText } from './roster';
 import { SinceDaySection } from './SinceDaySection';
 import { GoldTrendSection } from './GoldTrendSection';
 
-// Level and a login time are in no Waypoint file yet, so the page says so instead of leaving a silent gap.
+// Level and a login time are in no Waypoint file yet, so the page says so instead of leaving a silent gap (not on the
+// empty roster screen, which names no Waypoint file).
 export const NOTE = "Level and last seen aren't in your Waypoint files yet. Last saved is when Mastercraft last saved the character, not when you last played it.";
 type RosterState = { view: SkillsView | null; error: string };
 
@@ -29,7 +30,7 @@ export function RosterList({ view, error, onRetry, extra, below }: { view: Skill
   const empty = view !== null && view.characters.length === 0;
   return <section className="roster"><div className="eyebrow">Your alts</div><h1>Alt roster</h1>
     <p className="subtitle">Read from your profession skills file. Kitguide only reads your saved character data and never acts in the game.</p>
-    <p>{NOTE}</p>{extra}
+    {empty && !problem ? null : <p>{NOTE}</p>}{extra}
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The roster isn't shown. Try again.</p>
       <details><summary>Details</summary>{problem}</details><button onClick={onRetry}>Try again</button></div>
       : view === null ? <p role="status">Reading your profession skills file.</p>

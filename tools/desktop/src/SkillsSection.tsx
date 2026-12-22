@@ -24,8 +24,8 @@ function CharacterSkills({ person }: { person: SkillsCharacter }) {
 
 // Read-only list. It starts nothing in the game and writes nothing; the file is read by the engine.
 export function SkillList({ view, error = '', onRetry }: { view: SkillsView | null; error?: string; onRetry?: () => void }) {
-  const people = view?.characters ?? [];
   const problem = error || view?.error || '';
+  const people = problem ? [] : view?.characters ?? []; // a failed or refused read hides characters from an earlier read
   return <section className="skills" aria-label="Profession skills">
     {problem && <div className="notice error" role="alert">{problem}</div>}
     {people.length === 0

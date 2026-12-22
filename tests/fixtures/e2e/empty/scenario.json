@@ -53,7 +53,8 @@
       "fixtureless": true,
       "expect": [
         {"block": ["Your alts", null],
-         "contains": ["Read from your profession skills file. Kitguide only reads your saved character data and never acts in the game."]},
+         "contains": ["Read from your profession skills file. Kitguide only reads your saved character data and never acts in the game."],
+         "absent": ["waypoint"]},
         {"block": ["No characters yet", null],
          "contains": ["No characters yet", "Kitguide has no saved data for your characters on this PC yet, so the roster is empty.", "Check again"],
          "absent": ["waypoint"]}

@@ -45,9 +45,10 @@ function Character({ person, cooldowns, nowSeconds }: { person: RaidCharacter; c
 
 // Read-only page. It starts nothing in the game and writes nothing; the files are read by the engine.
 export function RaidReadinessList({ state, nowSeconds, onRetry }: { state: PageState; nowSeconds: number; onRetry?: () => void }) {
-  const people = state.view?.characters ?? [];
   const problem = state.error || state.view?.error || '';
   const cooldownProblem = state.cooldownsError || state.cooldowns?.error || '';
+  // A failed or refused read shows only its banner: cards or cooldown rows from an earlier read are not shown under it.
+  const people = problem ? [] : state.view?.characters ?? [], cooldowns = cooldownProblem ? null : state.cooldowns;
   const alerts = warnings(people), unchecked = notChecked(people), count = uncheckedText(uncheckedCount(people));
   return <section><div className="eyebrow">RAID READINESS</div><h1>Raid readiness</h1>
     <p className="subtitle">Read from your saved character data. Kitguide only reads it and never acts in the game.</p>
@@ -61,7 +62,7 @@ export function RaidReadinessList({ state, nowSeconds, onRetry }: { state: PageS
       ? (problem ? null : state.view === null ? <p role="status">Reading your raid readiness file.</p>
       : state.view.found ? <p role="status">No raid readiness is listed in this file.</p>
       : <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>No raid readiness yet</h2><p>Kitguide has no saved raid readiness data for your characters on this PC yet.</p><button onClick={onRetry}>Check again</button></div>)
-      : people.map((person, index) => <Character key={`${index}|${person.display_name}`} person={person} cooldowns={state.cooldowns} nowSeconds={nowSeconds} />)}
+      : people.map((person, index) => <Character key={`${index}|${person.display_name}`} person={person} cooldowns={cooldowns} nowSeconds={nowSeconds} />)}
     {unchecked !== null && <p>{unchecked}</p>}
   </section>;
 }

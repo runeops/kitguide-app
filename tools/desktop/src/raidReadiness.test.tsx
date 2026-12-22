@@ -158,6 +158,17 @@ describe('page', () => {
     for (const html of [refused, failed]) expect(html).not.toMatch(/empty compact|listed in this file|Check again|Reading your/);
     expect(page({ view: missing, cooldownsError: 'Profession cooldowns could not be read: x' })).toContain(`</div>${MISSING}`); // a cooldowns failure alone keeps it
   });
+  it('a reread that fails or is refused after a good read shows only the banner, never the earlier cards, notices or cooldowns', () => {
+    for (const extra of [{ error: 'Raid readiness could not be read: y' }, { view: view([testa, testo], { error: 'This file needs a newer Kitguide version.' }) }]) {
+      const html = render([testa, testo], extra);
+      expect(html.slice(HEAD.length)).toMatch(/^<div class="notice error" role="alert">[^<]+<\/div><\/section>$/);
+    }
+    const stale = render([testa], { cooldownsError: 'Profession cooldowns could not be read: x' }); // the cards stay; the old cooldown rows do not
+    expect(stale).toContain('<div class="notice error" role="alert">Profession cooldowns could not be read: x</div>');
+    expect(stale).toContain('<h3>Cooldowns</h3><p>No cooldowns listed.</p>');
+    expect(stale).not.toMatch(/Mooncloth|Transmute/);
+    expect(render([testa], { cooldowns: { ...cooldowns, error: 'This file needs a newer Kitguide version.' } })).not.toMatch(/Mooncloth|Transmute/);
+  });
   it('Check again is a native button that re-reads both views through the page\'s own load', async () => {
     const listeners: Record<string, () => void> = {};
     vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: () => {} });

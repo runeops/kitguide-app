@@ -103,6 +103,13 @@ describe('CooldownList', () => {
     const markup = list(null, 'Profession cooldowns could not be read: x');
     expect(markup).toBe(`${SECTION}<div class="notice error" role="alert">Profession cooldowns could not be read: x</div></section>`);
   });
+  it('a reread that fails or is refused after a good read shows only the banner, never the earlier rows', () => {
+    const rows = [row('Testa', 'Mooncloth', NOW + 60)];
+    expect(list(view(rows))).toContain('<td>Mooncloth</td>'); // the good read, for contrast
+    expect(list(view(rows), 'Profession cooldowns could not be read: x')).toBe(`${SECTION}<div class="notice error" role="alert">Profession cooldowns could not be read: x</div></section>`);
+    expect(list(view(rows, { error: 'This file needs a newer Kitguide version.' })))
+      .toBe(`${SECTION}<div class="notice error" role="alert">This file needs a newer Kitguide version.</div></section>`);
+  });
   it('Check again is a native button that re-reads the cooldowns view through the section\'s own load', async () => {
     const listeners: Record<string, () => void> = {};
     vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: () => {} });

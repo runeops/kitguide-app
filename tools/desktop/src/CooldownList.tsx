@@ -6,8 +6,8 @@ type Props = { view: CooldownsView | null; error?: string; nowSeconds: number; o
 
 // Read-only list. It starts nothing in the game and writes nothing; the file is read by the engine.
 export function CooldownList({ view, error = '', nowSeconds, onRetry }: Props) {
-  const lines = view ? cooldownLines(view.rows, nowSeconds) : [];
   const problem = error || view?.error || '';
+  const lines = view && !problem ? cooldownLines(view.rows, nowSeconds) : []; // a failed or refused read hides earlier rows
   return <section className="cooldowns" aria-label="Profession cooldowns">
     {problem && <div className="notice error" role="alert">{problem}</div>}
     {lines.length === 0 ? (problem ? null : view === null ? <p role="status">Reading your profession cooldowns file.</p>

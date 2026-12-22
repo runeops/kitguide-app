@@ -89,12 +89,13 @@ describe('RosterList', () => {
     }
     vi.unstubAllEnvs();
   });
-  it('says plainly, once in every state, that level and last seen are not shown, and nowhere else names them', () => {
+  it('says plainly, once in every state but an empty roster, that level and last seen are not shown, and nowhere else names them', () => {
     expect(NOTE).toBe("Level and last seen aren't in your Waypoint files yet. Last saved is when Mastercraft last saved the character, not when you last played it.");
     for (const [label, v, error] of STATES) {
-      const html = decode(markup(v, error));
-      expect(html.split(`<p>${NOTE}</p>`), label).toHaveLength(2); // a plain paragraph, exactly once
-      expect(html.match(/level|last seen/gi), label).toEqual(['Level', 'last seen']); // only inside the note
+      const html = decode(markup(v, error)), empty = label === 'not found' || label === 'no characters';
+      expect(html.split(`<p>${NOTE}</p>`), label).toHaveLength(empty ? 1 : 2); // a plain paragraph, exactly once; none on an empty roster
+      expect(html.match(/level|last seen/gi), label).toEqual(empty ? null : ['Level', 'last seen']); // only inside the note
+      if (empty) expect(html, label).not.toMatch(/waypoint/i); // the empty roster screen names no Waypoint file
       expect(html.indexOf(NOTE), label).toBeLessThan(html.indexOf('<details') >>> 0);
       expect(html, label).not.toMatch(/!|N\/A|Addonwell/);
       const labels = [...html.matchAll(/<(?:div class="eyebrow"|h1|h2|button|th scope="col")>([^<]*)</g)].map(m => m[1]);
