@@ -52,6 +52,7 @@ Entries (catalog sections[].entries[]), from what the library already knows, nev
 """
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -61,7 +62,7 @@ from addon_files import StewardError, is_link
 from collection_recipe import primary_folder
 from portable_steward.library import words
 
-from guildhub import gate as gate_module, reader
+from guildhub import device_key, gate as gate_module, pairing_state, reader, signing
 from guildhub.sharing_state import StateBusy, StateUnreadable
 
 SLOT_MS = 15 * 60 * 1000
@@ -204,14 +205,32 @@ def _current(state, device_id, identity):
     return _status(saved["state"], **{k: saved.get(k) for k in keys if k != "reasons"}, reasons=saved.get("reasons") or ())
 
 
-def default_gate(home):
-    """Production: the empty allowlist, the urllib transport and no device credential. It sends nothing."""
-    return gate_module.Gate(home)
+def default_gate(home, *, key_store=None):
+    """Production: HUB_ORIGINS (empty, so it sends nothing), the urllib transport and the paired device credential,
+    read at each call: the saved guild id (none: no credential, the key store unread), then the stored device key
+    (key_store None: device_key's default store), signing via device_key.sign. Never creates, rotates or deletes a
+    key; any problem reading either is no credential (not_paired), never raised."""
+    def credentials():
+        try:
+            guild_id = pairing_state.load_guild_id(home)
+            identity = None if guild_id is None else device_key.public_identity(store=key_store)
+            if identity is None:
+                return None
+            return signing.DeviceCredential(base64.urlsafe_b64decode(identity.public_key + "="), guild_id,
+                                            lambda message: device_key.sign(message, store=key_store))
+        except Exception:  # noqa: BLE001 - fail closed: not_paired
+            return None
+    return gate_module.Gate(home, credentials=credentials)
 
 
-def status(home, *, gate=None) -> dict:
+def _gate(home, key_store):
+    """default_gate(home) exactly as before when no key store is passed (callers and tests may replace it)."""
+    return default_gate(home) if key_store is None else default_gate(home, key_store=key_store)
+
+
+def status(home, *, gate=None, key_store=None) -> dict:
     """The current typed status. Reads only: never signs, sends or writes."""
-    g = gate or default_gate(home)
+    g = gate or _gate(home, key_store)
     refused = g.refusal()
     if refused:
         return _refused(refused)
@@ -252,12 +271,12 @@ def _renewable(state, corrected_now):
             and expires - corrected_now > RENEW_MS)
 
 
-def tick(home, library, *, gate=None) -> dict:
+def tick(home, library, *, gate=None, key_store=None) -> dict:
     """One producer step. Returns the typed status; sends only through the Gate, and only when every gate is open.
 
     Never raises for a state-file problem: any state read or write in the tick that fails (StateUnreadable, or a
     write that would leave the file malformed) ends it with state_unreadable, and nothing further is sent."""
-    g = gate or default_gate(home)
+    g = gate or _gate(home, key_store)
     refused = g.refusal()  # a closed gate answers before the lock file is ever created or taken
     if refused:
         return _refused(refused)

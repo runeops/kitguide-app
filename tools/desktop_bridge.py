@@ -261,7 +261,7 @@ class Desktop:
         """KG-producer-on-a: the guild sharing status. Reads Kitguide's own files only; never signs or sends."""
         from guildhub import producer
         try:
-            return producer.status(self.home)
+            return producer.status(self.home, key_store=self.pairing_key_store)
         except Exception as error:  # noqa: BLE001 - a typed status, never a traceback or the exception's text
             return producer.failure_status(error)
 
@@ -273,7 +273,7 @@ class Desktop:
         from guildhub import producer
         try:
             library = self.library if self.library is not None and self.connection_state() == "connected" else None
-            return producer.tick(self.home, library)
+            return producer.tick(self.home, library, key_store=self.pairing_key_store)
         except Exception as error:  # noqa: BLE001 - a typed status, never a traceback or the exception's text
             return producer.failure_status(error)
 
