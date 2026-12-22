@@ -51,6 +51,7 @@ const bare = (html: string) => html.replace(/<div class="shared-log">[^]*<\/sect
 const [COPIED, FAILED] = ['Copied. Paste it into ChatGPT or another chatbot.', "Couldn't copy the prompt. Select the text above and copy it."];
 const EMPTY = (heading: string, sentence: string) => `${HEAD}<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div>`
   + `<h2>${heading}</h2><p>${sentence}</p><button>Check again</button></div></section>`;
+const MISSING = ['No character data yet', 'Kitguide has no saved data for your characters on this PC yet, so there is no coach prompt to copy.'] as const;
 const ERROR = (reason: string) => `${HEAD}<div class="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. `
   + `Try again.</p><details><summary>Details</summary>${reason}</details><button>Try again</button></div></section>`;
 beforeEach(() => { request.mockReset(); retry.mockReset(); copy.mockReset(); hooks.state = []; hooks.at = 0; hooks.ref = null; hooks.effects = []; });
@@ -87,16 +88,24 @@ describe('TodayView', () => {
     expect(markup({ view: null })).toBe(`${HEAD}<p role="status">Reading your profession skills file.</p></section>`);
     expect(markup({ view: null, error: 'engine stopped' })).toBe(ERROR('engine stopped'));
     expect(markup({ view: view([], { found: false, error: 'This file is not a valid profession skills file.' }) })).toBe(ERROR('This file is not a valid profession skills file.'));
-    expect(markup({ view: view([], { found: false }) })).toBe(EMPTY('No profession skills file yet', 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'));
+    expect(markup({ view: view([], { found: false }) })).toBe(EMPTY(...MISSING));
     expect(markup({ view: view([]) })).toBe(EMPTY('No characters yet', 'Your profession skills file lists no characters.'));
     for (const [v, error] of [[null, 'x'], [view([]), ''], [view([], { found: false }), '']] as const) find(shown({ view: v, error }), 'button')[0].props.onClick!();
     expect(retry).toHaveBeenCalledTimes(3);
+  });
+  it('a missing file is the K box with the one-sentence copy, one native Check again button and no Waypoint, box or inbox words', () => {
+    const html = markup({ view: view([], { found: false }) }), k = html.slice(html.indexOf('<div class="empty compact"'));
+    expect(k).toBe(`<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div><h2>${MISSING[0]}</h2><p>${MISSING[1]}</p><button>Check again</button></div></section>`);
+    expect(k).not.toMatch(/waypoint|\bbox\b|inbox|kitguide data|owner/i);
+    const found = find(shown({ view: view([], { found: false }) }), 'button');
+    expect(found.map(button => button.props.children)).toEqual(['Check again']);
+    found[0].props.onClick!(); expect(retry).toHaveBeenCalledTimes(1);
   });
   it('uses sentence case and calm words, Unknown for missing values, and never copies on open, a change or a retry', () => {
     for (const v of [null, FULL, view([ghost]), view([]), view([], { found: false })]) for (const context of [undefined, DOWN]) {
       const html = (markup({ view: v, context }) + markup({ view: v, error: 'x', context })).replace(/<textarea[^]*?<\/textarea>/g, ''); // the prompt is data, pinned above
       for (const label of html.match(/<(h[12]|button[^>]*|summary|div class="eyebrow"|label[^>]*)>[^<]+/g) ?? []) expect(label.split('>')[1]).toMatch(/^[A-Z][^A-Z]*$/);
-      expect(html.replace(/<[^>]+>/g, ' ').replace(/ChatGPT|16 KB/g, '')).not.toMatch(/!|N\/A|Addonwell|\b[A-Z]{2,}\b/); // 16 KB: the unit, as in the prompt's note
+      expect(html.replace(/<[^>]+>/g, ' ').replace(/ChatGPT|16 KB|this PC/g, '')).not.toMatch(/!|N\/A|Addonwell|\b[A-Z]{2,}\b/); // 16 KB: the unit, as in the prompt's note; this PC: the ruled missing-file copy
     }
     expect(markup({ view: view([ghost]) })).toContain('Professions: Unknown\nGold: Unknown\nLast saved: Unknown');
     find(shown({ view: FULL }), 'select')[0].props.onChange!({ target: { value: '2' } }); expect(copy).not.toHaveBeenCalled();
@@ -142,7 +151,7 @@ describe('TodayView', () => {
     expect(markup({ view: null, error: 'engine stopped', context: DOWN })).toBe(ERROR('engine stopped'));
     expect(markup({ view: view([]), context: DOWN })).toBe(EMPTY('No characters yet', 'Your profession skills file lists no characters.'));
     expect(markup({ view: view([], { found: false }), context: DOWN }))
-      .toBe(EMPTY('No profession skills file yet', 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'));
+      .toBe(EMPTY(...MISSING));
   });
   it('S1: the optional sign-in block sits after the copy area and before What Kitguide shared in every Today state; absent, nothing changes', () => {
     const log = { view: { entries: [], skipped: 0, older: false }, error: null }, block = <p>Block</p>;

@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ request }));
+// No DOM here: RaidReadinessPage runs on hook stand-ins (as in todayPage.test), its effects run by hand. The lists have no hooks.
+const effects = vi.hoisted(() => [] as (() => unknown)[]);
+vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: unknown) => fn, useRef: (current: unknown) => ({ current }),
+  useEffect: (fn: () => unknown) => { effects.push(fn); }, useState: (init: unknown) => [init, () => {}] }));
 
-import { RaidReadinessList, loadPage } from './RaidReadinessPage';
+import RaidReadinessPage, { RaidReadinessList, loadPage } from './RaidReadinessPage';
 import type { PageState } from './RaidReadinessPage';
 import pageSource from './RaidReadinessPage.tsx?raw';
 import logicSource from './raidReadiness.ts?raw';
@@ -131,14 +136,43 @@ describe('cooldowns', () => {
 
 describe('page', () => {
   beforeEach(() => request.mockReset());
-  it('shows an empty state, not a crash, and each reason a read failed', () => {
-    const page = (value: Partial<PageState>) => renderToStaticMarkup(<RaidReadinessList state={{ view: null, cooldowns: null, error: '', cooldownsError: '', ...value }} nowSeconds={NOW} />);
-    expect(page({})).toContain('No raid readiness yet. Put the raid-readiness file from Waypoint in your Waypoint inbox folder.');
-    expect(page({ view: view([]) })).toContain('No raid readiness is listed in this file.');
+  const page = (value: Partial<PageState>) => renderToStaticMarkup(<RaidReadinessList state={{ view: null, cooldowns: null, error: '', cooldownsError: '', ...value }} nowSeconds={NOW} />);
+  const HEAD = '<section><div class="eyebrow">RAID READINESS</div><h1>Raid readiness</h1><p class="subtitle">Read from your saved character data. Kitguide only reads it and never acts in the game.</p>';
+  const MISSING = '<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div><h2>No raid readiness yet</h2>'
+    + '<p>Kitguide has no saved raid readiness data for your characters on this PC yet.</p><button>Check again</button></div>';
+  const missing = view([], { found: false, name: '', generated_at: '' });
+  type Button = ReactElement<{ onClick: () => void; children: ReactNode }>;
+  const buttons = (node: ReactNode): Button[] => Array.isArray(node) ? node.flatMap(buttons)
+    : isValidElement<{ children?: ReactNode }>(node) ? (node.type === 'button' ? [node as Button] : buttons(node.props.children)) : [];
+  it('shows the loading line, the K missing state or the listed sentence, not a crash, and each reason a read failed', () => {
+    expect(page({})).toBe(`${HEAD}<p role="status">Reading your raid readiness file.</p></section>`);
+    expect(page({ view: missing })).toBe(`${HEAD}${MISSING}</section>`);
+    expect(page({ view: missing }).slice(HEAD.length)).not.toMatch(/waypoint|\bbox\b|inbox|kitguide data|owner/i);
+    expect(buttons(RaidReadinessList({ state: { view: missing, cooldowns: null, error: '', cooldownsError: '' }, nowSeconds: NOW })).map(b => b.props.children)).toEqual(['Check again']);
+    expect(page({ view: view([]) })).toBe(`${HEAD}<p role="status">No raid readiness is listed in this file.</p></section>`); // found, empty: no button
     const refused = page({ view: view([], { found: false, error: 'This file needs a newer Kitguide version.' }), cooldownsError: 'Profession cooldowns could not be read: x' });
     expect(refused.match(/role="alert"/g)).toHaveLength(2);
-    expect(refused).toContain('No raid readiness is listed in this file.');
-    expect(page({ error: 'Raid readiness could not be read: y' })).toContain('could not be read: y');
+    expect(refused).toBe(`${HEAD}<div class="notice error" role="alert">This file needs a newer Kitguide version.</div><div class="notice error" role="alert">Profession cooldowns could not be read: x</div></section>`);
+    const failed = page({ error: 'Raid readiness could not be read: y' });
+    expect(failed).toContain('could not be read: y');
+    for (const html of [refused, failed]) expect(html).not.toMatch(/empty compact|listed in this file|Check again|Reading your/);
+    expect(page({ view: missing, cooldownsError: 'Profession cooldowns could not be read: x' })).toContain(`</div>${MISSING}`); // a cooldowns failure alone keeps it
+  });
+  it('Check again is a native button that re-reads both views through the page\'s own load', async () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: () => {} });
+    request.mockImplementation((action: string) => Promise.resolve(action === 'cooldowns_view' ? cooldowns : missing));
+    effects.length = 0;
+    const shown = RaidReadinessPage() as ReactElement<Parameters<typeof RaidReadinessList>[0]>;
+    effects.forEach(run => run());
+    const calls = () => request.mock.calls.map(call => call[0]).sort();
+    expect([shown.type, calls()]).toEqual([RaidReadinessList, ['cooldowns_view', 'raid_readiness_view']]);
+    const [again] = buttons(RaidReadinessList({ ...shown.props, state: { ...shown.props.state, view: missing } }));
+    again.props.onClick();
+    expect(calls()).toEqual(['cooldowns_view', 'cooldowns_view', 'raid_readiness_view', 'raid_readiness_view']);
+    listeners.focus();
+    expect(request.mock.calls).toHaveLength(6);
+    await Promise.resolve(); vi.unstubAllGlobals();
   });
   it('loads both read-only views on its own, so a failure of one never hides the other', async () => {
     for (const failing of ['raid_readiness_view', 'cooldowns_view']) {

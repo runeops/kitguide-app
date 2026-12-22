@@ -16,7 +16,8 @@ const OUT = path.resolve(ROOT, arg('--out', path.join('staging', 'e2e')));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png' };
 class SetupError extends Error {}
 // Extra window sizes by scenario id (scenario.json keeps its exact keys): one run per size, its screenshots named <id>-<page>-<w>x<h>.png.
-const VIEWPORTS = { 'guild-matrix-members': [{ width: 1240, height: 850 }, { width: 760, height: 560 }] };
+const VIEWPORTS = { 'guild-matrix-members': [{ width: 1240, height: 850 }, { width: 760, height: 560 }],
+  empty: [{ width: 1240, height: 850 }, { width: 760, height: 560 }] };
 
 // The engine speaks the bridge's newline JSON: {id, action, payload} in, {id, ok, data | error} out.
 function startEngine(scenarioFile, profile) {

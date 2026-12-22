@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cooldownLines, formatCt, loadCooldowns } from './cooldowns';
 import type { CooldownsView } from './cooldowns';
 import { durabilityPercent, loadRaidReadiness, notChecked, uncheckedCount, uncheckedText, warningSentence, warnings } from './raidReadiness';
@@ -44,13 +44,13 @@ function Character({ person, cooldowns, nowSeconds }: { person: RaidCharacter; c
 }
 
 // Read-only page. It starts nothing in the game and writes nothing; the files are read by the engine.
-export function RaidReadinessList({ state, nowSeconds }: { state: PageState; nowSeconds: number }) {
+export function RaidReadinessList({ state, nowSeconds, onRetry }: { state: PageState; nowSeconds: number; onRetry?: () => void }) {
   const people = state.view?.characters ?? [];
   const problem = state.error || state.view?.error || '';
   const cooldownProblem = state.cooldownsError || state.cooldowns?.error || '';
   const alerts = warnings(people), unchecked = notChecked(people), count = uncheckedText(uncheckedCount(people));
   return <section><div className="eyebrow">RAID READINESS</div><h1>Raid readiness</h1>
-    <p className="subtitle">Read from your Waypoint files. Kitguide only reads them and never acts in the game.</p>
+    <p className="subtitle">Read from your saved character data. Kitguide only reads it and never acts in the game.</p>
     {problem && <div className="notice error" role="alert">{problem}</div>}
     {cooldownProblem && <div className="notice error" role="alert">{cooldownProblem}</div>}
     {(alerts.length > 0 || count !== null) && <div className="notice" role="status" tabIndex={0}><div>
@@ -58,7 +58,9 @@ export function RaidReadinessList({ state, nowSeconds }: { state: PageState; now
       {alerts.map((alert, index) => <p key={`${index}|${alert.display_name}`}>{warningSentence(alert)}</p>)}
       {count !== null && <><p>{count}</p><p>Some durability or bag values are Unknown. The note under the last card names the characters.</p></>}</div></div>}
     {people.length === 0
-      ? <p role="status">{state.view?.found || problem ? 'No raid readiness is listed in this file.' : 'No raid readiness yet. Put the raid-readiness file from Waypoint in your Waypoint inbox folder.'}</p>
+      ? (problem ? null : state.view === null ? <p role="status">Reading your raid readiness file.</p>
+      : state.view.found ? <p role="status">No raid readiness is listed in this file.</p>
+      : <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>No raid readiness yet</h2><p>Kitguide has no saved raid readiness data for your characters on this PC yet.</p><button onClick={onRetry}>Check again</button></div>)
       : people.map((person, index) => <Character key={`${index}|${person.display_name}`} person={person} cooldowns={state.cooldowns} nowSeconds={nowSeconds} />)}
     {unchecked !== null && <p>{unchecked}</p>}
   </section>;
@@ -76,12 +78,13 @@ export function loadPage(show: (patch: Partial<PageState>) => void) {
 // clock is read when it renders. Nothing here acts on the game.
 export default function RaidReadinessPage() {
   const [state, setState] = useState<PageState>(EMPTY);
+  const alive = useRef(true);
+  const load = useCallback(() => void loadPage(patch => { if (alive.current) setState(old => ({ ...old, ...patch })); }), []);
   useEffect(() => {
-    let disposed = false;
-    const load = () => void loadPage(patch => { if (!disposed) setState(old => ({ ...old, ...patch })); });
+    alive.current = true;
     load();
     window.addEventListener('focus', load);
-    return () => { disposed = true; window.removeEventListener('focus', load); };
-  }, []);
-  return <RaidReadinessList state={state} nowSeconds={Math.floor(Date.now() / 1000)} />;
+    return () => { alive.current = false; window.removeEventListener('focus', load); };
+  }, [load]);
+  return <RaidReadinessList state={state} nowSeconds={Math.floor(Date.now() / 1000)} onRetry={load} />;
 }

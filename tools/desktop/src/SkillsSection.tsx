@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatCt } from './cooldowns';
 import { HISTORY_DAYS, historyRows, loadSkills } from './skills';
 import type { SkillsCharacter, SkillsView } from './skills';
@@ -23,13 +23,15 @@ function CharacterSkills({ person }: { person: SkillsCharacter }) {
 }
 
 // Read-only list. It starts nothing in the game and writes nothing; the file is read by the engine.
-export function SkillList({ view, error = '' }: { view: SkillsView | null; error?: string }) {
+export function SkillList({ view, error = '', onRetry }: { view: SkillsView | null; error?: string; onRetry?: () => void }) {
   const people = view?.characters ?? [];
   const problem = error || view?.error || '';
   return <section className="skills" aria-label="Profession skills">
     {problem && <div className="notice error" role="alert">{problem}</div>}
     {people.length === 0
-      ? <p role="status">{view?.found || problem ? 'No profession skills are listed in this file.' : 'No profession skills yet. Put the profession-skills file from Waypoint in your Waypoint inbox folder.'}</p>
+      ? (problem ? null : view === null ? <p role="status">Reading your profession skills file.</p>
+      : view.found ? <p role="status">No profession skills are listed in this file.</p>
+      : <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>No profession skills yet</h2><p>Kitguide has no saved profession skills for your characters on this PC yet.</p><button onClick={onRetry}>Check again</button></div>)
       : people.map((person, index) => <CharacterSkills key={`${index}|${person.display_name}`} person={person} />)}
   </section>;
 }
@@ -39,15 +41,16 @@ export function SkillList({ view, error = '' }: { view: SkillsView | null; error
 export default function SkillsSection() {
   const [view, setView] = useState<SkillsView | null>(null);
   const [error, setError] = useState('');
+  const alive = useRef(true);
+  const load = useCallback(() => {
+    loadSkills().then(value => { if (alive.current) { setView(value); setError(''); } },
+      reason => { if (alive.current) setError(`Profession skills could not be read: ${reason instanceof Error ? reason.message : String(reason)}`); });
+  }, []);
   useEffect(() => {
-    let disposed = false;
-    const load = () => {
-      loadSkills().then(value => { if (!disposed) { setView(value); setError(''); } },
-        reason => { if (!disposed) setError(`Profession skills could not be read: ${reason instanceof Error ? reason.message : String(reason)}`); });
-    };
+    alive.current = true;
     load();
     window.addEventListener('focus', load);
-    return () => { disposed = true; window.removeEventListener('focus', load); };
-  }, []);
-  return <SkillList view={view} error={error} />;
+    return () => { alive.current = false; window.removeEventListener('focus', load); };
+  }, [load]);
+  return <SkillList view={view} error={error} onRetry={load} />;
 }

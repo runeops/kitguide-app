@@ -12,7 +12,7 @@ export const PROFESSION_SECTIONS: ProfessionSection[] = [{ id: 'cooldowns', titl
 
 export function ProfessionsView({ sections, nowSeconds }: { sections: ProfessionSection[]; nowSeconds: number }) {
   return <section><div className="eyebrow">PROFESSIONS</div><h1>Professions</h1>
-    <p className="subtitle">Read from your Waypoint files. Kitguide only reads them and never acts in the game.</p>
+    <p className="subtitle">Read from your saved character data. Kitguide only reads it and never acts in the game.</p>
     {sections.map(({ id, title, Component }) => <article className="panel" key={id} aria-labelledby={`professions-${id}`}>
       <h2 id={`professions-${id}`}>{title}</h2><Component nowSeconds={nowSeconds} /></article>)}</section>;
 }

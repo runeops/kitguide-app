@@ -28,13 +28,13 @@ export function RosterList({ view, error, onRetry, extra, below }: { view: Skill
   const problem = error || view?.error || '';
   const empty = view !== null && view.characters.length === 0;
   return <section className="roster"><div className="eyebrow">Your alts</div><h1>Alt roster</h1>
-    <p className="subtitle">Read from your profession skills file. Kitguide only reads your Waypoint files and never acts in the game.</p>
+    <p className="subtitle">Read from your profession skills file. Kitguide only reads your saved character data and never acts in the game.</p>
     <p>{NOTE}</p>{extra}
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The roster isn't shown. Try again.</p>
       <details><summary>Details</summary>{problem}</details><button onClick={onRetry}>Try again</button></div>
       : view === null ? <p role="status">Reading your profession skills file.</p>
-      : empty ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
-        <p>{view.found ? 'Your profession skills file lists no characters.' : 'The roster comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
+      : empty ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>No characters yet</h2>
+        <p>{view.found ? 'Your profession skills file lists no characters.' : 'Kitguide has no saved data for your characters on this PC yet, so the roster is empty.'}</p>
         <button onClick={onRetry}>Check again</button></div>
       : <table className="cooldown-table roster-table"><thead><tr><th scope="col">Character</th><th scope="col">Gold</th><th scope="col">Last saved</th>
         <th scope="col">Professions</th></tr></thead><tbody>{view.characters.map((person, index) => <Row key={`${index}|${person.display_name}`} person={person} />)}</tbody></table>}{below}

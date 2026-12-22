@@ -1,6 +1,6 @@
 {
   "id": "empty",
-  "description": "An empty Waypoint inbox: every page shows its empty-state sentence.",
+  "description": "No saved character data on this PC: every page shows its K empty state with one Check again action and never asks for a Waypoint file.",
   "provenance": "synthetic",
   "clock": "2026-12-07T18:00:00Z",
   "browser_timezone": "Pacific/Kiritimati",
@@ -9,24 +9,54 @@
     {
       "id": "raid",
       "nav": "Raid readiness",
-      "wait_for": "No raid readiness yet.",
+      "wait_for": "No raid readiness yet",
       "fixtureless": true,
       "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
       "expect": [
         {"block": ["RAID READINESS", null],
-         "contains": ["No raid readiness yet. Put the raid-readiness file from Waypoint in your Waypoint inbox folder."]}
+         "contains": ["Read from your saved character data. Kitguide only reads it and never acts in the game.", "No raid readiness yet",
+                      "Kitguide has no saved raid readiness data for your characters on this PC yet.", "Check again"],
+         "absent": ["waypoint"]}
       ]
     },
     {
       "id": "professions",
       "nav": "Professions",
-      "wait_for": "No profession cooldowns yet.",
+      "wait_for": "No profession skills yet",
       "fixtureless": true,
       "expect": [
+        {"block": ["PROFESSIONS", null],
+         "contains": ["Read from your saved character data. Kitguide only reads it and never acts in the game."],
+         "absent": ["waypoint"]},
         {"block": ["Cooldowns", "Skills"],
-         "contains": ["No profession cooldowns yet. Put the cooldowns file from Waypoint in your Waypoint inbox folder."]},
+         "contains": ["No profession cooldowns yet", "Kitguide has no saved profession cooldowns for your characters on this PC yet.", "Check again"]},
         {"block": ["Skills", null],
-         "contains": ["No profession skills yet. Put the profession-skills file from Waypoint in your Waypoint inbox folder."]}
+         "contains": ["No profession skills yet", "Kitguide has no saved profession skills for your characters on this PC yet.", "Check again"]}
+      ]
+    },
+    {
+      "id": "today",
+      "nav": "Today",
+      "wait_for": "No character data yet",
+      "fixtureless": true,
+      "expect": [
+        {"block": ["Coach", null],
+         "contains": ["Today", "No character data yet",
+                      "Kitguide has no saved data for your characters on this PC yet, so there is no coach prompt to copy.", "Check again"],
+         "absent": ["waypoint"]}
+      ]
+    },
+    {
+      "id": "roster",
+      "nav": "Alt roster",
+      "wait_for": "No characters yet",
+      "fixtureless": true,
+      "expect": [
+        {"block": ["Your alts", null],
+         "contains": ["Read from your profession skills file. Kitguide only reads your saved character data and never acts in the game."]},
+        {"block": ["No characters yet", null],
+         "contains": ["No characters yet", "Kitguide has no saved data for your characters on this PC yet, so the roster is empty.", "Check again"],
+         "absent": ["waypoint"]}
       ]
     }
   ]

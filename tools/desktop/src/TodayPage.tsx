@@ -48,8 +48,8 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
       <details><summary>Details</summary>{problem}</details><button onClick={onRetry}>Try again</button></div>
       : view === null ? <p role="status">Reading your profession skills file.</p>
-      : people.length === 0 ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No profession skills file yet'}</h2>
-        <p>{view.found ? 'Your profession skills file lists no characters.' : 'The coach prompt comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.'}</p>
+      : people.length === 0 ? <div className="empty compact" role="status"><div className="empty-symbol" aria-hidden="true">K</div><h2>{view.found ? 'No characters yet' : 'No character data yet'}</h2>
+        <p>{view.found ? 'Your profession skills file lists no characters.' : 'Kitguide has no saved data for your characters on this PC yet, so there is no coach prompt to copy.'}</p>
         <button onClick={onRetry}>Check again</button></div>
       : <>{failed.length > 0 ? <div className="notice error" role="alert"><p>Couldn't read your {failed.map(read => read.what).join(' and your ')}. Those sections say Unknown in the prompt (or are
           omitted when the 16 KB limit is reached{!guild && failed.some(read => read.what === 'guild sharing status') ? ', or while guild data is off' : ''}). Try again.</p>

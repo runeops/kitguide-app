@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ request }));
+// No DOM here: SkillsSection runs on hook stand-ins (as in todayPage.test), its effects run by hand. SkillList has no hooks.
+const effects = vi.hoisted(() => [] as (() => unknown)[]);
+vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: unknown) => fn, useRef: (current: unknown) => ({ current }),
+  useEffect: (fn: () => unknown) => { effects.push(fn); }, useState: (init: unknown) => [init, () => {}] }));
 
-import { SkillList } from './SkillsSection';
+import SkillsSection, { SkillList } from './SkillsSection';
 import sectionSource from './SkillsSection.tsx?raw';
 import logicSource from './skills.ts?raw';
 import { historyRows, loadSkills } from './skills';
@@ -23,6 +28,12 @@ const view = (characters: SkillsCharacter[], extra: Partial<SkillsView> = {}): S
 const render = (characters: SkillsCharacter[]) => renderToStaticMarkup(<SkillList view={view(characters)} />);
 const between = (markup: string, from: string, to: string) => markup.slice(markup.indexOf(from), to ? markup.indexOf(to) : undefined);
 const cells = (markup: string) => [...markup.matchAll(/<td>([^<]*)<\/td>/g)].map(match => match[1]);
+type Button = ReactElement<{ onClick: () => void; children: ReactNode }>;
+const buttons = (node: ReactNode): Button[] => Array.isArray(node) ? node.flatMap(buttons)
+  : isValidElement<{ children?: ReactNode }>(node) ? (node.type === 'button' ? [node as Button] : buttons(node.props.children)) : [];
+const SECTION = '<section class="skills" aria-label="Profession skills">';
+const MISSING = '<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div><h2>No profession skills yet</h2>'
+  + '<p>Kitguide has no saved profession skills for your characters on this PC yet.</p><button>Check again</button></div>';
 
 describe('current skill', () => {
   it('shows each character with its professions, the max when saved and the update time in CT', () => {
@@ -79,16 +90,35 @@ describe('skill history', () => {
 
 describe('SkillList', () => {
   beforeEach(() => request.mockReset());
-  it('shows an empty state, not a crash, when nothing was read or the file lists nothing', () => {
-    expect(renderToStaticMarkup(<SkillList view={null} />)).toContain('No profession skills yet. Put the profession-skills file');
-    expect(renderToStaticMarkup(<SkillList view={view([], { found: false, name: '' })} />)).toContain('No profession skills yet');
-    expect(render([])).toContain('No profession skills are listed in this file.');
+  it('shows the loading line, the K missing state or the listed sentence, not a crash, when nothing was read or the file lists nothing', () => {
+    expect(renderToStaticMarkup(<SkillList view={null} />)).toBe(`${SECTION}<p role="status">Reading your profession skills file.</p></section>`);
+    const missing = renderToStaticMarkup(<SkillList view={view([], { found: false, name: '' })} />);
+    expect(missing).toBe(`${SECTION}${MISSING}</section>`);
+    expect(missing).not.toMatch(/waypoint|\bbox\b|inbox|kitguide data|owner/i);
+    expect(buttons(SkillList({ view: view([], { found: false }) })).map(button => button.props.children)).toEqual(['Check again']);
+    expect(render([])).toBe(`${SECTION}<p role="status">No profession skills are listed in this file.</p></section>`); // found, empty: no button
   });
-  it('shows the reason a file was refused, and a read failure from the bridge', () => {
+  it('shows the reason a file was refused, and a read failure from the bridge, with only the banner', () => {
     const refused = renderToStaticMarkup(<SkillList view={view([], { found: false, error: 'This file needs a newer Kitguide version.' })} />);
-    expect(refused).toContain('role="alert"');
-    expect(refused).toContain('No profession skills are listed');
-    expect(renderToStaticMarkup(<SkillList view={null} error="Profession skills could not be read: x" />)).toContain('could not be read: x');
+    expect(refused).toBe(`${SECTION}<div class="notice error" role="alert">This file needs a newer Kitguide version.</div></section>`);
+    const failed = renderToStaticMarkup(<SkillList view={null} error="Profession skills could not be read: x" />);
+    expect(failed).toContain('could not be read: x');
+    for (const html of [refused, failed]) expect(html).not.toMatch(/empty compact|listed in this file|Check again|Reading your/);
+  });
+  it('Check again is a native button that re-reads the skills view through the section\'s own load', async () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: () => {} });
+    request.mockResolvedValue(view([], { found: false }));
+    effects.length = 0;
+    const page = SkillsSection() as ReactElement<Parameters<typeof SkillList>[0]>;
+    effects.forEach(run => run());
+    expect([page.type, request.mock.calls]).toEqual([SkillList, [['skills_view']]]);
+    const [again] = buttons(SkillList({ ...page.props, view: view([], { found: false }) }));
+    again.props.onClick();
+    expect(request.mock.calls).toEqual([['skills_view'], ['skills_view']]);
+    listeners.focus();
+    expect(request.mock.calls).toHaveLength(3);
+    await Promise.resolve(); vi.unstubAllGlobals();
   });
   it('only ever asks the bridge for the read-only view', async () => {
     request.mockResolvedValue(view([]));

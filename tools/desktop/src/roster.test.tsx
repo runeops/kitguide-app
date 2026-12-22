@@ -100,7 +100,8 @@ describe('RosterList', () => {
       const labels = [...html.matchAll(/<(?:div class="eyebrow"|h1|h2|button|th scope="col")>([^<]*)</g)].map(m => m[1]);
       for (const text of labels) expect(text, label).toBe(text[0] + text.slice(1).toLowerCase()); // sentence case, never all caps
     }
-    expect(markup(null)).toContain('<div class="eyebrow">Your alts</div><h1>Alt roster</h1>');
+    expect(markup(null)).toContain('<div class="eyebrow">Your alts</div><h1>Alt roster</h1><p class="subtitle">Read from your profession skills file. '
+      + 'Kitguide only reads your saved character data and never acts in the game.</p>');
   });
   it('has a header of exactly Character, Gold, Last saved and Professions, and no Level column', () => {
     const html = markup(view([hide]));
@@ -109,7 +110,10 @@ describe('RosterList', () => {
   });
   it('offers one Check again action when the file is missing or lists no characters', () => {
     const missing = markup(view([], { found: false, name: '', generated_at: '' }));
-    expect(missing).toContain('<h2>No profession skills file yet</h2><p>The roster comes from the profession-skills file Waypoint saves in your Waypoint inbox folder.</p>');
+    const k = missing.slice(missing.indexOf('<div class="empty compact"'));
+    expect(k).toBe('<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div><h2>No characters yet</h2>'
+      + '<p>Kitguide has no saved data for your characters on this PC yet, so the roster is empty.</p><button>Check again</button></div></section>');
+    expect(k).not.toMatch(/waypoint|\bbox\b|inbox|kitguide data|owner/i);
     expect(markup(view([]))).toContain('<h2>No characters yet</h2><p>Your profession skills file lists no characters.</p>');
     for (const v of [view([], { found: false }), view([])]) {
       const found = buttons(list(v));

@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ request }));
+// No DOM here: the sections run on hook stand-ins (as in todayPage.test), their effects run by hand. CooldownList has no hooks.
+const effects = vi.hoisted(() => [] as (() => unknown)[]);
+vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: unknown) => fn, useRef: (current: unknown) => ({ current }),
+  useEffect: (fn: () => unknown) => { effects.push(fn); }, useState: (init: unknown) => [init, () => {}] }));
 
-import { CooldownList } from './CooldownList';
+import CooldownsSection, { CooldownList } from './CooldownList';
 import { PROFESSION_SECTIONS, ProfessionsView } from './ProfessionsPanel';
 import panelSource from './ProfessionsPanel.tsx?raw';
 import listSource from './CooldownList.tsx?raw';
@@ -19,6 +24,13 @@ const view = (rows: CooldownRow[], extra: Partial<CooldownsView> = {}): Cooldown
   ({ found: true, name: 'profession-cooldowns.json', generated_at: '2026-12-07T15:00:00Z', rows, error: '', ...extra });
 
 const NOW = 1796730000; // Mon 2026-12-07 14:00 CT... any fixed instant works; rows are placed around it.
+type Button = ReactElement<{ onClick: () => void; children: ReactNode }>;
+const buttons = (node: ReactNode): Button[] => Array.isArray(node) ? node.flatMap(buttons)
+  : isValidElement<{ children?: ReactNode }>(node) ? (node.type === 'button' ? [node as Button] : buttons(node.props.children)) : [];
+const SECTION = '<section class="cooldowns" aria-label="Profession cooldowns">';
+const MISSING = '<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div><h2>No profession cooldowns yet</h2>'
+  + '<p>Kitguide has no saved profession cooldowns for your characters on this PC yet.</p><button>Check again</button></div>';
+const list = (v: CooldownsView | null, error = '') => renderToStaticMarkup(<CooldownList nowSeconds={NOW} view={v} error={error} />);
 
 describe('formatCt', () => {
   it('shows Central time with a CT label in winter and summer', () => {
@@ -71,21 +83,40 @@ describe('CooldownList', () => {
     expect(markup.indexOf('Salt Shaker')).toBeLessThan(markup.indexOf('Arcanite'));
     expect(markup).toContain('scope="col"');
   });
-  it('shows an empty state, not a crash, when nothing was read or the file lists nothing', () => {
-    expect(renderToStaticMarkup(<CooldownList nowSeconds={NOW} view={null} />)).toContain('No profession cooldowns yet');
-    expect(renderToStaticMarkup(<CooldownList nowSeconds={NOW} view={view([], { found: false, name: '', generated_at: '' })} />)).toContain('No profession cooldowns yet');
-    const empty = renderToStaticMarkup(<CooldownList nowSeconds={NOW} view={view([])} />);
-    expect(empty).toContain('No profession cooldowns are listed');
+  it('shows the loading line, the K missing state or the listed sentence, not a crash, when nothing was read or the file lists nothing', () => {
+    expect(list(null)).toBe(`${SECTION}<p role="status">Reading your profession cooldowns file.</p></section>`);
+    const missing = list(view([], { found: false, name: '', generated_at: '' }));
+    expect(missing).toBe(`${SECTION}${MISSING}</section>`);
+    expect(missing).not.toMatch(/waypoint|\bbox\b|inbox|kitguide data|owner/i);
+    expect(buttons(CooldownList({ nowSeconds: NOW, view: view([], { found: false }) })).map(button => button.props.children)).toEqual(['Check again']);
+    const empty = list(view([]));
+    expect(empty).toBe(`${SECTION}<p role="status">No profession cooldowns are listed in this file.</p></section>`); // found, empty: no button
     expect(empty).not.toContain('<table');
   });
-  it('shows the reason a file was refused, and keeps the empty state', () => {
-    const markup = renderToStaticMarkup(<CooldownList nowSeconds={NOW} view={view([], { found: false, error: 'This file needs a newer Kitguide version.' })} />);
+  it('shows the reason a file was refused, with only the banner', () => {
+    const markup = list(view([], { found: false, error: 'This file needs a newer Kitguide version.' }));
     expect(markup).toContain('role="alert"');
     expect(markup).toContain('needs a newer Kitguide version');
-    expect(markup).toContain('No profession cooldowns are listed');
+    expect(markup).not.toMatch(/empty compact|listed in this file|Check again|Reading your/);
   });
-  it('shows a read failure from the bridge', () => {
-    expect(renderToStaticMarkup(<CooldownList nowSeconds={NOW} view={null} error="Profession cooldowns could not be read: x" />)).toContain('could not be read: x');
+  it('shows a read failure from the bridge, with only the banner', () => {
+    const markup = list(null, 'Profession cooldowns could not be read: x');
+    expect(markup).toBe(`${SECTION}<div class="notice error" role="alert">Profession cooldowns could not be read: x</div></section>`);
+  });
+  it('Check again is a native button that re-reads the cooldowns view through the section\'s own load', async () => {
+    const listeners: Record<string, () => void> = {};
+    vi.stubGlobal('window', { addEventListener: (name: string, fn: () => void) => { listeners[name] = fn; }, removeEventListener: () => {} });
+    request.mockResolvedValue(view([], { found: false }));
+    effects.length = 0;
+    const page = CooldownsSection({ nowSeconds: NOW }) as ReactElement<Parameters<typeof CooldownList>[0]>;
+    effects.forEach(run => run());
+    expect([page.type, request.mock.calls]).toEqual([CooldownList, [['cooldowns_view']]]);
+    const [again] = buttons(CooldownList({ ...page.props, view: view([], { found: false }) }));
+    again.props.onClick();
+    expect(request.mock.calls).toEqual([['cooldowns_view'], ['cooldowns_view']]);
+    listeners.focus();
+    expect(request.mock.calls).toHaveLength(3);
+    await Promise.resolve(); vi.unstubAllGlobals();
   });
   it('only ever asks the bridge for the read-only view', async () => {
     request.mockResolvedValue(view([]));
@@ -95,13 +126,13 @@ describe('CooldownList', () => {
 });
 
 describe('Professions panel', () => {
-  it('renders Cooldowns then Skills, each under its own heading with its own empty state', () => {
+  it('renders Cooldowns then Skills, each under its own heading with its own loading line', () => {
     expect(PROFESSION_SECTIONS.map(section => [section.id, section.title])).toEqual([['cooldowns', 'Cooldowns'], ['skills', 'Skills']]);
     const markup = renderToStaticMarkup(<ProfessionsView sections={PROFESSION_SECTIONS} nowSeconds={NOW} />);
-    expect(markup).toContain('<h1>Professions</h1>');
+    expect(markup).toContain('<h1>Professions</h1><p class="subtitle">Read from your saved character data. Kitguide only reads it and never acts in the game.</p>');
     expect(markup.match(/<h2/g)).toHaveLength(2);
-    const order = ['>Cooldowns</h2>', 'aria-label="Profession cooldowns"', 'No profession cooldowns yet', '>Skills</h2>',
-      'aria-label="Profession skills"', 'No profession skills yet'].map(text => markup.indexOf(text));
+    const order = ['>Cooldowns</h2>', 'aria-label="Profession cooldowns"', 'Reading your profession cooldowns file.', '>Skills</h2>',
+      'aria-label="Profession skills"', 'Reading your profession skills file.'].map(text => markup.indexOf(text));
     expect(order.every((index, i) => index > -1 && (i === 0 || index > order[i - 1]))).toBe(true);
   });
   it('shows each registered section under its own heading, in registry order', () => {
