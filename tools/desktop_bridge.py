@@ -18,7 +18,7 @@ import sys
 from threading import Event, Lock, Thread, current_thread
 from uuid import uuid4
 
-from addon_files import LinkedPath, StewardError, read_json, safe_path, write_json, is_link
+from addon_files import LinkedPath, StewardError, canonical_path, read_json, safe_path, same_path, write_json, is_link
 from addon_workflow import Workflow, identity, recovery_status, undo_history, undo_preview
 from portable_steward.library import Game, Library, exclusive, require
 from portable_steward import publishers
@@ -41,6 +41,12 @@ STOPPED = ("Kitguide couldn't copy your data from its old folder, so it can't op
 READ_ACTIONS = {"snapshot", "export_collection", "preview_collection", "discover_existing", "feature_snapshot", "feature_export",
                 "waypoint_inbox", "guild_sharing_status", "guild_pairing_status", "cooldowns_view", "skills_view",
                 "raid_readiness_view", "guild_consent_status", "guild_consent_preview", "guild_forget_status"}
+# Local reads (and choose_game, which finds the game itself) that never refresh the saved game's build first.
+REFRESH_EXEMPT = frozenset({"coach_shared_log_append", "coach_shared_log_view", "job_status", "guild_sharing_status",
+                            "guild_pairing_status", "guild_pairing_begin_url", "guild_consent_status", "guild_consent_preview",
+                            "guild_forget_status", "guild_forget", "guild_forget_clear_local", "guild_matrix_view",
+                            "waypoint_inbox", "cooldowns_view", "skills_view", "raid_readiness_view", "cancel_update",
+                            "change_history", "storage_summary", "job_notes", "browser_preference", "choose_game"})
 
 
 def now():
@@ -95,6 +101,7 @@ class Desktop:
         self.brief_path = self.home / "desktop-brief.json"
         self.config = read_json(self.config_path) if self.config_path.exists() else {}
         self.library = None
+        self._game_stamp = None  # _stamp() when library.game was last found; None means "find it again"
         self.installation_state = "not_selected"
         self.startup_error = ""
         self.job = read_json(self.job_path) if self.job_path.exists() else None
@@ -125,6 +132,50 @@ class Desktop:
             else:
                 self.library = Library(self.home, game)
                 self.installation_state = "connected"
+            if channel == "desktop":
+                self._game_stamp = self._stamp()
+
+    def _stamp(self):
+        """(mtime_ns, size) of the Wow.exe and .build.info Game.find reads for the saved spelling, located as it
+        locates them; None when either cannot be resolved or read. Never PowerShell, never a write."""
+        try:
+            root = canonical_path(self.config["game"], must_exist=False)
+            if root.name.casefold() != "_forever_":
+                root = canonical_path(root / "_forever_", must_exist=False)
+            files = (safe_path(root / "Wow.exe").stat(), safe_path(root.parent / ".build.info").stat())
+            return tuple((item.st_mtime_ns, item.st_size) for item in files)
+        except Exception:  # OSError, StewardError (LinkedPath, PathUnavailable), ValueError, TypeError: changed
+            return None
+
+    def _refresh_game(self, action):
+        """Idle only: adopt a new build of the saved installation (a WoW Forever patch), so it needs no Change
+        installation. Never during an action, so the same_installation() guards inside each one stay strict."""
+        if (self.channel != "desktop" or not self.config.get("game") or action in REFRESH_EXEMPT
+                or current_thread() is self._worker or (self._worker is not None and self._worker.is_alive())):
+            return
+        with self._job_lock:
+            if self._waiting_job():
+                return
+        stamp = self._stamp()
+        if self.installation_state == "connected" and self.library is not None and stamp is not None and stamp == self._game_stamp:
+            return
+        self._game_stamp = stamp
+        try:
+            found = Game.find(self.config["game"])
+        except Exception as error:  # Mid-patch or gone: kept as saved, reported like a failed startup.
+            self.installation_state, self.startup_error = "unavailable", str(error)
+            return
+        if self.library is None:
+            self.library = Library(self.home, found)
+        else:
+            try:
+                same = same_path(found.root, self.library.game.root)
+            except StewardError:
+                same = found.root == self.library.game.root
+            if not same:
+                return
+            self.library.game = found  # The same Library: its file and relocation state are kept.
+        self.installation_state, self.startup_error = "connected", ""
 
     def connection_state(self):
         # The dashboard adapter supplies an already selected native library directly.
@@ -751,6 +802,7 @@ class Desktop:
         # KG-01c: the folder as selected, as before KG-01c, so a restart opens the same library (Library.__init__).
         self.config["game"] = game.selected or str(game.root)
         write_json(self.config_path, self.config)
+        self._game_stamp = self._stamp()
         self.startup_error = ""
         return self.snapshot()
 
@@ -1195,6 +1247,7 @@ class Desktop:
         return self._start_job("update", selection, **options)
 
     def request(self, action, payload):
+        self._refresh_game(action)  # Before the unavailable gate: a stuck engine reconnects on its next request.
         if action in {"coach_shared_log_append", "coach_shared_log_view"}:
             import coach_shared_log  # What Kitguide shared: engine home only, never blocked by the game or a job, never the job record
             return coach_shared_log.append(self.home, payload) if action.endswith("append") else coach_shared_log.view(self.home)
