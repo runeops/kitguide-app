@@ -135,13 +135,17 @@ class Desktop:
             if channel == "desktop":
                 self._game_stamp = self._stamp()
 
+    @staticmethod
+    def _forever_root(location):
+        """The root Game.find resolves `location` to: the WoW folder or its _forever_ folder, in any spelling."""
+        root = canonical_path(location, must_exist=False)
+        return root if root.name.casefold() == "_forever_" else canonical_path(root / "_forever_", must_exist=False)
+
     def _stamp(self):
         """(mtime_ns, size) of the Wow.exe and .build.info Game.find reads for the saved spelling, located as it
         locates them; None when either cannot be resolved or read. Never PowerShell, never a write."""
         try:
-            root = canonical_path(self.config["game"], must_exist=False)
-            if root.name.casefold() != "_forever_":
-                root = canonical_path(root / "_forever_", must_exist=False)
+            root = self._forever_root(self.config["game"])
             files = (safe_path(root / "Wow.exe").stat(), safe_path(root.parent / ".build.info").stat())
             return tuple((item.st_mtime_ns, item.st_size) for item in files)
         except Exception:  # OSError, StewardError (LinkedPath, PathUnavailable), ValueError, TypeError: changed
@@ -168,8 +172,8 @@ class Desktop:
         if self.library is None:
             self.library = Library(self.home, found)
         else:
-            try:
-                same = same_path(found.root, self.library.game.root)
+            try:  # A startup placeholder keeps the saved spelling as its root: the WoW folder is its _forever_.
+                same = same_path(found.root, self._forever_root(self.library.game.root))
             except StewardError:
                 same = found.root == self.library.game.root
             if not same:

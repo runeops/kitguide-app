@@ -9,9 +9,13 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from hashlib import sha256
+import json
+
 from addon_files import StewardError, canonical_path, write_json
+from addon_workflow import Workflow, identity
 from desktop_bridge import Desktop
-from portable_steward.library import Game
+from portable_steward.library import Game, Library
 
 OLD, NEW, NEWER = "1.60.1.70938", "1.60.2.71001", "1.60.3.71002"
 
@@ -95,6 +99,27 @@ class GameBuildRefreshTests(unittest.TestCase):
         self.assertEqual(snapshot["game"]["build"], NEW)
         self.assertIs(app.library, placeholder)
         self.assertEqual(app.config["game"], str(self.forever))
+
+    def test_saved_wow_folder_placeholder_reconnects_to_its_forever_child(self):
+        self.error = "The installed executable and Battle.net metadata must agree on an active WoW Forever build."
+        app = self.open(game=str(self.wow))  # saved as the WoW folder: the placeholder's root is that folder
+        placeholder = app.library
+        self.assertEqual((app.installation_state, placeholder.game.root), ("unavailable", self.wow))
+        self.error = None
+        self.patch_client()
+        snapshot = app.request("snapshot", {})
+        self.assertEqual((snapshot["installation_state"], snapshot["startup_error"]), ("connected", ""))
+        self.assertEqual((snapshot["game"]["build"], app.config["game"]), (NEW, str(self.wow)))
+        self.assertIs(app.library, placeholder)
+        self.assertEqual(app.library.game.root, canonical_path(self.forever))
+        # After its read(), the placeholder uses the same collection file a normal startup would use.
+        self.assertEqual(app.library.file, Library(self.home, Game.find(str(self.wow))).file)
+        other = self.root / "Other" / "_forever_"  # a different folder is still refused for the placeholder
+        other.mkdir(parents=True)
+        self.found_root = canonical_path(other)
+        app.library.game, app.installation_state = Game(self.wow, ""), "unavailable"
+        self.assertEqual(app.request("snapshot", {})["installation_state"], "unavailable")
+        self.assertEqual(app.library.game.root, self.wow)
 
     def test_no_library_at_startup_gets_one_and_wrong_types_never_raise(self):
         app = self.open(game=5)
@@ -202,8 +227,24 @@ class GameBuildRefreshTests(unittest.TestCase):
     def test_old_build_records_and_in_operation_guards_still_refuse(self):
         app = self.open()
         old_record = app.library.recovery_target()
+        plan = {"action": "remove", "before": {}, "bytes": 0, "folders": [], **old_record}
+        plan["id"] = identity(plan)
+        workflow = Workflow(app.library)
+        write_json(workflow.home / f"{plan['id']}.json", plan)
+        self.assertEqual(workflow.load(plan["id"])["build"], OLD)
+        token = "a" * 32
+        receipt = {**old_record, "action": "remove", "before": {}, "after": {}, "packages_before": {}, "packages_after": {}}
+        (self.home / "recovery" / token).mkdir(parents=True)
+        raw = json.dumps(receipt).encode()
+        (self.home / "recovery" / token / "receipt.json").write_bytes(raw)
+        proof = {"id": token, "sha256": sha256(raw).hexdigest()}
+        self.assertIsNotNone(app.library.completed_record(token, proof["sha256"]))
         self.patch_client()
         app.request("snapshot", {})
+        with self.assertRaisesRegex(StewardError, "This plan changed. Review the action again."):
+            workflow.load(plan["id"])
+        with self.assertRaisesRegex(StewardError, "its receipt could not be verified"):
+            app.library.validate_undo({"pending": [], "completed_history": [proof]}, token)
         self.assertFalse(app.library.recorded_target(old_record))
         self.assertTrue(app.library.recorded_target(app.library.recovery_target()))
         self.version = NEWER  # a patch lands mid-operation; the idle refresh never runs inside one
