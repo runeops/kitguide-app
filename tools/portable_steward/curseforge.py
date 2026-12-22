@@ -25,7 +25,8 @@ class BrowserPublisher:
         self.rows = {}
         self.recorded = set()
         options = self.home / "browser-preference.json"
-        self.preferred = read_json(options).get("browser") if options.exists() else None
+        # A shared build never starts a browser, so it reads no browser preference (not even a corrupt one).
+        self.preferred = None if SHARED_BUILD else (read_json(options).get("browser") if options.exists() else None)
         self.session = PublisherSession(self.home, self.preferred)
 
     def close(self):

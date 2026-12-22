@@ -106,6 +106,19 @@ class GateTests(unittest.TestCase):
                 self.assertTrue(str(caught.exception))
         self.assertFalse(destination.exists())
 
+    def test_construction_reads_no_browser_preference_even_a_corrupt_one(self):
+        self.assertIsNone(self.publisher.preferred)
+        (self.home / "browser-preference.json").write_text("{not json", encoding="utf-8")
+        publisher = BrowserPublisher(self.home)
+        with patch("portable_steward.curseforge.read_json", side_effect=AssertionError("preference read")):
+            publisher = BrowserPublisher(self.home)
+        self.assertEqual((publisher.preferred, publisher.session.preferred), (None, None))
+        with self.assertRaises(StewardError):
+            publisher.resolve({"source": aw13.CF_OLD})
+        shared_build(self, False)  # The owner build still reads it, so a corrupt file fails as at base.
+        with self.assertRaises(ValueError):
+            BrowserPublisher(self.home)
+
     def test_close_of_a_session_that_never_ran_launches_nothing(self):
         self.publisher.close()
         self.assertTrue(self.publisher.session.closed)
