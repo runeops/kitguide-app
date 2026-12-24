@@ -12,7 +12,7 @@
   "builder": {
     "account_sha256": "049061b1fea38c6cc8617b24726483d5ce4009b38d6b917cc01edb9f1c32a8e5",
     "profile_path": "C:\\Users\\builder",
-    "home_path": "C:\\Users\\builder\\AppData\\Local\\io.addonwell.desktop",
+    "home_path": "C:\\Users\\builder\\AppData\\Local\\io.kitguide.desktop",
     "local_data_path": "C:\\Users\\builder\\AppData\\Local",
     "roaming_data_path": "C:\\Users\\builder\\AppData\\Roaming",
     "game_installation_paths": [
@@ -22,7 +22,7 @@
   "recipient": {
     "account_sha256": "2b1786948336eec0505bbf4a51126dcdb7c3fadce4734d76bfc2a92d3dd60830",
     "profile_path": "C:\\Users\\friend",
-    "home_path": "C:\\Users\\friend\\AppData\\Local\\io.addonwell.desktop",
+    "home_path": "C:\\Users\\friend\\AppData\\Local\\io.kitguide.desktop",
     "local_data_path": "C:\\Users\\friend\\AppData\\Local",
     "roaming_data_path": "C:\\Users\\friend\\AppData\\Roaming"
   },

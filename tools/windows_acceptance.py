@@ -16,7 +16,7 @@ Invariant table (one enforcing function per row):
 | (a3) facts corroborated | versions, bytes_unchanged, retained copy, launches, challenged/helper/imported disagree with the artifact; install/update/recovery with an empty (or, for install/update, unchanged) after listing; an Update All with no pending update, a pending addon left below its expected version, or an updated set other than the pending set (all_updated); listing outside its subject's folders; retained copy outside the folders its transaction wrote; protected/unknown folder that is also managed or written by any transaction | fact_contradicts_evidence / evidence_wrong_subject | derived_facts, all_updated, folder_problems |
 | (a5) one transaction per claim | install/update/recovery receipt and folder_hashes (or the cold launch_log and its update_all receipt) about different transactions; folder_hashes about another addon or operation; an installed/recovered listing whose folders differ from those its transaction wrote; a single-addon update receipt on the cold case (evidence_wrong_subject); launch_log updates completed before its receipt did; protected/unknown folder_hashes naming a transaction no verified receipt records; one transaction_id on differing receipts; transaction_id missing | evidence_transaction_mismatch (missing: evidence_content_invalid) | transaction_problems, transaction_index |
 | (a4) provenance | fixture or harness_partial receipt | provenance_not_recipient_run | provenance_unmet |
-| (b) inherited state, credentials | ANY entry (or the folder itself) in the four app folders, or a leftover Addonwell install folder beside a product folder; a leftover Kitguide, Addonwell or geckodriver browser runtime in the recipient's temp folders; unscanned folder; scan roots not exactly the four folders derived from the recorded local/roaming data (aliased, swapped, nested, elsewhere); home not local\\io.addonwell.desktop; env name outside the standard Windows set; credential files; Credential Manager output other than exactly a header and `* NONE *`, or not read; a Windows Vault .vcrd (directly in Vault or in a vault folder); ANY browser profile root (Firefox/LibreWolf/Waterfox/Opera folders, Chrome*/Edge*/Brave-Browser*/Chromium/Vivaldi User Data, derived from the recorded local/roaming data) existing at all as a folder, file, link or junction; a location whose existence cannot be determined, including a scanned folder (or a parent) that is a dangling link/junction (?unreadable) or a file where a folder belongs (?not-a-folder); scan content differs from the receipt | inherited_records / credentials_present / environment_without_evidence | isolation_unmet, record_roots, contradictions, scan_inherited, scan_credentials, scan_browser_roots, scan_vault, _entries, _exists |
+| (b) inherited state, credentials | ANY entry (or the folder itself) in the four app folders, or a leftover Addonwell install folder beside a product folder or old app-ID folder (io.addonwell.desktop) beside an app folder; a leftover Kitguide, Addonwell or geckodriver browser runtime in the recipient's temp folders; unscanned folder; scan roots not exactly the four folders derived from the recorded local/roaming data (aliased, swapped, nested, elsewhere); home not local\\io.kitguide.desktop; env name outside the standard Windows set; credential files; Credential Manager output other than exactly a header and `* NONE *`, or not read; a Windows Vault .vcrd (directly in Vault or in a vault folder); ANY browser profile root (Firefox/LibreWolf/Waterfox/Opera folders, Chrome*/Edge*/Brave-Browser*/Chromium/Vivaldi User Data, derived from the recorded local/roaming data) existing at all as a folder, file, link or junction; a location whose existence cannot be determined, including a scanned folder (or a parent) that is a dangling link/junction (?unreadable) or a file where a folder belongs (?not-a-folder); scan content differs from the receipt | inherited_records / credentials_present / environment_without_evidence | isolation_unmet, record_roots, contradictions, scan_inherited, scan_credentials, scan_browser_roots, scan_vault, _entries, _exists |
 | (c) Codex absent | codex as a word in an installed-package inventory: current-user AppX, all-users AppX (unread when not elevated and no elevated inventory was supplied), Uninstall keys (HKLM, WOW6432Node, HKCU), Get-Package, winget list; an inventory not supplied (None), unparseable (an AppX row without a non-blank Name or PackageFamilyName, a Get-Package row without Name, a winget data row with no name/id token, an Uninstall hive or entry that is not a list of (non-blank subkey, values) pairs), or a hive that cannot be opened; an empty AppX inventory; Get-Package/winget that exist but fail or time out (absent commands are recorded in absent_inventories, not findings); codex in any process/user/system PATH entry; unreadable, relative or unexpanded entry; CODEX_*/OPENAI_* env; profile .codex, %CODEX_HOME% or the npm global node_modules\\@openai\\codex existing or undeterminable | codex_present | codex_unmet, scan_codex, read_inventory |
 | (d) protected/unknown survival | passed without bytes_unchanged: true; fact as "true"; unknown fact key | receipt invalid | check_facts |
 | (e) challenged Chrome/Edge | challenged route claims passed; passed/limited route without a challenged fact; challenge shown only by an artifact; challenged without challenge_observation; supported route without a clean browser_download_receipt | invalid if passed while challenged or unrecorded; challenged = claim OR any verified artifact; limited never blocks or counts as supported | check_route, case_unmet, route_report |
@@ -1208,12 +1208,14 @@ def sharing_report(receipt):
 
 # ---------------------------------------------------------------- environment scans (rows b, c)
 
-APP_ID = "io.addonwell.desktop"
+APP_ID = "io.kitguide.desktop"
 # Tauri puts the installed app under %LOCALAPPDATA%/<productName> (and the roaming twin). The identifier
-# (APP_ID) is the app-data folder and is unchanged. The productName is now Kitguide; a leftover Addonwell
-# install folder is still inherited state (scanned in scan_inherited, not a fifth schema root).
+# (APP_ID) is the app-data folder; it moved from the old app ID, whose folder beside an app folder is inherited state.
+# The productName is now Kitguide; a leftover Addonwell install folder is inherited state too. Both are scanned in
+# scan_inherited, never as a fifth schema root.
 PRODUCT_INSTALL = "Kitguide"
 LEGACY_INSTALLS = ("Addonwell",)
+LEGACY_APP_IDS = ("io.addonwell.desktop",)
 # Standard Windows (and Windows Terminal/PowerShell) variables. Any other name might hold a credential.
 BENIGN_ENV = frozenset("""ALLUSERSPROFILE APPDATA COMMONPROGRAMFILES COMMONPROGRAMFILES(X86) COMMONPROGRAMW6432 COMPUTERNAME
     COMSPEC DRIVERDATA HOMEDRIVE HOMEPATH LOCALAPPDATA LOGONSERVER NUMBER_OF_PROCESSORS ONEDRIVE ONEDRIVECONSUMER OS PATH
@@ -1317,17 +1319,20 @@ def scan_inherited(roots, temps=None):
         names, problem = _entries(root) if os.path.isdir(root) and not os.path.islink(root) else ([], None)
         found |= _shown(f"file:{label}", names)
         found |= {f"file:{label}?{problem}"} if problem else set()
-    # A prior Addonwell install folder next to the current Kitguide product folder is inherited state.
-    # It is not a fifth schema root: the receipt still names exactly the four derived folders.
-    for label in ("local_addonwell", "roaming_addonwell"):
+    # A prior Addonwell install folder next to the current Kitguide product folder, and the old app ID's data folder
+    # next to an app folder, are inherited state (listed, never opened or written). Not a fifth schema root: the
+    # receipt still names exactly the four derived folders.
+    beside = {"app_local": LEGACY_APP_IDS, "app_roaming": LEGACY_APP_IDS,
+              "local_addonwell": LEGACY_INSTALLS, "roaming_addonwell": LEGACY_INSTALLS}
+    for label, legacies in beside.items():
         root = roots.get(label)
         if not root:
             continue
         # os.path, not ntpath: roots in tests (and a live scan) are real filesystem paths.
         parent = os.path.dirname(root)
-        for legacy in LEGACY_INSTALLS:
-            if legacy == PRODUCT_INSTALL:
-                continue  # would be the current product folder, already scanned as this root
+        for legacy in legacies:
+            if legacy in (APP_ID, PRODUCT_INSTALL):
+                continue  # would be the current folder, already scanned as this root
             path = os.path.join(parent, legacy)
             found |= _presence(f"file:legacy_{label}", path)
             if _exists(path):

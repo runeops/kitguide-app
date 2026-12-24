@@ -29,7 +29,7 @@ class WindowsPathTests(RunTest):  # row (f1)
 
     def test_nesting_overlaps_in_either_direction(self):
         self.assertTrue(wa.paths_overlap("C:\\Users\\builder\\Friend data", "C:\\Users\\builder"))
-        self.assertTrue(wa.paths_overlap("C:\\Users\\builder", "c:\\users\\BUILDER\\AppData\\Local\\io.addonwell.desktop"))
+        self.assertTrue(wa.paths_overlap("C:\\Users\\builder", "c:\\users\\BUILDER\\AppData\\Local\\io.kitguide.desktop"))
 
     def test_distinct_paths_do_not_overlap(self):
         for first, second in (("C:\\Users\\friend", "C:\\Users\\builder"), ("C:\\Users\\bob", "C:\\Users\\bobby"),
@@ -57,7 +57,7 @@ class WindowsPathTests(RunTest):  # row (f1)
         self.assertIn("installation_path_unverifiable", codes(verdict))
 
     def test_a_recipient_nested_in_the_builder_profile_is_the_same_path_and_caps_every_tier(self):
-        receipt = self.mutated(lambda r: r["recipient"].update(home_path="C:\\Users\\builder\\Friend\\io.addonwell.desktop"))
+        receipt = self.mutated(lambda r: r["recipient"].update(home_path="C:\\Users\\builder\\Friend\\io.kitguide.desktop"))
         verdict = self.gate(receipt)
         self.assertIn("same_path", codes(verdict))
         self.assertNotIn("same_account", codes(verdict))
@@ -90,7 +90,7 @@ class WindowsPathTests(RunTest):  # row (f1)
         for value, code in ((None, "installation_not_recorded"), ("D:\\Games\\WOW~1\\_retail_", "installation_path_unverifiable"),
                             ("C:\\Users\\builder\\Games\\_retail_", "installation_in_builder_paths"),
                             ("C:\\Users\\friend\\Games\\_retail_", "installation_in_recipient_paths"),
-                            ("c:/users/friend/appdata/local/io.addonwell.desktop/game", "installation_in_recipient_paths"),
+                            ("c:/users/friend/appdata/local/io.kitguide.desktop/game", "installation_in_recipient_paths"),
                             ("C:\\", "installation_in_builder_paths")):
             with self.subTest(value=value):
                 verdict = self.gate(self.mutated(lambda r: r.update(installation_path=value)))
@@ -227,16 +227,16 @@ class ScanTests(unittest.TestCase):  # rows (b), (c) collectors
     def test_record_roots_cover_all_four_app_folders(self):
         local, roaming = "C:\\Users\\friend\\AppData\\Local", "C:\\Users\\friend\\AppData\\Roaming"
         roots = wa.record_roots({"local_data_path": local, "roaming_data_path": roaming})
-        self.assertEqual(roots, {"app_local": "C:\\Users\\friend\\AppData\\Local\\io.addonwell.desktop",
-                                 "app_roaming": "C:\\Users\\friend\\AppData\\Roaming\\io.addonwell.desktop",
+        self.assertEqual(roots, {"app_local": "C:\\Users\\friend\\AppData\\Local\\io.kitguide.desktop",
+                                 "app_roaming": "C:\\Users\\friend\\AppData\\Roaming\\io.kitguide.desktop",
                                  "local_addonwell": "C:\\Users\\friend\\AppData\\Local\\Kitguide",
                                  "roaming_addonwell": "C:\\Users\\friend\\AppData\\Roaming\\Kitguide"})
         self.assertEqual(wa.record_roots({"local_data_path": "\\\\srv\\redirected\\friend", "roaming_data_path": roaming})["app_local"],
-                         "\\\\srv\\redirected\\friend\\io.addonwell.desktop")  # redirected folders are derived, not assumed
+                         "\\\\srv\\redirected\\friend\\io.kitguide.desktop")  # redirected folders are derived, not assumed
 
     def test_record_roots_refuse_aliased_nested_or_unverifiable_locations(self):
         local = "C:\\Users\\friend\\AppData\\Local"
-        for roaming in (local, "c:/users/FRIEND/appdata/local/", local + "\\io.addonwell.desktop", local + "\\Addonwell\\x",
+        for roaming in (local, "c:/users/FRIEND/appdata/local/", local + "\\io.kitguide.desktop", local + "\\Addonwell\\x",
                         "C:\\Users\\FRIEND~1\\AppData\\Roaming", "Roaming", "", None, []):
             with self.subTest(roaming=roaming):
                 self.assertEqual(wa.record_roots({"local_data_path": local, "roaming_data_path": roaming}), {})
@@ -260,7 +260,7 @@ class ScanTests(unittest.TestCase):  # rows (b), (c) collectors
 
     def test_record_roots_accept_the_normal_layout_under_one_profile(self):
         identity = {"profile_path": "C:\\Users\\x", "local_data_path": "C:\\Users\\x\\AppData\\Local",
-                    "roaming_data_path": "C:\\Users\\x\\AppData\\Roaming", "home_path": "C:\\Users\\x\\AppData\\Local\\io.addonwell.desktop"}
+                    "roaming_data_path": "C:\\Users\\x\\AppData\\Roaming", "home_path": "C:\\Users\\x\\AppData\\Local\\io.kitguide.desktop"}
         roots = wa.record_roots(identity)  # the profile contains both data paths and the home sits under local
         self.assertEqual(sorted(roots), sorted(wa.ROOT_LABELS))
         self.assertTrue(wa.same_path(roots["app_local"], identity["home_path"]))

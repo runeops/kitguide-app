@@ -62,7 +62,7 @@ Each evidence reference is `{path, sha256, kind}`. These are the kinds:
 |---|---|---|
 | `screen_capture` | PNG, JPEG or WebP, at least 200×150 pixels and 4 KiB, at most 64 MiB | Structure. PNG: every chunk's length and CRC, `IHDR` first with a valid format, consecutive `IDAT`s that inflate to exactly the size `IHDR` implies with valid filter types, not blank (every pixel byte one value), `IEND` last with nothing after it. JPEG: every marker segment's length, one frame header, scans with non-zero data, `EOI` at the end. WebP: RIFF size equals the file size, chunks tile the file, `VP8`/`VP8L`/`VP8X` first, non-zero image data. |
 | `screen_recording` | MP4/MOV, or WebM/MKV, at least 64 KiB | Structure, streamed. MP4/MOV: top-level boxes (32- or 64-bit sizes) tile the whole file, `ftyp` first, one `moov` whose children tile it, whose `mvhd` duration is positive and which has at least one video track (a `trak` whose one `mdia` holds one `hdlr` with handler type `vide`), and an `mdat` that is not empty or all zero. WebM/MKV: EBML header with DocType `webm` or `matroska`, then one `Segment` to the end of the file with exactly one `Tracks` element (at most 1 MiB) holding a `TrackEntry` whose one `TrackType` is 1 (video), and `Cluster` blocks that carry non-zero frame data. Sound alone, or no track at all, is not a screen recording. |
-| `environment_scan` | JSON | Account hash, profile, home, local-data and roaming-data paths equal the receipt's `recipient`. The home is `<local data>\io.addonwell.desktop`. Its `roots` name exactly the four app folders the gate derives from the recorded local and roaming data paths (see "No inherited state"). `inherited_records`, `credentials` and `codex` equal the receipt's `environment`. `absent_inventories` lists the optional inventory commands (`get-package`, `winget`) that do not exist on the machine. |
+| `environment_scan` | JSON | Account hash, profile, home, local-data and roaming-data paths equal the receipt's `recipient`. The home is `<local data>\io.kitguide.desktop`. Its `roots` name exactly the four app folders the gate derives from the recorded local and roaming data paths (see "No inherited state"). `inherited_records`, `credentials` and `codex` equal the receipt's `environment`. `absent_inventories` lists the optional inventory commands (`get-package`, `winget`) that do not exist on the machine. |
 | `engine_exchange` | JSON | At least one exchange. Each has at least one request, its replies and the exit code. Every request and reply line is a JSON object. |
 | `transaction_receipt` | JSON | `transaction_id` (32 lowercase hex, naming this one engine transaction), `operation` (install, update, recover, update_all), `installation_path`, `addon`, `expected_version` and `installed_version`, `receipt_id`, `outcome`, `completed_at`, `retained` copy hashes (installation-relative names inside the folders it wrote), `folders` (the `Interface/AddOns` folder names the transaction wrote: created, replaced or removed; at least one, each a single plain name, none repeated case-insensitively), `pending_updates` and `updated_addons` (see "Update All" below; both `[]` for install, update and recover) |
 | `folder_hashes` | JSON | `transaction_id`, `addon` and `operation` of the transaction the listings were taken around, `subject` (installed_addon, protected_project, unknown_content, recovered_addon), `installation_path`, `before` and `after` listings of file to sha256. File names are relative to the installation, such as `Interface/AddOns/MyProject/MyProject.toc` or `WTF/Config.wtf`. They use `/`, with no `..`, drive, stream or trailing-dot parts, and no two names that differ only in case. |
@@ -165,7 +165,7 @@ The gate also requires all of the following:
   A shared installation relaxes nothing else. The run still needs a different account, separate
   recipient paths, no inherited state, clean credentials, no Codex and run-bound evidence.
 * **No inherited state.** There is no name allowlist. Four folders are scanned:
-  `%LOCALAPPDATA%\io.addonwell.desktop` (the app home), `%APPDATA%\io.addonwell.desktop`,
+  `%LOCALAPPDATA%\io.kitguide.desktop` (the app home), `%APPDATA%\io.kitguide.desktop`,
   `%LOCALAPPDATA%\Kitguide` and `%APPDATA%\Kitguide` (the product folders). The gate derives these
   from the receipt's recorded `local_data_path` and `roaming_data_path`. The scan must name each of
   them, in any equal Windows form, under its own label. A missing, extra, swapped or relocated root
@@ -178,7 +178,9 @@ The gate also requires all of the following:
   per-user installer writes to `%LOCALAPPDATA%\Kitguide`. A leftover `%LOCALAPPDATA%\Addonwell` or
   `%APPDATA%\Addonwell` install folder from an earlier Addonwell build, beside a product folder, is
   inherited state too. The scan reports it as `legacy_local_addonwell` or
-  `legacy_roaming_addonwell`; it is not a fifth root. Some browser runtimes live in the temp folder
+  `legacy_roaming_addonwell`; it is not a fifth root. On a clean account a leftover `io.addonwell.desktop`
+  folder (app data from before the app ID moved) beside either app folder is inherited state too,
+  reported as `legacy_app_local` or `legacy_app_roaming`. Some browser runtimes live in the temp folder
   instead. The harness scans `<local data>\Temp` (derived from the recorded identity), `%TEMP%` and
   `%TMP%`. A leftover geckodriver Firefox profile (`rust_mozprofile*`), update-check session
   (`forever-update-check-*`) or earlier harness folder (`kitguide-*`, or `addonwell-*` from an
