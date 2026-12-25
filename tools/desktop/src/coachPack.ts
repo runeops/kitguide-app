@@ -3,7 +3,7 @@ import type { SkillsCharacter, SkillsView } from './skills';
 import { formatGoldShort, latestGold, professionText } from './roster';
 import { formatCt } from './cooldowns';
 import { ageLabel } from './age';
-import { contextSectionRecords, fitSections, type CoachContext, type CoachFactRef, type CoachGroup, type FactOrigin } from './coachContext';
+import { LEFT_OUT, contextSectionRecords, fitSections, type CoachContext, type CoachFactRef, type CoachGroup, type FactOrigin } from './coachContext';
 import type { SharedEntry } from './sharedLog.ts';
 
 // The one prepared coach turn (D-032, D-035): Copy prompt and In-App Chat both take this object, so they cannot drift.
@@ -95,7 +95,10 @@ export function chatRequestForTurn(turn: PreparedTurn, userQuestion?: string): C
 }
 
 // The "What Kitguide shared" entry straight from the compiled manifest, never by reading headings back out of the text.
+// trimmed alone follows the logged entry's own rule (the note's sentence anywhere in the copied text), so the two agree even
+// when a saved name holds that sentence; manifest.trimmed stays the compiler's answer until the log takes it from the turn.
 export function sharedEntryFromTurn(turn: PreparedTurn): SharedEntry {
   const { character, manifest } = turn.pack;
-  return { character, groups: [...manifest.groups], sources: manifest.sources.map(item => ({ ...item })), guild_included: manifest.groups.includes('guild'), trimmed: manifest.trimmed, bytes: manifest.bytes };
+  return { character, groups: [...manifest.groups], sources: manifest.sources.map(item => ({ ...item })), guild_included: manifest.groups.includes('guild'),
+    trimmed: turn.copy_text.includes(LEFT_OUT), bytes: manifest.bytes };
 }

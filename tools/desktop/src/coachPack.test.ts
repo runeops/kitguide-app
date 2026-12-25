@@ -106,6 +106,16 @@ describe('prepareTodayTurn', () => {
     expect([bytes(legacy(view, huge, NOW)) > CAP_BYTES, bytes(turn.copy_text) <= CAP_BYTES, turn.pack.manifest.trimmed, turn.copy_text.endsWith(`${LEFT_OUT}\n\n${ASK}`)]).toEqual([true, true, true, true]);
     expect([turn.copy_text, sharedEntryFromTurn(turn)]).toEqual([coachPrompt(view, huge, NOW), sharedEntry(turn.copy_text, huge.display_name)]);
   });
+  it('a saved name holding the 16 KB note sentence: the shared entry still matches the logged one, the manifest still says untrimmed', () => {
+    const odd = { ...shaman, professions: [{ name: LEFT_OUT, skill: 1, max: 300 }] }, named = { ...shaman, display_name: `Testo ${LEFT_OUT}` };
+    const oddAddon = { ...CTX, addons: [{ id: 'a', name: LEFT_OUT, version: '1.0.0' }] };
+    for (const [view, person, context] of [[{ ...VIEW, characters: [odd] }, odd, undefined], [{ ...VIEW, characters: [odd] }, odd, CTX],
+      [{ ...VIEW, characters: [named] }, named, CTX], [VIEW, shaman, oddAddon]] as [SkillsView, SkillsCharacter, CoachContext | undefined][]) {
+      const turn = prepareTodayTurn(view, person, NOW, context), entry = sharedEntryFromTurn(turn);
+      expect([turn.copy_text.includes(LEFT_OUT), turn.pack.manifest.trimmed, entry.trimmed, turn.copy_text]).toEqual([true, false, true, legacy(view, person, NOW, context)]);
+      expect(entry).toEqual(sharedEntry(turn.copy_text, person.display_name));
+    }
+  });
   it('built_at is the UTC ISO time of now, or Unknown, with no clock read; the same inputs give the same pack', () => {
     for (const ms of [0, NOW, NOW + 0.9, -1, Date.UTC(2028, 1, 29, 23, 59, 59, 7), 253402300799999]) expect(prepareTodayTurn(VIEW, ghost, ms).pack.built_at).toBe(new Date(Math.trunc(ms)).toISOString());
     for (const ms of [NaN, Infinity, 253402300800000, -62167219200001, 8.64e15 + 1]) expect(prepareTodayTurn(VIEW, ghost, ms).pack.built_at).toBe('Unknown');
