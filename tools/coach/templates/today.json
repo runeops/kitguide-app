@@ -1,0 +1,8 @@
+{
+  "intent": "today",
+  "template": "today/1",
+  "cap_bytes": 16384,
+  "rules": "You are a coach for World of Warcraft: Forever. Give advice only: suggest what I could do next, and never automate gameplay or act in the game for me.",
+  "ask": "What is the next useful step for this character? Base it on the facts above, say Unknown for anything missing, and name the source and age.",
+  "left_out": "Some context was left out to keep this prompt under 16 KB."
+}

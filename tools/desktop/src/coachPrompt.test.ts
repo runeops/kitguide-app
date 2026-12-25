@@ -42,7 +42,7 @@ describe('coachPrompt', () => {
   });
   it('is pure: no api import, no clock, no DOM, no clipboard, no colour literal', () => {
     expect(source).not.toMatch(/from '\.\/api'|Date\.now|new Date|document|window|navigator|clipboard|localStorage|fetch\(|invoke|#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i);
-    expect([...source.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1])).toEqual(['./skills', './roster', './cooldowns', './age', './coachContext']);
+    expect([...source.matchAll(/^import .* from '([^']+)';$/gm)].map(m => m[1])).toEqual(['./skills', './age', './coachPack']);
     expect(source).toContain("import type { SkillsCharacter, SkillsView } from './skills';");
   });
   // C1: the context sections sit between the skills Source line and the blank line before the closing question.
