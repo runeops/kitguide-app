@@ -9,9 +9,10 @@ import source from './coachContext.ts?raw';
 
 // Synthetic: the baseline names and times, noon CT on Mon, Dec 7. Each view's name is a path, which must never reach the prompt.
 const NOW = Date.parse('2026-12-07T18:00:00Z');
-const row = (character: string, name: string, ready_at: number): CooldownRow => ({ character, name, spell_id: 1, item_id: null, shared_group: null, ready_at, dur: null });
+const row = (character: string, name: string, ready_at: number, scanned_at?: string | null): CooldownRow =>
+  ({ character, name, spell_id: 1, item_id: null, shared_group: null, ready_at, dur: null, ...(scanned_at === undefined ? {} : { scanned_at }) });
 const COOL: CooldownsView = { found: true, name: 'C:\\Waypoint\\inbox\\profession-cooldowns.json', generated_at: '2026-12-07T17:00:00Z', error: '',
-  rows: [row('Testa Shaman', 'Salt Shaker', 1796677200), row('Testo Druid', 'Mooncloth', 0), row('Testa Shaman', 'Transmute: Arcanite', 1796664600)] };
+  rows: [row('Testa Shaman', 'Salt Shaker', 1796677200, '2026-12-07 10:40 CT'), row('Testo Druid', 'Mooncloth', 0, null), row('Testa Shaman', 'Transmute: Arcanite', 1796664600, '2026-12-07 08:30 CT')] };
 const shaman: RaidCharacter = { display_name: 'Testa Shaman', durability_min: { fraction: 0.83, scanned_at: '2026-11-23 02:53 CT' }, bags: { free: 0, total: 68, scanned_at: null },
   attune_guide_steps_raw: { scanned_at: '2026-11-23 03:09 CT', entries: [{ attunement: 'molten-core:core-a', stops: [] }, { attunement: 'onyxias-lair:drakefire-a', stops: ['q6402'] }] },
   instance_runs: { scanned_at: null, runs: [{ name: 'Testrun Keep', entered: 1796600000, left: null, level: null, xp: null }] } }; // instance_runs never goes in
@@ -47,10 +48,10 @@ const everyState = () => SWEEP.flatMap(change => ['Testa Shaman', 'Testo Druid',
 
 describe('contextSections: cooldowns and raid readiness (F1-F8, C15)', () => {
   it('T1 F7: the chosen character only, soonest first, a saved 0 as 0, Polestar to-do label, no instance runs, each with its source and age', () => {
-    expect(build().slice(0, 2)).toEqual([['Cooldowns:', '- Transmute: Arcanite: Ready', '- Salt Shaker: ready Mon, Dec 7, 3:00 PM CT', COOL_SOURCE],
+    expect(build().slice(0, 2)).toEqual([['Cooldowns:', '- Transmute: Arcanite: Ready (saved 2026-12-07 08:30 CT)', '- Salt Shaker: ready Mon, Dec 7, 3:00 PM CT (saved 2026-12-07 10:40 CT)', COOL_SOURCE],
       ['Raid readiness:', 'Durability: 83% (saved 2026-11-23 02:53 CT)', 'Bags: 0 of 68 free (save time Unknown)',
         'Attunement to-do (Polestar, unverified): molten-core:core-a, onyxias-lair:drakefire-a (saved 2026-11-23 03:09 CT)', RAID_SOURCE]]);
-    expect(build({}, 'Testo Druid').slice(0, 2)).toEqual([['Cooldowns:', '- Mooncloth: Ready', COOL_SOURCE], ['Raid readiness:', 'Durability: 0% (save time Unknown)',
+    expect(build({}, 'Testo Druid').slice(0, 2)).toEqual([['Cooldowns:', '- Mooncloth: Ready (save time Unknown)', COOL_SOURCE], ['Raid readiness:', 'Durability: 0% (save time Unknown)',
       'Bags: Unknown (not saved)', 'Attunement to-do (Polestar, unverified): none listed (save time Unknown)', RAID_SOURCE]]);
     expect(build({ raid: ok({ ...RAID, characters: [{ ...druid, attune_guide_steps_raw: null }] }) }, 'Testo Druid')[1][3])
       .toBe('Attunement to-do (Polestar, unverified): Unknown (not saved)');
@@ -70,6 +71,17 @@ describe('contextSections: cooldowns and raid readiness (F1-F8, C15)', () => {
     for (const [change, name, expected] of cases) expect(build(change, name).slice(0, 2)).toEqual(expected);
     // C15: no state of any source says a file section is an empty list.
     for (const { sections } of everyState()) expect(sections.flat().filter(line => /^(Cooldowns|Raid readiness): none/.test(line))).toEqual([]);
+  });
+  it('F9: each cooldown line shows its own save time, so a 7-day-old fact in a 1 h old file is not shown as fresh', () => {
+    const week = '2026-11-30 11:00 CT', bad = { ...row('Testa Shaman', 'Odd', 0), scanned_at: 1796600000 } as unknown as CooldownRow;
+    expect(build({ cooldowns: ok({ ...COOL, rows: [row('Testa Shaman', 'Salt Shaker', 0, week), row('Testa Shaman', 'Mooncloth', 1796677200, week)] }) })[0])
+      .toEqual(['Cooldowns:', `- Salt Shaker: Ready (saved ${week})`, `- Mooncloth: ready Mon, Dec 7, 3:00 PM CT (saved ${week})`, COOL_SOURCE]);
+    const unknown = [row('Testa Shaman', 'A', 0, null), row('Testa Shaman', 'B', 0), row('Testa Shaman', 'C', 0, ''), row('Testa Shaman', 'D', 0, ' '), bad];
+    expect(build({ cooldowns: ok({ ...COOL, rows: unknown }) })[0].slice(1, -1)).toEqual(['A', 'B', 'C', 'D', 'Odd'].map(n => `- ${n}: Ready (save time Unknown)`));
+    // Equal sort keys keep the file order, and each line keeps its own row's time (all these rows share spell_id 1).
+    const twins = [row('Testa Shaman', 'Same', 0, '2026-12-01 01:00 CT'), row('Testa Shaman', 'Same', 0, '2026-12-02 02:00 CT'), row('Testa Shaman', 'Early', 0, '2026-12-03 03:00 CT')];
+    expect(build({ cooldowns: ok({ ...COOL, rows: twins }) })[0].slice(1, -1)).toEqual(['- Early: Ready (saved 2026-12-03 03:00 CT)',
+      '- Same: Ready (saved 2026-12-01 01:00 CT)', '- Same: Ready (saved 2026-12-02 02:00 CT)']);
   });
   it('T1 F8: an old file shows its real age; a generated_at over 5 minutes ahead is age Unknown', () => {
     expect(build(SWEEP[6]).map(section => section.at(-1)).slice(0, 2)).toEqual(['Source: your profession cooldowns file, 9 days old.', 'Source: your raid readiness file, age Unknown.']);
@@ -107,9 +119,9 @@ describe('one classifier and every line (C14, C17-C19)', () => {
       expect(section.slice(0, -1).filter(line => line.startsWith('Source'))).toEqual([]);
       for (const line of section) expect(line.replace(/(age|save time) Unknown/g, '')).not.toMatch(/Unknown(?! \()/);
     }
-    const dirty = build({ cooldowns: ok({ ...COOL, rows: [row('Testa Shaman', 'Salt\r\n\tShaker\u0085', 0)] }), addons: [{ id: 'a', name: 'Test\nBags', version: '1.0\u0000\u0001' }],
+    const dirty = build({ cooldowns: ok({ ...COOL, rows: [row('Testa Shaman', 'Salt\r\n\tShaker\u0085', 0, '2026-12-07\n08:30 CT')] }), addons: [{ id: 'a', name: 'Test\nBags', version: '1.0\u0000\u0001' }],
       raid: ok({ ...RAID, characters: [{ ...shaman, attune_guide_steps_raw: { scanned_at: '2026-11-23\u2028 03:09 CT', entries: [{ attunement: 'molten\u2029core', stops: [] }] } }] }) });
-    expect([dirty[0][1], dirty[1][3], dirty[2][1]]).toEqual(['- Salt Shaker : Ready', 'Attunement to-do (Polestar, unverified): molten core (saved 2026-11-23  03:09 CT)', '- Test Bags: 1.0 ']);
+    expect([dirty[0][1], dirty[1][3], dirty[2][1]]).toEqual(['- Salt Shaker : Ready (saved 2026-12-07 08:30 CT)', 'Attunement to-do (Polestar, unverified): molten core (saved 2026-11-23  03:09 CT)', '- Test Bags: 1.0 ']);
     expect(dirty.flat().join('')).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
   });
   it('T5: a read is in failedReads exactly when its section says couldn\'t be read, whatever Include guild data says', () => {

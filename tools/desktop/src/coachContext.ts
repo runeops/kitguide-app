@@ -57,8 +57,14 @@ const NOT_LOADED = "Unknown (your collection isn't loaded)";
 // twin: the chosen display name appears more than once in the skills file, so its file facts cannot be told apart (Q7).
 export function contextSections({ cooldowns, raid, addons, sharing, guild }: CoachContext, name: string, nowMs: number, twin = false): string[][] {
   const cooldownSection = fileSection('Cooldowns', 'cooldowns', 'profession cooldowns', cooldowns, nowMs, twin, view => {
-    const mine = cooldownLines(view.rows.filter(row => row.character === name), Math.floor(nowMs / 1000));
-    return mine.length === 0 ? null : mine.map(line => `- ${line.name}: ${line.ready ? 'Ready' : `ready ${line.readyAt}`}`);
+    // Each line shows its own row's save time, as raid readiness does, so a stale fact in a fresh file shows its age. spell_id
+    // carries the row's index through cooldownLines (its sort never reads it), so a line finds its row even when keys repeat.
+    const rows = view.rows.filter(row => row.character === name);
+    const mine = cooldownLines(rows.map((row, i) => ({ ...row, spell_id: i })), Math.floor(nowMs / 1000));
+    return mine.length === 0 ? null : mine.map(line => {
+      const at: unknown = rows[Number(line.key.slice(line.key.lastIndexOf('|') + 1))].scanned_at;
+      return `- ${line.name}: ${line.ready ? 'Ready' : `ready ${line.readyAt}`} (${typeof at === 'string' && at.trim() ? `saved ${at}` : 'save time Unknown'})`;
+    });
   });
   const raidSection = fileSection('Raid readiness', 'raid readiness', 'raid readiness', raid, nowMs, twin, view => {
     const person = view.characters.find(character => character.display_name === name); // instance_runs never goes in

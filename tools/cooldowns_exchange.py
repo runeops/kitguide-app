@@ -97,7 +97,7 @@ def _entry(item, character, generated):
     if ready > 0 and _utc(ready) <= generated:
         raise ValueError(INVALID)  # a cooldown already ready when the file was built must say ready_at 0
     return {"character": character, "name": item["name"], "spell_id": spell, "item_id": item_id,
-            "shared_group": item["shared_group"], "ready_at": ready, "dur": dur}
+            "shared_group": item["shared_group"], "ready_at": ready, "dur": dur, "scanned_at": item["scanned_at"]}
 
 
 def parse_cooldowns(raw):

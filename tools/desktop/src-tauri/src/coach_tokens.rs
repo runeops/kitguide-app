@@ -67,7 +67,9 @@ pub struct CredentialManager(keyring_core::Entry);
 impl CredentialManager {
     pub fn open() -> Result<Self, StoreError> {
         keyring_core::set_default_store(windows_native_keyring_store::Store::new().map_err(|_| StoreError::Backend)?);
-        keyring_core::Entry::new(CREDENTIAL_NAME, "refresh token").map(Self).map_err(|_| StoreError::Backend)
+        // Local persistence (CRED_PERSIST_LOCAL_MACHINE): the library default, Enterprise, may roam with the profile.
+        keyring_core::Entry::new_with_modifiers(CREDENTIAL_NAME, "refresh token", &std::collections::HashMap::from([("persistence", "local")]))
+            .map(Self).map_err(|_| StoreError::Backend)
     }
 }
 #[cfg(windows)]

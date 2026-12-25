@@ -2,8 +2,9 @@ import { request } from './api';
 
 // One cooldown row as the engine returns it (tools/cooldowns_exchange.py).
 // ready_at is an absolute unix epoch in seconds; 0 means ready now. Times are shown in America/Chicago.
+// scanned_at is the character's Mastercraft save time (CT text) or null; only the coach prompt shows it.
 export type CooldownRow = { character: string; name: string; spell_id: number | null; item_id: number | null;
-  shared_group: string | null; ready_at: number; dur: number | null };
+  shared_group: string | null; ready_at: number; dur: number | null; scanned_at?: string | null };
 export type CooldownsView = { found: boolean; name: string; generated_at: string; rows: CooldownRow[]; error: string };
 
 export const loadCooldowns = () => request<CooldownsView>('cooldowns_view');

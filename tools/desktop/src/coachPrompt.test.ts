@@ -69,7 +69,7 @@ describe('coachPrompt', () => {
     for (const person of [shaman, twins.characters[2]]) expect(withContext(person, { cooldowns, raid }, twins).slice(8, 14)).toEqual([
       'Cooldowns: Unknown (more than one character has this name).', 'Source: your profession cooldowns file, 1 h old.', '',
       'Raid readiness: Unknown (more than one character has this name).', 'Source: your raid readiness file, 3 h old.', '']);
-    expect(withContext(shaman, { cooldowns, raid }).slice(8, 14)).toEqual(['Cooldowns:', '- Salt Shaker: Ready', 'Source: your profession cooldowns file, 1 h old.', '',
+    expect(withContext(shaman, { cooldowns, raid }).slice(8, 14)).toEqual(['Cooldowns:', '- Salt Shaker: Ready (save time Unknown)', 'Source: your profession cooldowns file, 1 h old.', '',
       'Raid readiness:', 'Durability: 50% (save time Unknown)']);
   });
   it('C6/C22: the whole prompt stays within 16 KB: sections drop first, then the slice 1 lines are cut, keeping the Source line, note and question', () => {

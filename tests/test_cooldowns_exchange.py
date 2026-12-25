@@ -70,6 +70,18 @@ class CooldownsParseTests(unittest.TestCase):
         self.assertEqual([(row["name"], row["character"], row["spell_id"]) for row in rows],
                          [("Early", "Amy", 100), ("A", "Amy", 100), ("B", "Amy", 100), ("B", "Amy", 107), ("B", "Zed", 3)])
 
+    def test_each_row_keeps_its_own_save_time_and_null_stays_null(self):  # the coach prompt shows each fact's own age
+        rows = parse_cooldowns(document([{"display_name": "Amy", "cooldowns": [
+            entry("Old", 1796700000, scanned_at="2026-11-30 09:15 CT"), entry("Unsaved", 0, scanned_at=None)]}]))["rows"]
+        self.assertEqual(rows, [
+            {"character": "Amy", "name": "Unsaved", "spell_id": 100, "item_id": None, "shared_group": None, "ready_at": 0,
+             "dur": 3600, "scanned_at": None},
+            {"character": "Amy", "name": "Old", "spell_id": 100, "item_id": None, "shared_group": None, "ready_at": 1796700000,
+             "dur": 3600, "scanned_at": "2026-11-30 09:15 CT"}])  # no source or time_basis: the Source line names Mastercraft
+        self.assertEqual([row["scanned_at"] for row in parse_cooldowns(EXAMPLE.read_bytes())["rows"]],
+                         [entry["scanned_at"] for entry in sorted((e for c in example()["characters"] if c["cooldowns"]
+                          for e in c["cooldowns"]), key=lambda e: e["ready_at"])])
+
     def test_the_reader_and_the_vendored_schema_agree_on_every_shape_rule(self):
         self.assertTrue(schema_accepts(example()) and accepted(example()))
 
@@ -200,6 +212,12 @@ class CooldownsInboxTests(unittest.TestCase):
         self.put("profession-cooldowns-2026-12-07.json", EXAMPLE.read_text(encoding="utf-8"))
         view = cooldowns_view(self.inbox)
         self.assertEqual((view["found"], view["name"], len(view["rows"])), (True, "profession-cooldowns-2026-12-07.json", 3))
+
+    def test_the_view_rows_carry_scanned_at(self):
+        self.put("profession-cooldowns.json", document([{"display_name": "Amy", "cooldowns": [
+            entry("Saved", 1796700000), entry("Unsaved", 1796700001, scanned_at=None)]}]))
+        self.assertEqual([(row["name"], row["scanned_at"]) for row in cooldowns_view(self.inbox)["rows"]],
+                         [("Saved", "2026-12-06 20:00 CT"), ("Unsaved", None)])
 
     def test_newest_valid_file_wins_and_a_bad_file_never_hides_it(self):
         self.put("profession-cooldowns-2026-12-06.json", document([{"display_name": "Amy", "cooldowns": [entry("Old", 1796700000)]}], "2026-12-06T10:00:00Z"))

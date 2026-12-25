@@ -35,6 +35,13 @@ class TokenStoreSource(unittest.TestCase):
         lock = {p["name"]: p["version"] for p in tomllib.loads(read("Cargo.lock"))["package"] if "keyring" in p["name"]}
         self.assertEqual(lock, {"keyring-core": "1.1.0", "windows-native-keyring-store": "1.1.0"})
 
+    def test_the_credential_is_created_local_to_this_pc_not_roaming(self):  # library default is Enterprise (may roam)
+        windows = CODE.split("#[cfg(windows)]", 1)[1].split("#[cfg(test)]")[0]
+        self.assertNotRegex(windows, r"Entry::new\s*\(")
+        self.assertRegex(windows, r'keyring_core::Entry::new_with_modifiers\(\s*CREDENTIAL_NAME,\s*"refresh token",\s*'
+                                  r'&std::collections::HashMap::from\(\[\("persistence", "local"\)\]\)\s*\)')
+        self.assertEqual(re.findall(r"Entry::new\w*", CODE), ["Entry::new_with_modifiers"])
+
     def test_main_rs_only_declares_the_module_and_nothing_calls_it(self):
         main = read("src/main.rs")
         self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_commands;", "mod coach_signin;", "mod coach_tokens;"])
