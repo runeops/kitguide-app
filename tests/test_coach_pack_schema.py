@@ -41,12 +41,24 @@ def sample_pack():
 
 
 class TodayTemplateTest(unittest.TestCase):
-    def test_exact_data_only_template(self):
-        raw, template = load(TEMPLATE)
+    def assert_exact_template(self, raw):
+        """Checks the file's bytes. Line endings are left to git: a Windows checkout may turn LF into CRLF."""
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))  # no BOM
+        template = json.loads(raw.decode("utf-8"))
         self.assertEqual(template, {"intent": "today", "template": "today/1", "cap_bytes": 16384, "rules": RULES, "ask": ASK, "left_out": LEFT_OUT})
         self.assertIs(type(template["cap_bytes"]), int)
-        self.assertFalse(raw.startswith(b"\xef\xbb\xbf") or b"\r" in raw)  # no BOM, LF only
-        self.assertTrue(all(isinstance(value, str) and "\n" not in value for key, value in template.items() if key != "cap_bytes"))
+        self.assertTrue(all(isinstance(value, str) and "\n" not in value and "\r" not in value
+                            for key, value in template.items() if key != "cap_bytes"))
+
+    def test_exact_data_only_template(self):
+        self.assert_exact_template(load(TEMPLATE)[0])
+
+    def test_a_crlf_checkout_reads_the_same_template(self):
+        lf = load(TEMPLATE)[0].replace(b"\r\n", b"\n")
+        self.assert_exact_template(lf)
+        self.assert_exact_template(lf.replace(b"\n", b"\r\n"))
+        with self.assertRaises(AssertionError):
+            self.assert_exact_template(b"\xef\xbb\xbf" + lf)
 
     def test_rules_are_advice_only(self):
         rules = load(TEMPLATE)[1]["rules"]
