@@ -46,8 +46,8 @@ pub fn handle(app: &tauri::AppHandle, action: &str) -> Option<Result<Value, &'st
 #[cfg(windows)] pub fn chat(app: &tauri::AppHandle, request: &Value) -> Value {
     use {crate::coach_tokens::CredentialManager, tauri::Manager};
     let ask = match ask_of(request) { Ok(ask) => ask, Err(refused) => return refused };
-    let (Some(dir), Ok(store)) = (app.path().app_local_data_dir().ok(), CredentialManager::open().map(TokenStore::new)) else { return chat_failed(&ChatError::Store) };
-    match converse(&dir, &store, &EPOCH, |s, id| Chat::openai().ask(s, &Provider::openai(), id, ask.instructions, ask.input, ask.model)) {
+    let (Some(dir), Ok(credential)) = (app.path().app_local_data_dir().ok(), CredentialManager::open()) else { return chat_failed(&ChatError::Store) };
+    match converse(&dir, credential, &EPOCH, |s, id| Chat::openai().ask(s, &Provider::openai(), id, ask.instructions, ask.input, ask.model)) {
         Ok(Ok(answer)) => answered(&answer.text, &answer.model), Ok(Err(e)) => chat_failed(&e),
         Err(gate) => gate.refusal(),
     }
@@ -86,15 +86,27 @@ fn ask_of(request: &Value) -> Result<Ask<'_>, Value> {
 }
 #[derive(Debug, PartialEq, Eq)] enum Gate { SignedOut, Store }
 impl Gate { fn refusal(&self) -> Value { refused(match self { Self::SignedOut => "signed_out", Self::Store => "store" }) } }
-/// The ids and the stored token first (no network, as status), then `ask` with the client id. `era` (EPOCH) is read before and checked
-/// after, never held across the call. Changed: a disconnect came meanwhile, so SignedOut and the result is dropped; with the ids file
-/// gone, a token the call's refresh wrote back is deleted again, under the lock, so a new sign-in's commit can't fall in between.
-fn converse<S: SecretStore, T>(dir: &Path, store: &TokenStore<S>, era: &Mutex<u64>, ask: impl FnOnce(&TokenStore<S>, &str) -> T) -> Result<T, Gate> {
+/// The chat's own view of the credential. Each request opens its own store, so the store locks don't exclude a disconnect or a
+/// sign-in; instead a write or delete (the ask's refresh rotating the token) lands only under the epoch lock, held just for that
+/// local write, and only if no disconnect came since `mine`. So an old token can never undo a disconnect or replace a newer
+/// sign-in's token (commit writes under the same lock, after the bump). Reads pass through.
+struct Fenced<'e, S> { inner: S, era: &'e Mutex<u64>, mine: u64 }
+impl<S: SecretStore> Fenced<'_, S> {
+    fn fenced<R>(&self, change: impl FnOnce(&S) -> Result<R, StoreError>) -> Result<R, StoreError> {
+        let now = self.era.lock().unwrap_or_else(PoisonError::into_inner); if *now != self.mine { return Err(StoreError::Backend); }
+        change(&self.inner)
+    }
+}
+impl<S: SecretStore> SecretStore for Fenced<'_, S> { fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { self.inner.read() }
+    fn write(&self, secret: &[u8]) -> Result<(), StoreError> { self.fenced(|s| s.write(secret)) } fn delete(&self) -> Result<(), StoreError> { self.fenced(S::delete) } }
+/// The ids and the stored token first (no network, as status), then `ask` with the client id and the fenced store. `era` (EPOCH) is
+/// read before and checked after, never held across the call. Changed: a disconnect came meanwhile, so SignedOut and the result is dropped.
+fn converse<'e, S: SecretStore, T>(dir: &Path, credential: S, era: &'e Mutex<u64>, ask: impl FnOnce(&TokenStore<Fenced<'e, S>>, &str) -> T) -> Result<T, Gate> {
     let mine = *era.lock().unwrap_or_else(PoisonError::into_inner);
+    let store = TokenStore::new(Fenced { inner: credential, era, mine });
     let client_id = match (read_ids(dir), store.load()) { (Err(()), _) | (_, Err(_)) => return Err(Gate::Store), (Ok(Some(ids)), Ok(Some(_))) => ids.client_id, _ => return Err(Gate::SignedOut) };
-    let reply = ask(store, &client_id);
-    let now = era.lock().unwrap_or_else(PoisonError::into_inner);
-    if *now != mine { let _redeleted = matches!(read_ids(dir), Ok(None)) && store.disconnect().is_ok(); return Err(Gate::SignedOut); }
+    let reply = ask(&store, &client_id);
+    if *era.lock().unwrap_or_else(PoisonError::into_inner) != mine { return Err(Gate::SignedOut); }
     Ok(reply)
 }
 #[derive(Debug, PartialEq, Eq)]

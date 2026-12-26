@@ -1,20 +1,29 @@
 //! coach_chat_send: request parsing, the sign-in gate and the disconnect race, and reply shaping. Runs on every platform with an
 //! in-memory store and a temp folder; no credential store and no network. Asserts never print a reply, a token or an input.
 use super::*;
+use crate::coach_tokens::RefreshError;
 use std::path::PathBuf;
 struct Broken; // a store that can't be read
 impl SecretStore for Broken { fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { Err(StoreError::Backend) }
     fn write(&self, _: &[u8]) -> Result<(), StoreError> { Err(StoreError::Backend) } fn delete(&self) -> Result<(), StoreError> { Err(StoreError::Backend) } }
 fn folder(name: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("kitguide-chat-{}-{name}", std::process::id())); let _ = fs::remove_dir_all(&d); fs::create_dir_all(&d).unwrap(); d }
 fn token(value: &str) -> RefreshToken { RefreshToken::new(value.into()).unwrap() }
-fn store(saved: Option<&str>) -> TokenStore<Hold> { let s = TokenStore::new(Hold::default()); if let Some(t) = saved { s.save(&token(t)).unwrap(); } s }
-fn signed_in(name: &str) -> (PathBuf, TokenStore<Hold>) {
-    let d = folder(name); write_ids(&d, &Ids { client_id: "app_synthetic".into(), host_id: "urn:uuid:00000000-0000-4000-8000-000000000000".into() }).unwrap(); (d, store(Some("rt-synthetic")))
-}
+/// One credential that every request opens on its own, as Credential Manager is: the chat, a disconnect and a sign-in each get a clone.
+#[derive(Clone, Default)] struct Shared(std::sync::Arc<Hold>);
+impl SecretStore for Shared { fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { self.0.read() }
+    fn write(&self, secret: &[u8]) -> Result<(), StoreError> { self.0.write(secret) } fn delete(&self) -> Result<(), StoreError> { self.0.delete() } }
+fn store(saved: Option<&str>) -> Shared { let s = Shared::default(); if let Some(t) = saved { TokenStore::new(s.clone()).save(&token(t)).unwrap(); } s }
+fn ids(client_id: &str) -> Ids { Ids { client_id: client_id.into(), host_id: "urn:uuid:00000000-0000-4000-8000-000000000000".into() } }
+fn signed_in(name: &str) -> (PathBuf, Shared) { let d = folder(name); write_ids(&d, &ids("app_synthetic")).unwrap(); (d, store(Some("rt-synthetic"))) }
+/// As `disconnect` and `commit` do it, on their own store: try_lock, because the chat never holds the epoch across its call.
+fn disconnect_meanwhile(era: &Mutex<u64>, d: &Path, s: &Shared) { let mut e = era.try_lock().unwrap(); *e = e.wrapping_add(1); TokenStore::new(s.clone()).disconnect().unwrap(); delete_ids(d).unwrap(); }
+fn sign_in_meanwhile(era: &Mutex<u64>, d: &Path, s: &Shared) { let _e = era.try_lock().unwrap(); TokenStore::new(s.clone()).save(&token("rt-new")).unwrap(); write_ids(d, &ids("app_new")).unwrap(); }
+/// The ask's refresh: it read the old token before `meanwhile` (the network exchange), then writes the rotated one back.
+fn refresh<S: SecretStore>(s: &TokenStore<S>, meanwhile: impl FnOnce()) -> Result<&'static str, RefreshError<()>> { s.refresh(|_| { meanwhile(); Ok((token("rt-rotated"), "access")) }) }
 fn take(request: &Value) -> Ask<'_> { match ask_of(request) { Ok(ask) => ask, Err(_) => panic!("refused") } }
 fn refusal(request: &Value) -> Value { match ask_of(request) { Ok(_) => panic!("accepted"), Err(reply) => reply } }
 fn keys(reply: &Value) -> Vec<&str> { let mut k: Vec<&str> = reply.as_object().map_or(vec![], |o| o.keys().map(String::as_str).collect()); k.sort_unstable(); k }
-fn saved(s: &TokenStore<Hold>) -> Option<String> { s.load().unwrap().map(|t| t.expose().to_string()) }
+fn saved(s: &Shared) -> Option<String> { TokenStore::new(s.clone()).load().unwrap().map(|t| t.expose().to_string()) }
 
 #[test] fn a_chat_request_is_both_strings_unchanged_with_an_optional_model_and_unknown_keys_ignored() {
     let request = json!({"instructions": "  rules\r\n", "first_input": "brief\n\nask \u{e9}\u{1f600}", "pack_id": "x", "stream": false, "store": true});
@@ -59,27 +68,28 @@ fn saved(s: &TokenStore<Hold>) -> Option<String> { s.load().unwrap().map(|t| t.e
 #[test] fn the_ask_runs_only_when_signed_in_and_gets_the_saved_client_id() {
     let (era, (d, s)) = (Mutex::new(0), signed_in("ok"));
     let mut seen = None;
-    assert!(converse(&d, &s, &era, |_, id| { seen = Some(id.to_string()); "answer" }) == Ok("answer") && seen.as_deref() == Some("app_synthetic"));
-    let never = |_: &TokenStore<Hold>, _: &str| -> u8 { panic!("asked") };
-    assert!(converse(&folder("no-ids"), &s, &era, never) == Err(Gate::SignedOut) && converse(&d, &store(None), &era, never) == Err(Gate::SignedOut));
-    assert!(converse(&d, &TokenStore::new(Broken), &era, |_, _| -> u8 { panic!("asked") }) == Err(Gate::Store));
+    assert!(converse(&d, s.clone(), &era, |_, id| { seen = Some(id.to_string()); "answer" }) == Ok("answer") && seen.as_deref() == Some("app_synthetic"));
+    let never = |_: &TokenStore<Fenced<'_, Shared>>, _: &str| -> u8 { panic!("asked") };
+    assert!(converse(&folder("no-ids"), s.clone(), &era, never) == Err(Gate::SignedOut) && converse(&d, store(None), &era, never) == Err(Gate::SignedOut));
+    assert!(converse(&d, Broken, &era, |_, _| -> u8 { panic!("asked") }) == Err(Gate::Store));
     assert!(saved(&s).as_deref() == Some("rt-synthetic") && *era.lock().unwrap() == 0);
+    assert!(converse(&d, s.clone(), &era, |s, _| refresh(s, || ())) == Ok(Ok("access")) && saved(&s).as_deref() == Some("rt-rotated")); // no disconnect: the rotation is kept
     let _ = fs::remove_dir_all(&d);
 }
-#[test] fn a_disconnect_during_the_ask_wins_and_a_token_written_back_after_it_is_deleted_again() {
+#[test] fn a_disconnect_during_the_ask_wins_and_its_refresh_cannot_write_the_token_back() {
     let (era, (d, s)) = (Mutex::new(7), signed_in("race"));
-    let got = converse(&d, &s, &era, |s, _| {
-        *era.try_lock().unwrap() += 1; s.disconnect().unwrap(); delete_ids(&d).unwrap(); // the member disconnects meanwhile; try_lock: the epoch is not held across the call
-        s.save(&token("rt-rotated")).unwrap(); // and the ask's refresh writes the rotated token back afterwards
-        "answer" });
-    assert!(got == Err(Gate::SignedOut) && saved(&s).is_none());
+    let got = converse(&d, s.clone(), &era, |c, _| refresh(c, || disconnect_meanwhile(&era, &d, &s)));
+    assert!(got == Err(Gate::SignedOut) && saved(&s).is_none() && read_ids(&d) == Ok(None));
     let _ = fs::remove_dir_all(&d);
 }
-#[test] fn after_a_disconnect_and_a_new_sign_in_during_the_ask_the_token_stays_but_no_answer_is_returned() {
+#[test] fn after_a_disconnect_and_a_new_sign_in_during_the_ask_the_new_token_stays_and_no_answer_is_returned() {
     let (era, (d, s)) = (Mutex::new(u64::MAX), signed_in("again"));
-    let got = converse(&d, &s, &era, |s, _| { let mut e = era.try_lock().unwrap(); *e = e.wrapping_add(1); drop(e); s.save(&token("rt-new")).unwrap(); "answer" });
-    assert!(got == Err(Gate::SignedOut) && saved(&s).as_deref() == Some("rt-new"));
-    assert!(converse(&d, &s, &era, |_, _| "later") == Ok("later")); // the next ask, with no disconnect, answers
+    let mut wrote = None;
+    let got = converse(&d, s.clone(), &era, |c, _| { let r = refresh(c, || { disconnect_meanwhile(&era, &d, &s); sign_in_meanwhile(&era, &d, &s); });
+        wrote = Some((r, c.disconnect())); "answer" });
+    assert!(got == Err(Gate::SignedOut) && wrote == Some((Err(RefreshError::Store(StoreError::Backend)), Err(StoreError::Backend)))); // the fence refused both
+    assert!(saved(&s).as_deref() == Some("rt-new") && read_ids(&d).unwrap().is_some_and(|i| i.client_id == "app_new")); // the new account, not the old rotation
+    assert!(converse(&d, s.clone(), &era, |_, id| id == "app_new") == Ok(true)); // the next ask, with no disconnect, answers
     let _ = fs::remove_dir_all(&d);
 }
 #[test] fn every_chat_error_category_is_its_code_with_its_fixed_text_on_every_platform() {

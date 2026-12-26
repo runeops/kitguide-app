@@ -56,17 +56,24 @@ class SignInCommandsSource(unittest.TestCase):
         self.assertTrue(CODE.index("let (_busy, mine) = (Busy, *epoch());") < CODE.index("Attempt::begin(&host_id)") and "finish(attempt, issued, p, store" not in CODE)
     def test_chat_send_replies_and_the_disconnect_race(self):
         for part in ('json!({"ok": true, "text": text, "answer": text, "model": model})', 'json!({"ok": false, "code": code, "error": error})', "const MAX_ASK: usize = 16384;",
-                     "Chat::openai().ask(s, &Provider::openai(), id, ask.instructions, ask.input, ask.model)", "converse(&dir, &store, &EPOCH,", "Ok(Err(e)) => chat_failed(&e)"):
+                     "Chat::openai().ask(s, &Provider::openai(), id, ask.instructions, ask.input, ask.model)", "converse(&dir, credential, &EPOCH,", "Ok(Err(e)) => chat_failed(&e)"):
             self.assertIn(part, CODE, part)
         converse = CODE[CODE.index("fn converse<"):CODE.index("struct Ids")]  # the epoch is read, released, the call runs, then it is checked under the lock
-        order = ["let mine = *era.lock().unwrap_or_else(PoisonError::into_inner);", "let reply = ask(store, &client_id);", "let now = era.lock().unwrap_or_else(PoisonError::into_inner);",
-                 "if *now != mine { let _redeleted = matches!(read_ids(dir), Ok(None)) && store.disconnect().is_ok(); return Err(Gate::SignedOut); }", "Ok(reply)"]
+        order = ["let mine = *era.lock().unwrap_or_else(PoisonError::into_inner);", "let store = TokenStore::new(Fenced { inner: credential, era, mine });", "let reply = ask(&store, &client_id);",
+                 "if *era.lock().unwrap_or_else(PoisonError::into_inner) != mine { return Err(Gate::SignedOut); }", "Ok(reply)"]
         self.assertEqual([converse.index(part) for part in order], sorted(converse.index(part) for part in order))
         self.assertTrue("derive(Debug" not in CODE[CODE.index("fn answered("):CODE.index("struct Ask<")] and "Chat::openai" not in CHAT_TESTS and "CredentialManager" not in CHAT_TESTS)
         # coachSignin.test.ts reads every `const NAME: &str = "..."` here (less FILE and USAGE) as the sign-in view's 12 fixed texts; the chat's own texts stay static
         texts = dict(re.findall(r'const (\w+): &str = "([^"]*)";', MODULE))
         self.assertEqual(sorted(texts), sorted(["FILE", "USAGE", "STORE", "FOLDER", "BUSY", "BROWSER", "SIGN_IN", "TIMEOUT", "DENIED", "SAVE", "DELETE", "READ", "STOPPED", "HALF"]))
         self.assertTrue('static MALFORMED: &str = "' in CODE and "static CHAT_TEXTS: [(&str, &str); 9] = [" in CODE and "LONG" not in CODE)
+    def test_review_3_fence(self):  # the ask's refresh writes or deletes the credential only under the epoch lock, and only with no disconnect since the ask began
+        fence = CODE[CODE.index("struct Fenced<"):CODE.index("fn converse<")]
+        self.assertIn("let now = self.era.lock().unwrap_or_else(PoisonError::into_inner); if *now != self.mine { return Err(StoreError::Backend); }\n        change(&self.inner)", fence)
+        for part in ("fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { self.inner.read() }", "{ self.fenced(|s| s.write(secret)) }", "{ self.fenced(S::delete) }"):
+            self.assertIn(part, fence, part)
+        self.assertTrue("CredentialManager::open().map(TokenStore::new)) else" not in CODE and "_redeleted" not in CODE)  # chat hands converse the bare credential to fence
+        self.assertIn("#[test] fn after_a_disconnect_and_a_new_sign_in_during_the_ask_the_new_token_stays_and_no_answer_is_returned()", CHAT_TESTS)
     def test_review_2_fixes(self):  # a present model must be non-blank text; the ChatError mapping is plain data tested on every platform
         self.assertIn('let model = match request.get("model") { None => None, Some(_) => Some(text("model").ok_or_else(|| failed("invalid_response", MALFORMED))?) };', CODE)
         self.assertIn("fn chat_failed(e: &ChatError) -> Value { refused(e.category()) }", CODE)
