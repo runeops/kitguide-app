@@ -1,0 +1,129 @@
+use super::*;
+use super::ChatError::*;
+use crate::coach_tokens::{RefreshToken, StoreError};
+use std::{io::{Cursor, Write}, net::{Ipv4Addr, TcpListener}, sync::{Arc, Mutex}, thread};
+#[derive(Default)] struct Fake(Mutex<Option<Vec<u8>>>, bool); // in-memory stand-in for Credential Manager (.1 fails every read): no test touches a real credential store
+impl SecretStore for Fake {
+    fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { if self.1 { Err(StoreError::Backend) } else { Ok(self.0.lock().unwrap().clone()) } }
+    fn write(&self, secret: &[u8]) -> Result<(), StoreError> { *self.0.lock().unwrap() = Some(secret.to_vec()); Ok(()) }
+    fn delete(&self) -> Result<(), StoreError> { *self.0.lock().unwrap() = None; Ok(()) } }
+const CLIENT: &str = "oaiapp_test"; const SECRETS: [&str; 4] = ["synthetic-access", "synthetic-refresh", "Bearer", "marker"];
+const TOKEN: &str = "POST /api/accounts/oauth/token"; const POST: &str = "POST /responses"; const MODELS: &str = "GET /models";
+fn store_with(refresh: &str) -> TokenStore<Fake> { let s = TokenStore::new(Fake::default()); s.save(&RefreshToken::new(refresh.into()).unwrap()).unwrap(); s }
+fn signed_in() -> TokenStore<Fake> { store_with("synthetic-refresh-0") }
+fn saved(s: &TokenStore<Fake>) -> String { s.load().unwrap().unwrap().expose().into() }
+fn ok(r: Result<Answer, ChatError>) -> Answer { r.unwrap_or_else(|e| panic!("{}", e.category())) } // a failure prints only the category
+type Reply = (String, u64, String); // written first, a pause in milliseconds, then the rest
+type Seen = Arc<Mutex<Vec<String>>>;
+fn http(status: &str, body: &str) -> Reply { (format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()), 0, String::new()) }
+fn events(list: &[Value]) -> String { list.iter().map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap_or(""))).collect() }
+fn sse(list: &[Value]) -> Reply { (format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{}", events(list)), 0, String::new()) }
+fn delta(text: &str) -> Value { json!({"type": "response.output_text.delta", "delta": text}) }
+fn done() -> Value { json!({"type": "response.completed", "response": {"status": "completed"}}) }
+/// A fake on 127.0.0.1 (plain HTTP, tests only): the token endpoint rotates synthetic tokens; `reply(target, nth)` answers the rest.
+fn serve(reply: fn(&str, usize) -> Reply) -> (Chat, Provider, Seen) {
+    let (listener, seen) = (TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(), Seen::default());
+    let (base, log) = (format!("http://{}", listener.local_addr().unwrap()), seen.clone());
+    thread::spawn(move || for mut s in listener.incoming().flatten() {
+        let (mut buf, mut chunk) = (Vec::new(), [0u8; 4096]); // bytes, so a split multi-byte character survives
+        while let Ok(n @ 1..) = s.read(&mut chunk) {
+            buf.extend_from_slice(&chunk[..n]);
+            let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+            let length = String::from_utf8_lossy(&buf[..end]).lines().find_map(|l| l.to_lowercase().strip_prefix("content-length: ").and_then(|v| v.parse().ok())).unwrap_or(0usize);
+            if buf.len() >= end + 4 + length { break; }
+        }
+        let request = String::from_utf8(buf).unwrap_or_default(); let target = request.split(' ').take(2).collect::<Vec<_>>().join(" ");
+        let nth = { let mut log = log.lock().unwrap(); let nth = count_in(&log, &target); log.push(request.clone()); nth };
+        let (first, pause, rest) = if target != TOKEN { reply(&target, nth) } else if request.contains("refresh_token=synthetic-refresh-revoked") { http("400 Bad Request", r#"{"error":"invalid_grant"}"#) }
+            else { http("200 OK", &json!({"access_token": format!("synthetic-access-{}", nth + 1), "refresh_token": format!("synthetic-refresh-{}", nth + 1), "scope": "chatgpt.tokens.use.direct"}).to_string()) };
+        let _ = s.write_all(first.as_bytes()); let _ = s.flush(); thread::sleep(Duration::from_millis(pause)); let _ = s.write_all(rest.as_bytes());
+    });
+    (Chat::at(&base), Provider::at(&base), seen) }
+fn count_in(log: &[String], target: &str) -> usize { log.iter().filter(|r| r.starts_with(&format!("{target} "))).count() }
+fn count(seen: &Seen, target: &str) -> usize { count_in(&seen.lock().unwrap(), target) }
+fn heads(seen: &Seen, target: &str) -> Vec<String> { seen.lock().unwrap().iter().filter(|r| r.starts_with(&format!("{target} "))).map(|r| r.split("\r\n\r\n").next().unwrap_or("").to_lowercase() + "\r\n").collect() }
+fn bodies(seen: &Seen) -> Vec<Value> { seen.lock().unwrap().iter().filter(|r| r.starts_with("POST /responses ")).map(|r| serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap()).collect() }
+fn ask(chat: &Chat, store: &TokenStore<Fake>, p: &Provider) -> Result<Answer, ChatError> { chat.ask(store, p, CLIENT, "synthetic rules", "synthetic question", Some("model-x")) }
+fn stream(raw: &str) -> Result<String, ChatError> { read_stream(Cursor::new(raw.as_bytes().to_vec())) }
+
+#[test] fn models_lists_ids_in_order_without_repeats_with_the_bearer_token() {
+    let (chat, p, seen) = serve(|_, _| http("200 OK", &json!({"object": "list", "data": [{"id": "model-b"}, {"id": "model-a"}, {"id": "model-b"}, {"id": 5}, {"id": ""}, {}]}).to_string()));
+    let store = signed_in();
+    assert!(chat.models(&store, &p, CLIENT) == Ok(vec!["model-b".to_string(), "model-a".to_string()]) && saved(&store) == "synthetic-refresh-1");
+    let head = &heads(&seen, MODELS); assert!(head.len() == 1 && head[0].starts_with("get /models http/1.1\r\n") && head[0].contains("\r\nauthorization: bearer synthetic-access-1\r\n")); }
+#[test] fn models_errors_are_categories_and_nothing_is_retried() {
+    let cases: [(fn(&str, usize) -> Reply, ChatError); 7] = [(|_, _| http("200 OK", "not json"), InvalidResponse), (|_, _| http("200 OK", r#"{"data":"x"}"#), InvalidResponse),
+        (|_, _| http("401 Unauthorized", "{}"), Auth), (|_, _| http("429 Too Many Requests", "{}"), Quota), (|_, _| http("503 Service Unavailable", "{}"), Network),
+        (|_, _| ("HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(), 0, String::new()), InvalidResponse),
+        (|_, _| http("200 OK", &format!(r#"{{"data":[],"pad":"{}"}}"#, "x".repeat(MAX_MODELS_BYTES as usize))), TooLarge)];
+    for (i, (reply, want)) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); assert!(chat.models(&signed_in(), &p, CLIENT) == Err(want) && count(&seen, MODELS) == 1 && count(&seen, "GET /elsewhere") == 0, "case {i}"); } }
+#[test] fn a_completed_stream_returns_the_joined_text_and_sends_the_exact_body() {
+    let (chat, p, seen) = serve(|t, _| if t == MODELS { http("200 OK", r#"{"data":[{"id":"model-b"},{"id":"model-a"}]}"#) }
+        else { sse(&[json!({"type": "response.created"}), delta("Use "), delta("Kick é 🛡"), json!({"type": "response.output_text.done"}), done(), delta("never read")]) });
+    let (input, start) = ("Question 🛡 ü\n  \"quoted\"\r\n".to_string(), "Rules\r\n\t\"q\" é ");
+    let instructions = format!("{start}{}", "x".repeat(MAX_INPUT_BYTES - input.len() - start.len())); assert!(instructions.len() + input.len() == MAX_INPUT_BYTES); // the boundary passes
+    let answer = ok(chat.ask(&signed_in(), &p, CLIENT, &instructions, &input, None));
+    assert!(answer.text == "Use Kick é 🛡" && answer.model == "model-b" && count(&seen, MODELS) == 1 && count(&seen, TOKEN) == 1);
+    assert!(bodies(&seen) == [json!({"model": "model-b", "instructions": instructions, "input": [{"role": "user", "content": input}], "store": false, "stream": true})]); // exactly these keys, text unchanged
+    let head = &heads(&seen, POST)[0]; assert!(["authorization: bearer synthetic-access-1\r\n", "content-type: application/json\r\n", "accept: text/event-stream\r\n"].iter().all(|h| head.contains(h)));
+    let (chat, p, seen) = serve(|_, _| sse(&[delta("ok"), done()])); // a given model skips /models
+    assert!(ok(ask(&chat, &signed_in(), &p)).model == "model-x" && count(&seen, MODELS) == 0 && bodies(&seen)[0]["model"] == "model-x");
+    let (chat, p, seen) = serve(|_, _| http("200 OK", r#"{"data":[]}"#)); // no model offered
+    assert!(chat.ask(&signed_in(), &p, CLIENT, "i", "q", Some("")).err() == Some(Unsupported) && count(&seen, POST) == 0); }
+#[test] fn a_401_refreshes_once_and_resends_once() {
+    let (chat, p, seen) = serve(|_, n| if n == 0 { http("401 Unauthorized", "{}") } else { sse(&[delta("again"), done()]) });
+    let store = signed_in(); let answer = ok(ask(&chat, &store, &p)); let (head, sent) = (heads(&seen, POST), bodies(&seen));
+    assert!(answer.text == "again" && head.len() == 2 && count(&seen, TOKEN) == 2 && saved(&store) == "synthetic-refresh-2" && sent[0] == sent[1]);
+    assert!(head[0].contains("authorization: bearer synthetic-access-1\r\n") && head[1].contains("authorization: bearer synthetic-access-2\r\n"));
+    let (chat, p, seen) = serve(|_, n| if n < 2 { http("401 Unauthorized", "{}") } else { sse(&[delta("a third try"), done()]) }); // a third POST would succeed
+    assert!(ask(&chat, &signed_in(), &p).err() == Some(Auth) && count(&seen, POST) == 2 && count(&seen, TOKEN) == 2); }
+#[test] fn no_retry_on_429_5xx_403_a_redirect_or_a_bad_request() {
+    let cases: [(fn(&str, usize) -> Reply, ChatError); 9] = [(|_, _| http("429 Too Many Requests", r#"{"error":{"code":"usage_limit_reached"}}"#), Quota), (|_, _| http("500 Internal Server Error", "{}"), Network),
+        (|_, _| http("503 Service Unavailable", "{}"), Network), (|_, _| http("403 Forbidden", "{}"), Auth), (|_, _| http("413 Payload Too Large", "{}"), TooLarge),
+        (|_, _| http("400 Bad Request", r#"{"error":{"type":"invalid_request_error","code":"subscription_sharing_unsupported_capability"}}"#), Unsupported),
+        (|_, _| http("400 Bad Request", r#"{"error":{"type":"invalid_request_error","code":"usage_limit_reached"}}"#), Quota), (|_, _| http("400 Bad Request", "marker"), InvalidResponse),
+        (|_, _| ("HTTP/1.1 307 Temporary Redirect\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(), 0, String::new()), InvalidResponse)];
+    for (i, (reply, want)) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply);
+        assert!(ask(&chat, &signed_in(), &p).err() == Some(want) && count(&seen, POST) == 1 && count(&seen, TOKEN) == 1 && count(&seen, "POST /elsewhere") == 0, "case {i}"); } }
+#[test] fn timeouts_are_clean_and_not_retried() {
+    let cases: [fn(&str, usize) -> Reply; 2] = [|_, _| (String::new(), 2500, String::new()), |_, _| (sse(&[delta("part")]).0, 2500, events(&[done()]))]; // late headers; a stall mid-stream
+    for (i, reply) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); let begun = Instant::now();
+        assert!(ask(&chat, &signed_in(), &p).err() == Some(Timeout) && count(&seen, POST) == 1 && begun.elapsed() < Duration::from_millis(2400), "case {i}"); }
+    let mut late = Timed(Cursor::new(vec![1u8]), Instant::now()); assert!(late.read(&mut [0u8; 1]).map_err(failed_read).err() == Some(Timeout)); // the overall deadline
+    assert!(read_stream(BufReader::new(Timed(Cursor::new(events(&[delta("a"), done()]).into_bytes()), Instant::now()))) == Err(Timeout)); }
+#[test] fn only_response_completed_is_a_success() {
+    let mixed = "event: response.created\r\ndata: {\"type\":\"response.created\"}\r\n\r\n: keep-alive\n\ndata:{\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\nid: 7\nretry: 5\n\
+        data: {\"type\":\"response.output_text.delta\",\ndata: \"delta\":\"b\"}\n\ndata: {\"type\":\"response.unknown\",\"delta\":\"z\"}\n\ndata: {\"no\":\"type\"}\n\ndata: [DONE]\n\n\
+        data: {\"type\":\"response.completed\"}\r\n\r\n";
+    assert!(stream(mixed) == Ok("ab".into())); // CRLF and LF, comments, ids, multi-line data, unknown events and [DONE] are all fine
+    let incomplete = json!({"type": "response.incomplete", "response": {"incomplete_details": {"reason": "max_output_tokens"}}});
+    let cases = [(events(&[delta("a")]), InvalidResponse), (events(&[delta("a"), incomplete]), InvalidResponse), (events(&[json!({"type": "response.failed", "response": {"error": {"code": "server_error"}}})]), InvalidResponse),
+        (events(&[delta("a"), json!({"type": "response.failed", "response": {"error": {"code": "usage_limit_reached", "message": "marker"}}})]), Quota),
+        (events(&[json!({"type": "error", "code": "rate_limit_exceeded", "message": "marker"})]), Quota), (events(&[json!({"type": "error", "error": {"code": "unsupported_parameter"}})]), Unsupported),
+        (events(&[json!({"type": "error", "error": null})]), InvalidResponse), ("data: {not json\n\n".into(), InvalidResponse), (events(&[json!({"type": "response.output_text.delta", "delta": 5})]), InvalidResponse),
+        (events(&[done()]), InvalidResponse), (format!("data: {}", done()), InvalidResponse)]; // empty answer; the last event never ended
+    for (i, (raw, want)) in cases.into_iter().enumerate() { assert!(stream(&raw) == Err(want), "case {i}"); }
+    assert!(read_stream(Cursor::new(b"data: {\"type\":\"x\xff\"}\n\n".to_vec())) == Err(InvalidResponse)); }
+#[test] fn the_answer_event_and_stream_caps_stop_the_read() {
+    let full = "é".repeat(MAX_ANSWER_BYTES / 2);
+    assert!(stream(&events(&[delta(&full), done()])).map(|t| t.len()) == Ok(MAX_ANSWER_BYTES));
+    assert!(stream(&(events(&[delta(&full), delta("x")]) + "data: {broken\n\n")) == Err(TooLarge)); // stops at the cap, never reads on
+    assert!(stream(&format!("data: {}\n\n", "x".repeat(MAX_EVENT_BYTES))) == Err(TooLarge));
+    assert!(stream(&format!("data: {0}\ndata: {0}\n\n", "x".repeat(MAX_EVENT_BYTES / 2 + 10))) == Err(TooLarge)); // two short lines, one long event
+    let ping = events(&[json!({"type": "response.in_progress", "pad": "x".repeat(4000)})]);
+    assert!(stream(&ping.repeat(MAX_STREAM_BYTES / ping.len() + 1)) == Err(TooLarge)); }
+#[test] fn oversize_input_and_refresh_failures_stop_before_any_chat_request() {
+    let (chat, p, seen) = serve(|_, _| sse(&[delta("x"), done()])); let (store, half) = (signed_in(), "é".repeat(MAX_INPUT_BYTES / 4));
+    assert!(chat.ask(&store, &p, CLIENT, &half, &format!("{half}x"), Some("m")).err() == Some(TooLarge) && seen.lock().unwrap().is_empty() && saved(&store) == "synthetic-refresh-0"); // bytes, not chars
+    let (empty, broken) = (TokenStore::new(Fake::default()), TokenStore::new(Fake(Mutex::new(None), true)));
+    assert!(ask(&chat, &empty, &p).err() == Some(SignedOut) && chat.models(&empty, &p, CLIENT).err() == Some(SignedOut) && seen.lock().unwrap().is_empty());
+    assert!(ask(&chat, &broken, &p).err() == Some(Store) && chat.models(&broken, &p, CLIENT).err() == Some(Store) && seen.lock().unwrap().is_empty());
+    let revoked = store_with("synthetic-refresh-revoked");
+    assert!(ask(&chat, &revoked, &p).err() == Some(Auth) && count(&seen, TOKEN) == 1 && count(&seen, POST) == 0 && saved(&revoked) == "synthetic-refresh-revoked"); }
+#[test] fn errors_never_carry_tokens_headers_or_body_text() {
+    let all = [SignedOut, Auth, Quota, Network, Timeout, InvalidResponse, TooLarge, Store, Unsupported];
+    assert!(all.iter().map(ChatError::category).collect::<Vec<_>>() == ["signed_out", "auth", "quota", "network", "timeout", "invalid_response", "too_large", "store", "unsupported"]);
+    let (chat, p, _) = serve(|_, _| http("400 Bad Request", r#"{"error":{"code":"marker","message":"synthetic-access-1 Bearer synthetic-refresh-1 marker"}}"#));
+    let live = ask(&chat, &signed_in(), &p).err();
+    assert!(live == Some(InvalidResponse) && format!("{live:?}") == "Some(InvalidResponse)");
+    for e in all { let printed = format!("{e:?} {} {}", e.category(), e.message()); assert!(SECRETS.iter().all(|s| !printed.contains(s)) && e.message().to_lowercase().contains("copy the prompt"), "{}", e.category()); } }

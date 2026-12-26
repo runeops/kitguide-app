@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod coach_chat;
 mod coach_commands;
 #[cfg(windows)]
 mod coach_signin;

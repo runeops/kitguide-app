@@ -44,10 +44,30 @@ class TokenStoreSource(unittest.TestCase):
 
     def test_main_rs_only_declares_the_module_and_nothing_calls_it(self):
         main = read("src/main.rs")
-        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_commands;", "mod coach_signin;", "mod coach_tokens;"])
+        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_chat;", "mod coach_commands;", "mod coach_signin;", "mod coach_tokens;"])
         self.assertEqual(main.count("coach_tokens"), 1)
         self.assertIn(f"tauri::generate_handler![{HANDLERS}]", main)
         for path in ("tauri.conf.json", "capabilities/main.json"):
             self.assertNotRegex(read(path).lower(), r"coach|keyring|credential", path)
         for path in (CRATE.parent / "src").rglob("*.ts*"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"coach_tokens|TokenStore|keyring", path)
+
+    def test_coach_chat_is_dark_windows_only_and_sends_no_extra_fields(self):  # Ring 1 coach chat backend: declared, never wired
+        main, raw, tests = read("src/main.rs"), read("src/coach_chat.rs"), read("src/test_coach_chat.rs")
+        chat = re.sub(r"(?<!:)//.*", "", raw)  # comments dropped; the "//" in https:// stays
+        self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), main.count("coach_chat"), main.count("#[tauri::command]")), (1, 1, 10))
+        self.assertNotIn("coach_chat", read("src/coach_commands.rs"))
+        for path in (CRATE.parent / "src").rglob("*.ts*"):
+            self.assertNotIn("coach_chat", path.read_text(encoding="utf-8"), path)
+        for banned in ("print!", "dbg!", "log::", "debug!", "info!", "warn!", "trace!", "panic!", "todo!", "unreachable!", ".unwrap()", ".expect(", "std::fs", "File", "tauri",
+                       "Clone", "Display", "previous_response_id", "tools", "temperature", "top_p", "max_output_tokens", "metadata", "retry", "sleep", "secs(30)"):
+            self.assertNotIn(banned, chat, banned)
+        for part in ('const API: &str = "https://api.openai.com/v1";', "redirect(reqwest::redirect::Policy::none())", ".https_only(!cfg!(test))", ".connect_timeout(Duration::from_secs(10))",
+                     "idle: Duration::from_secs(60), overall: Duration::from_secs(180)", "pub const MAX_INPUT_BYTES: usize = 16384;", "pub const MAX_ANSWER_BYTES: usize = 64 * 1024;",
+                     "const MAX_ERROR_BYTES: u64 = 8 * 1024;", "rustls::crypto::ring::default_provider().install_default()", ".bearer_auth(access.expose())",
+                     'json!({"model": model, "instructions": instructions, "input": [{"role": "user", "content": input}], "store": false, "stream": true})',
+                     "#[cfg(test)]\n    pub(crate) fn at(base: &str)", '#[cfg(test)]\n#[path = "test_coach_chat.rs"]\nmod tests;'):
+            self.assertIn(part, chat, part)
+        self.assertEqual((chat.count("Self { base:"), chat.count("self.post("), chat.count("token(store, p, client_id)?")), (2, 2, 3))  # one resend, after the one 401 refresh
+        self.assertLess(chat.index("if instructions.len() + input.len() > MAX_INPUT_BYTES"), chat.index("let mut access = token("))  # size check before refresh
+        self.assertTrue("Chat::openai" not in tests and "assert_eq!" not in tests and "api.openai.com" not in tests and "127.0.0.1" not in raw)  # tests use the local fake only
