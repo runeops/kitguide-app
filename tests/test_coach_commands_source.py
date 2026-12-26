@@ -66,4 +66,17 @@ class SignInCommandsSource(unittest.TestCase):
         # coachSignin.test.ts reads every `const NAME: &str = "..."` here (less FILE and USAGE) as the sign-in view's 12 fixed texts; the chat's own texts stay static
         texts = dict(re.findall(r'const (\w+): &str = "([^"]*)";', MODULE))
         self.assertEqual(sorted(texts), sorted(["FILE", "USAGE", "STORE", "FOLDER", "BUSY", "BROWSER", "SIGN_IN", "TIMEOUT", "DENIED", "SAVE", "DELETE", "READ", "STOPPED", "HALF"]))
-        self.assertTrue('static MALFORMED: &str = "' in CODE and 'static LONG: &str = "' in CODE)
+        self.assertTrue('static MALFORMED: &str = "' in CODE and "static CHAT_TEXTS: [(&str, &str); 9] = [" in CODE and "LONG" not in CODE)
+    def test_review_2_fixes(self):  # a present model must be non-blank text; the ChatError mapping is plain data tested on every platform
+        self.assertIn('let model = match request.get("model") { None => None, Some(_) => Some(text("model").ok_or_else(|| failed("invalid_response", MALFORMED))?) };', CODE)
+        self.assertIn("fn chat_failed(e: &ChatError) -> Value { refused(e.category()) }", CODE)
+        self.assertTrue("Err(gate) => gate.refusal()," in CODE and "#[cfg(windows)] static CHAT_TEXTS" not in CODE and "#[cfg(windows)] fn refused" not in CODE)
+        mapping = CHAT_TESTS.index("#[test] fn every_chat_error_category_is_its_code_with_its_fixed_text_on_every_platform()")
+        self.assertNotIn("cfg(", CHAT_TESTS[mapping - 40:mapping])  # not gated to Windows
+        for model in ('"model": null}', '"model": ""}', '"model": " \\t"}'):
+            self.assertIn(model, CHAT_TESTS, model)
+        chat = (SRC / "coach_chat.rs").read_text(encoding="utf-8")  # CHAT_TEXTS equals ChatError's category() and message(), pair by pair, in order
+        codes = re.findall(r'Self::(\w+) => "(\w+)"', chat[chat.index("fn category("):chat.index("fn message(")])
+        texts = dict(re.findall(r'Self::(\w+) => "([^"]+)"', chat[chat.index("fn message("):chat.index("pub struct Answer")]))
+        table = re.findall(r'\("(\w+)", "([^"]+)"\)', CODE[CODE.index("static CHAT_TEXTS"):CODE.index("fn refused(")])
+        self.assertEqual((len(codes), table), (9, [(code, texts[name]) for name, code in codes]))

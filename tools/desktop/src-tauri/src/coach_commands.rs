@@ -49,28 +49,43 @@ pub fn handle(app: &tauri::AppHandle, action: &str) -> Option<Result<Value, &'st
     let (Some(dir), Ok(store)) = (app.path().app_local_data_dir().ok(), CredentialManager::open().map(TokenStore::new)) else { return chat_failed(&ChatError::Store) };
     match converse(&dir, &store, &EPOCH, |s, id| Chat::openai().ask(s, &Provider::openai(), id, ask.instructions, ask.input, ask.model)) {
         Ok(Ok(answer)) => answered(&answer.text, &answer.model), Ok(Err(e)) => chat_failed(&e),
-        Err(Gate::SignedOut) => chat_failed(&ChatError::SignedOut), Err(Gate::Store) => chat_failed(&ChatError::Store),
+        Err(gate) => gate.refusal(),
     }
 }
-#[cfg(windows)] fn chat_failed(e: &ChatError) -> Value { failed(e.category(), e.message()) }
+#[cfg(windows)] fn chat_failed(e: &ChatError) -> Value { refused(e.category()) }
 const MAX_ASK: usize = 16384; // coach_chat::MAX_INPUT_BYTES; coach_chat is Windows-only, so the Windows test pins the two equal
 // static, not const: coachSignin.test.ts reads every `const NAME: &str` text here as one of the sign-in view's fixed texts
 static MALFORMED: &str = "Kitguide couldn't read this chat request, so nothing was sent. Copy the prompt instead.";
-static LONG: &str = "This question or its answer is too long for in-app chat. Copy the prompt instead."; // ChatError::TooLarge's text
+/// Each ChatError category with its fixed text, as ChatError::message (the Windows test pins every pair), so the mapping is
+/// plain data tested on every platform. Index 5, invalid_response, also answers an unknown category.
+static CHAT_TEXTS: [(&str, &str); 9] = [
+    ("signed_out", "You aren't signed in with ChatGPT. Sign in, or copy the prompt instead."),
+    ("auth", "ChatGPT didn't accept your sign-in. Sign in again, or copy the prompt instead."),
+    ("quota", "You've reached your ChatGPT usage limit. Check Manage usage, or copy the prompt instead."),
+    ("network", "Couldn't reach ChatGPT. Try again later, or copy the prompt instead."),
+    ("timeout", "ChatGPT took too long to answer. Try again, or copy the prompt instead."),
+    ("invalid_response", "ChatGPT's answer was incomplete or unreadable, so it isn't shown. Try again, or copy the prompt instead."),
+    ("too_large", "This question or its answer is too long for in-app chat. Copy the prompt instead."),
+    ("store", "Couldn't read your ChatGPT sign-in from Windows Credential Manager. Try again, or copy the prompt instead."),
+    ("unsupported", "In-app chat isn't available with your ChatGPT plan right now. Copy the prompt instead."),
+];
+fn refused(category: &str) -> Value { let &(code, text) = CHAT_TEXTS.iter().find(|(c, _)| *c == category).unwrap_or(&CHAT_TEXTS[5]); failed(code, text) }
 #[cfg(any(test, not(windows)))] fn windows_only() -> Value { failed("unsupported", "In-app Coach chat is available only on Windows.") }
 fn failed(code: &'static str, error: &'static str) -> Value { json!({"ok": false, "code": code, "error": error}) }
 fn answered(text: &str, model: &str) -> Value { json!({"ok": true, "text": text, "answer": text, "model": model}) } // the renderer reads text
 /// coachPack's ChatRequest, borrowed unchanged. No Debug: it holds the member's input.
 struct Ask<'a> { instructions: &'a str, input: &'a str, model: Option<&'a str> }
-/// Both strings present and not blank, together at most MAX_ASK UTF-8 bytes; a model absent, null or blank is None. Other keys are ignored.
+/// Both strings present and not blank, together at most MAX_ASK UTF-8 bytes; a model absent is None, present it must be text
+/// that isn't blank (null, a number or "" is malformed, as for the two strings). Other keys are ignored.
 fn ask_of(request: &Value) -> Result<Ask<'_>, Value> {
     let text = |key: &'static str| request.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty());
-    let model = match request.get("model") { None | Some(Value::Null) => None, Some(Value::String(m)) => Some(m.as_str()).filter(|m| !m.trim().is_empty()), Some(_) => return Err(failed("invalid_response", MALFORMED)) };
+    let model = match request.get("model") { None => None, Some(_) => Some(text("model").ok_or_else(|| failed("invalid_response", MALFORMED))?) };
     let (Some(instructions), Some(input)) = (text("instructions"), text("first_input")) else { return Err(failed("invalid_response", MALFORMED)) };
-    if instructions.len() + input.len() > MAX_ASK { return Err(failed("too_large", LONG)); }
+    if instructions.len() + input.len() > MAX_ASK { return Err(refused("too_large")); }
     Ok(Ask { instructions, input, model })
 }
 #[derive(Debug, PartialEq, Eq)] enum Gate { SignedOut, Store }
+impl Gate { fn refusal(&self) -> Value { refused(match self { Self::SignedOut => "signed_out", Self::Store => "store" }) } }
 /// The ids and the stored token first (no network, as status), then `ask` with the client id. `era` (EPOCH) is read before and checked
 /// after, never held across the call. Changed: a disconnect came meanwhile, so SignedOut and the result is dropped; with the ids file
 /// gone, a token the call's refresh wrote back is deleted again, under the lock, so a new sign-in's commit can't fall in between.

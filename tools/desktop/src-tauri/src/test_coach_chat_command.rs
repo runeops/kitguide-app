@@ -21,15 +21,14 @@ fn saved(s: &TokenStore<Hold>) -> Option<String> { s.load().unwrap().map(|t| t.e
     let ask = take(&request);
     assert!(ask.instructions == "  rules\r\n" && ask.input == "brief\n\nask \u{e9}\u{1f600}" && ask.model.is_none());
     assert!(request["first_input"].as_str().is_some_and(|s| std::ptr::eq(s, ask.input))); // borrowed, never rebuilt or reworded
-    for (model, want) in [(json!("gpt-synthetic"), Some("gpt-synthetic")), (json!(null), None), (json!(""), None), (json!(" \t"), None)] {
-        assert!(take(&json!({"instructions": "i", "first_input": "f", "model": model})).model == want);
-    }
+    assert!(take(&json!({"instructions": "i", "first_input": "f", "model": " gpt-synthetic"})).model == Some(" gpt-synthetic")); // unchanged too
 }
 #[test] fn a_malformed_or_blank_request_is_invalid_response_with_a_fixed_text() {
     for request in [json!(null), json!([]), json!(["i", "f"]), json!("instructions"), json!(7), json!(true), json!({}), json!({"instructions": "i"}), json!({"first_input": "f"}),
         json!({"instructions": 1, "first_input": "f"}), json!({"instructions": "i", "first_input": null}), json!({"instructions": "i", "first_input": {"text": "f"}}),
         json!({"instructions": "", "first_input": "f"}), json!({"instructions": "i", "first_input": " \n\t\r"}), json!({"instructions": "\u{3000}\u{a0}", "first_input": "f"}),
         json!({"Instructions": "i", "first_input": "f"}), json!({"instructions": "i", "first_input": "f", "model": 7}), json!({"instructions": "i", "first_input": "f", "model": ["m"]}),
+        json!({"instructions": "i", "first_input": "f", "model": null}), json!({"instructions": "i", "first_input": "f", "model": ""}), json!({"instructions": "i", "first_input": "f", "model": " \t"}),
         json!({"instructions": " ", "first_input": "a".repeat(MAX_ASK + 1)})] {
         assert!(refusal(&request) == failed("invalid_response", MALFORMED));
     }
@@ -38,7 +37,7 @@ fn saved(s: &TokenStore<Hold>) -> Option<String> { s.load().unwrap().map(|t| t.e
 #[test] fn over_16384_utf8_bytes_is_too_large_and_exactly_16384_is_accepted() {
     let (ascii, accented) = ("a".repeat(8192), "\u{e9}".repeat(4096)); // 8192 bytes each; 4096 chars in the second
     assert!(MAX_ASK == 16384 && take(&json!({"instructions": ascii, "first_input": accented})).input.len() == 8192);
-    let too_large = failed("too_large", LONG);
+    let too_large = refused("too_large");
     assert!(refusal(&json!({"instructions": ascii, "first_input": accented.clone() + "a"})) == too_large);
     assert!(refusal(&json!({"instructions": "i", "first_input": "\u{1f600}".repeat(4096)})) == too_large); // 4096 chars, 16385 bytes in all
     assert!(too_large == json!({"ok": false, "code": "too_large", "error": "This question or its answer is too long for in-app chat. Copy the prompt instead."}));
@@ -83,12 +82,23 @@ fn saved(s: &TokenStore<Hold>) -> Option<String> { s.load().unwrap().map(|t| t.e
     assert!(converse(&d, &s, &era, |_, _| "later") == Ok("later")); // the next ask, with no disconnect, answers
     let _ = fs::remove_dir_all(&d);
 }
+#[test] fn every_chat_error_category_is_its_code_with_its_fixed_text_on_every_platform() {
+    let codes = ["signed_out", "auth", "quota", "network", "timeout", "invalid_response", "too_large", "store", "unsupported"];
+    assert!(CHAT_TEXTS.map(|(c, _)| c) == codes && CHAT_TEXTS[5].0 == "invalid_response");
+    let mut texts: Vec<&str> = CHAT_TEXTS.iter().map(|&(_, t)| t).collect(); texts.sort_unstable(); texts.dedup();
+    assert!(texts.len() == 9 && texts.iter().all(|t| t.ends_with("instead.") && !t.contains("Kitguide") && t.len() < 120));
+    for (code, text) in CHAT_TEXTS { assert!(refused(code) == json!({"ok": false, "code": code, "error": text}) && keys(&refused(code)) == ["code", "error", "ok"]); }
+    for unknown in ["", "Quota", "rate_limit", "signed_out "] { assert!(refused(unknown) == refused("invalid_response")); }
+    assert!(refused("too_large")["error"] == "This question or its answer is too long for in-app chat. Copy the prompt instead.");
+    assert!(Gate::SignedOut.refusal() == refused("signed_out") && Gate::Store.refusal() == refused("store"));
+    assert!(refused("signed_out")["error"] == "You aren't signed in with ChatGPT. Sign in, or copy the prompt instead.");
+}
 #[cfg(windows)]
 #[test] fn every_chat_error_is_its_category_with_its_fixed_text_and_the_local_limits_match_coach_chat() {
     use crate::coach_chat::{ChatError as E, MAX_INPUT_BYTES};
     for (e, code) in [(E::SignedOut, "signed_out"), (E::Auth, "auth"), (E::Quota, "quota"), (E::Network, "network"), (E::Timeout, "timeout"),
         (E::InvalidResponse, "invalid_response"), (E::TooLarge, "too_large"), (E::Store, "store"), (E::Unsupported, "unsupported")] {
-        assert!(chat_failed(&e) == json!({"ok": false, "code": code, "error": e.message()}) && e.message().ends_with("instead."));
+        assert!(e.category() == code && chat_failed(&e) == json!({"ok": false, "code": code, "error": e.message()})); // CHAT_TEXTS == ChatError, pair by pair
     }
-    assert!(MAX_ASK == MAX_INPUT_BYTES && LONG == E::TooLarge.message());
+    assert!(MAX_ASK == MAX_INPUT_BYTES);
 }
