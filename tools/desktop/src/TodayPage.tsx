@@ -7,14 +7,14 @@ import { loadRaidReadiness } from './raidReadiness';
 import type { RaidReadinessView } from './raidReadiness';
 import { loadSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
-import { coachPrompt } from './coachPrompt';
+import { prepareTodayTurn, sharedEntryFromTurn } from './coachPack';
 import { failedReads, type CoachContext, type Packages, type Read } from './coachContext';
-import { appendShared, loadSharedLog, sharedEntry, type SharedView } from './sharedLog.ts';
+import { appendShared, loadSharedLog, type SharedEntry, type SharedView } from './sharedLog.ts';
 import SharedLog from './SharedLog.tsx';
 import CoachSignin from './CoachSignin.tsx';
 
 type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
-  context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (text: string, character: string) => Promise<unknown>; signin?: ReactNode };
+  context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (entry: SharedEntry) => Promise<unknown>; signin?: ReactNode };
 
 // Today: one character's coach prompt, read-only, from the profession skills file. The shown text is the preview and the
 // Copy click is the only thing that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
@@ -22,7 +22,8 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // only shows while that same prompt is on screen. With a context, "Include guild data" (on by default, kept only while the
 // page is open) adds or leaves out the Guild section. The banner lists failedReads, the classifier the prompt sections use,
 // so a read is listed exactly when its section says it couldn't be read; the prompt and Copy stay usable.
-// Only a successful copy is recorded, with the click's text and character; a failed record keeps Copied and adds a notice.
+// One PreparedTurn per render: the box shows its copy_text, Copy writes it, and only a successful copy is recorded, as the
+// entry of the turn the click captured (from its manifest, never read back out of the text); a failed record keeps Copied and adds a notice.
 // Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
 // one chain, so records keep click order. reread is the open page's log read, run after each record settles.
 const order = { click: 0, copies: Promise.resolve() as Promise<unknown>, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
@@ -36,13 +37,14 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   const problem = error || view?.error || '';
   const people = view?.characters ?? [];
   const at = chosen < people.length ? chosen : 0;
-  const prompt = view !== null && people.length > 0 ? coachPrompt(view, people[at], now, full) : '';
+  const turn = view !== null && people.length > 0 ? prepareTodayTurn(view, people[at], now, full) : null;
+  const prompt = turn ? turn.copy_text : '';
   const write = copy ?? ((text: string) => navigator.clipboard.writeText(text));
   // A missing copy API throws inside the executor, so it becomes the failure text like a rejection, never a thrown error.
   // Each click takes its record slot before its copy settles, so records keep click order; only the latest click's failure shows.
-  const onCopy = () => { const click = ++order.click, text = prompt, who = people[at].display_name; setUnrecorded(false);
+  const onCopy = () => { const click = ++order.click, text = prompt, made = turn; setUnrecorded(false);
     const wrote = new Promise(resolve => resolve(write(text))); wrote.then(() => setCopied({ text, ok: true }), () => setCopied({ text, ok: false }));
-    order.copies = order.copies.then(() => wrote).then(() => record?.(text, who).catch(() => { if (click === order.click) setUnrecorded(true); }), () => undefined); };
+    order.copies = order.copies.then(() => wrote).then(() => made && record?.(sharedEntryFromTurn(made)).catch(() => { if (click === order.click) setUnrecorded(true); }), () => undefined); };
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
     <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
@@ -86,8 +88,8 @@ export default function TodayPage({ packages }: { packages: Packages | null }) {
   const load = useCallback(() => { (Object.keys(LOADS) as (keyof Reads)[]).forEach(key => void LOADS[key]().then(
     view => { if (alive.current) setReads(old => ({ ...old, [key]: { view, error: null } })); },
     reason => { if (alive.current) setReads(old => ({ ...old, [key]: { ...old[key], error: why(reason) } })); })); readLog(); }, [readLog]);
-  const record = (text: string, character: string) => {
-    const sent = order.records.then(() => appendShared(sharedEntry(text, character))); order.records = sent.then(() => order.reread(), () => order.reread()); return sent; };
+  const record = (entry: SharedEntry) => {
+    const sent = order.records.then(() => appendShared(entry)); order.records = sent.then(() => order.reread(), () => order.reread()); return sent; };
   useEffect(() => {
     alive.current = true; order.reread = readLog;
     load();

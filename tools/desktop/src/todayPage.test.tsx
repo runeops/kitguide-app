@@ -11,7 +11,10 @@ vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: u
   useRef: (value: unknown) => (hooks.ref ??= { current: value }), useEffect: (fn: () => () => void) => { hooks.effects.push(fn); },
   useState: (init: unknown) => { const i = hooks.at++; if (!(i in hooks.state)) hooks.state[i] = init;
     return [hooks.state[i], (next: unknown) => { hooks.state[i] = typeof next === 'function' ? (next as (old: unknown) => unknown)(hooks.state[i]) : next; }]; } }));
+// The real compiler, watched: a render's prepareTodayTurn calls are counted (coachPrompt calls it too, so tests clear it first).
+vi.mock('./coachPack', async real => { const pack = await real<typeof import('./coachPack')>(); return { ...pack, prepareTodayTurn: vi.fn(pack.prepareTodayTurn) }; });
 import TodayPage, { TodayView } from './TodayPage';
+import { prepareTodayTurn, sharedEntryFromTurn } from './coachPack';
 import CoachSignin from './CoachSignin.tsx';
 import { coachPrompt } from './coachPrompt';
 import type { SkillsCharacter, SkillsView } from './skills';
@@ -23,7 +26,7 @@ import promptSource from './coachPrompt.ts?raw';
 import appSource from './App.tsx?raw';
 import sharedSource from './sharedLog.ts?raw';
 import sharedViewSource from './SharedLog.tsx?raw';
-import { sharedEntry, type SharedRecord, type SharedView } from './sharedLog.ts';
+import { sharedEntry, type SharedEntry, type SharedRecord, type SharedView } from './sharedLog.ts';
 const shaman: SkillsCharacter = { display_name: 'Testa Shaman', updated: 1796600000, professions: [{ name: 'Skinning', skill: 280, max: 300 }], history: null };
 const druid: SkillsCharacter = { display_name: 'Testo Druid', updated: 1796500000, professions: [{ name: 'Tailoring', skill: 150, max: null }], history: null };
 const ghost: SkillsCharacter = { display_name: 'Testi Ghost', updated: null, professions: null, history: null };
@@ -34,7 +37,8 @@ const FULL = view([shaman, druid, ghost]); // file order, not sorted
 const retry = vi.fn(), copy = vi.fn();
 type Context = Omit<CoachContext, 'guild'>;
 type Props = { view: SkillsView | null; error?: string; copy?: (text: string) => Promise<unknown>; context?: Context; log?: { view: SharedView | null; error: string | null };
-  record?: (text: string, character: string) => Promise<unknown>; signin?: ReactNode };
+  record?: (entry: SharedEntry) => Promise<unknown>; signin?: ReactNode };
+const entryOf = (v: SkillsView, who: SkillsCharacter, context?: CoachContext) => sharedEntryFromTurn(prepareTodayTurn(v, who, NOW, context)); // what a copy of that prompt records
 const SHARING: GuildSharing = { state: 'off', reason: null, source: null, observed_at: null, received_at: null, expires_at: null };
 const CTX: Context = { cooldowns: { view: null, error: null }, raid: { view: null, error: null }, addons: [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }], sharing: { view: SHARING, error: null } };
 const DOWN: Context = { ...CTX, cooldowns: { view: null, error: 'gone' }, sharing: { view: null, error: 's' } };
@@ -240,7 +244,7 @@ describe('What Kitguide shared', () => {
     for (const [v, error] of [[null, ''], [null, 'gone'], [view([]), ''], [view([], { found: false }), '']] as const)
       expect(markup({ view: v, error, log: { view: OK, error: null } })).toMatch(new RegExp(`</(p|div)>${INTRO}<p>Nothing shared yet[^]*</div></section>$`));
   });
-  it('W1-W4: only a successful copy records, once, with the copied text and the character at click time; a failed record keeps Copied and adds a notice', async () => {
+  it('W1-W4: only a successful copy records, once, the entry of the turn it copied at click time; a failed record keeps Copied and adds a notice', async () => {
     const record = vi.fn(() => Promise.resolve()), props = () => ({ view: FULL, context: CTX, record, log: { view: OK, error: null } });
     const NOTICE = `<p class="notice" role="status">Copied, but Kitguide couldn't record it in What Kitguide shared.</p>`;
     copy.mockResolvedValue(undefined);
@@ -248,7 +252,7 @@ describe('What Kitguide shared', () => {
     for (const [v, error] of [[view([]), ''], [null, 'x']] as const) find(shown({ ...props(), view: v, error }), 'button')[0].props.onClick!();
     await flush(); expect([record.mock.calls.length, copy.mock.calls.length, retry.mock.calls.length]).toEqual([0, 0, 2]);
     const text = find(shown(props()), 'textarea')[0].props.value as string; find(shown(props()), 'button')[0].props.onClick!(); await flush();
-    expect([record.mock.calls, text === coachPrompt(FULL, druid, NOW, { ...CTX, guild: false })]).toEqual([[[text, 'Testo Druid']], true]); // W1
+    expect([record.mock.calls, text === coachPrompt(FULL, druid, NOW, { ...CTX, guild: false })]).toEqual([[[entryOf(FULL, druid, { ...CTX, guild: false })]], true]); // W1
     for (const failing of [() => Promise.reject(new Error('denied')), () => { throw new Error('none'); }, null]) { // W2: rejected, throwing, no clipboard API
       vi.stubGlobal('navigator', {}); if (failing) copy.mockImplementationOnce(failing); find(shown({ ...props(), copy: failing ? copy : undefined }), 'button')[0].props.onClick!(); await flush(); vi.unstubAllGlobals(); }
     expect([record.mock.calls.length, markup(props()).includes(FAILED)]).toEqual([1, true]);
@@ -257,7 +261,7 @@ describe('What Kitguide shared', () => {
     let late = () => undefined as void; copy.mockImplementationOnce(() => new Promise((_, reject) => { late = () => reject(new Error('late')); })); find(shown(props()), 'button')[0].props.onClick!();
     expect([markup(props()).includes('couldn\'t record'), record.mock.calls.length]).toEqual([false, 2]); late(); await flush(); // cleared by the next click, never retried; the order chain is shared, so settle it
   });
-  it('W1/W5/W6/U10: records chain in click order, each the sharedEntry of its copy, and the log is read again after each settles; a failed re-read drops the list; a late older read never wins', async () => {
+  it('W1/W5/W6/U10: records chain in click order, each appending the entry it was given as is, and the log is read again after each settles; a failed re-read drops the list; a late older read never wins', async () => {
     vi.stubGlobal('window', { addEventListener: () => undefined, removeEventListener: () => undefined });
     const page = () => { hooks.at = 0; return TodayPage({ packages: null }) as ReactElement<Props & { onRetry: () => void }>; };
     let release = () => undefined as void, logView: () => Promise<unknown> = () => Promise.resolve(OK);
@@ -266,12 +270,12 @@ describe('What Kitguide shared', () => {
     const logCalls = () => request.mock.calls.filter(([action]) => String(action).startsWith('coach_shared_log'));
     page(); const unmount = hooks.effects[0](); await flush();
     expect([page().props.log, logCalls()]).toEqual([{ view: OK, error: null }, [['coach_shared_log_view']]]);
-    const first = page().props.record!('Character: one', 'Testa Shaman'), second = page().props.record!('Character: two', 'Testo Druid'); await flush();
+    const [one, two] = [entryOf(FULL, shaman), entryOf(FULL, druid, { ...CTX, guild: false })], first = page().props.record!(one), second = page().props.record!(two); await flush();
     expect(logCalls().length).toBe(2); // the second waits for the first
     logView = () => Promise.resolve({ ...OK, entries: [REC] }); release();
     await expect(first).rejects.toThrow('disk'); await second; await flush();
-    expect(logCalls()).toEqual([['coach_shared_log_view'], ['coach_shared_log_append', sharedEntry('Character: one', 'Testa Shaman')], ['coach_shared_log_view'],
-      ['coach_shared_log_append', sharedEntry('Character: two', 'Testo Druid')], ['coach_shared_log_view']]);
+    expect(logCalls()).toEqual([['coach_shared_log_view'], ['coach_shared_log_append', one], ['coach_shared_log_view'],
+      ['coach_shared_log_append', two], ['coach_shared_log_view']]);
     expect(page().props.log).toEqual({ view: { ...OK, entries: [REC] }, error: null });
     logView = () => Promise.reject(new Error('')); page().props.onRetry(); await flush(); const dropped = page().props.log;
     const reads: ((answer: unknown) => void)[] = []; logView = () => new Promise((resolve, reject) => reads.push(a => a instanceof Error ? reject(a) : resolve(a)));
@@ -279,18 +283,46 @@ describe('What Kitguide shared', () => {
     page().props.onRetry(); page().props.onRetry(); reads[3](new Error('new')); await flush(); reads[2]({ ...OK, entries: [REC] }); await flush();
     expect([dropped, kept, page().props.log]).toEqual([{ view: null, error: NO_DETAILS }, { view: OK, error: null }, { view: null, error: 'new' }]);
     let views = 0; const holds: (() => void)[] = []; logView = () => Promise.resolve({ ...OK, skipped: views++ }); appends.push(...[3, 4].map(() => () => new Promise(resolve => holds.push(() => resolve({ logged: true }))))); // W5/W6 across a remount
-    const third = page().props.record!('Character: three', 'Testa Shaman'); unmount(); hooks.state = []; hooks.ref = null; hooks.effects = []; page(); hooks.effects[0](); const fourth = page().props.record!('Character: four', 'Testo Druid'); await flush();
+    const third = page().props.record!(entryOf(FULL, shaman, { ...CTX, guild: true })); unmount(); hooks.state = []; hooks.ref = null; hooks.effects = []; page(); hooks.effects[0](); const fourth = page().props.record!(entryOf(FULL, druid)); await flush();
     const waiting = holds.length; holds[0](); await flush(); const between = page().props.log; holds[1](); await third; await fourth; await flush(); // the open page reads the log again after the record from before the remount
     expect([waiting, between, logCalls().slice(-5).map(([action, entry]) => entry?.character ?? action), page().props.log]).toEqual([1, { view: { ...OK, skipped: 1 }, error: null },
       ['coach_shared_log_view', 'Testa Shaman', 'coach_shared_log_view', 'Testo Druid', 'coach_shared_log_view'], { view: { ...OK, skipped: 2 }, error: null }]); vi.unstubAllGlobals();
   });
   it('W4-W6: records keep click order when a later copy settles first, and an earlier record failure never re-shows the notice after a newer click', async () => {
-    const record = vi.fn((_text: string, _who: string) => Promise.resolve() as Promise<unknown>), props = () => ({ view: FULL, record, log: { view: OK, error: null } }), click = () => find(shown(props()), 'button')[0].props.onClick!();
+    const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>), props = () => ({ view: FULL, record, log: { view: OK, error: null } }), click = () => find(shown(props()), 'button')[0].props.onClick!();
     for (const remount of [false, true]) { const answers: (() => void)[] = []; hooks.state = []; record.mockClear(); copy.mockImplementation(() => new Promise<void>(resolve => answers.push(resolve))); click(); if (remount) hooks.state = []; find(shown(props()), 'select')[0].props.onChange!({ target: { value: '1' } }); click();
-      answers[1](); await flush(); const early = [...record.mock.calls]; answers[0](); await flush(); expect([early, record.mock.calls]).toEqual([[], [[coachPrompt(FULL, shaman, NOW), 'Testa Shaman'], [coachPrompt(FULL, druid, NOW), 'Testo Druid']]]); } // W6: the second click's copy settled first, also with a fresh TodayView (leaving Today and coming back) between the clicks
+      answers[1](); await flush(); const early = [...record.mock.calls]; answers[0](); await flush(); expect([early, record.mock.calls]).toEqual([[], [[entryOf(FULL, shaman)], [entryOf(FULL, druid)]]]); } // W6: the second click's copy settled first, also with a fresh TodayView (leaving Today and coming back) between the clicks
     let fail = () => undefined as void; copy.mockReset().mockResolvedValue(undefined); record.mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new Error('disk')); }));
     click(); await flush(); click(); await flush(); const waiting = record.mock.calls.length; fail(); await flush(); // W4/W5: the first record fails after the second click
     expect([waiting, record.mock.calls.length, markup(props()).includes("couldn't record"), markup(props()).includes(COPIED)]).toEqual([3, 4, false, true]);
+  });
+  it('P1: builds one PreparedTurn per render, shows and copies its copy_text byte for byte as coachPrompt, and records its entry (no context, guild on and off, failed reads, trimmed)', async () => {
+    const huge = view([{ ...shaman, professions: Array.from({ length: 900 }, (_, i) => ({ name: `Testcraft ${i}`, skill: 1, max: 300 })) }]), spy = vi.mocked(prepareTodayTurn);
+    const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>);
+    const cases: [SkillsView, Context | undefined, boolean][] = [[FULL, undefined, true], [FULL, CTX, true], [FULL, CTX, false], [FULL, DOWN, true], [FULL, DOWN, false], [huge, DOWN, true]];
+    for (const [v, context, on] of cases) {
+      hooks.state = []; record.mockClear(); copy.mockReset().mockResolvedValue(undefined); if (!on) find(shown({ view: v, context }), 'input')[0].props.onChange!({});
+      spy.mockClear(); const page = shown({ view: v, context, record }), calls = spy.mock.calls.map(call => [...call]), turn = spy.mock.results[0]?.value;
+      const full = context && { ...context, guild: on }, text = coachPrompt(v, v.characters[0], NOW, full);
+      find(page, 'button').find(button => button.props.children === 'Copy coach prompt')!.props.onClick!(); await flush();
+      expect([calls, turn?.copy_text, find(page, 'textarea')[0].props.value, copy.mock.calls, record.mock.calls, text.includes(LEFT_OUT)])
+        .toEqual([[[v, v.characters[0], NOW, full]], text, text, [[text]], [[sharedEntryFromTurn(turn!)]], v === huge]);
+      expect(record.mock.calls[0][0]).toEqual(entryOf(v, v.characters[0], full));
+    }
+    spy.mockClear(); for (const [v, error] of [[null, ''], [null, 'x'], [view([]), ''], [view([], { found: false }), '']] as const) shown({ view: v, error, context: CTX });
+    expect(spy).not.toHaveBeenCalled(); // no characters, no turn: nothing to show, copy or record
+  });
+  it('P2: the recorded entry is the turn captured at click time; switching the character or the guild data before the copy settles changes nothing', async () => {
+    const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>), props = () => ({ view: FULL, context: CTX, record, log: { view: OK, error: null } });
+    const clicked = { ...CTX, guild: true };
+    for (const change of ['character', 'guild', 'both'] as const) {
+      hooks.state = []; record.mockClear(); let settle = () => undefined as void; copy.mockReset().mockImplementation(() => new Promise<void>(resolve => { settle = resolve; }));
+      find(shown(props()), 'button')[0].props.onClick!();
+      if (change !== 'guild') find(shown(props()), 'select')[0].props.onChange!({ target: { value: '1' } });
+      if (change !== 'character') find(shown(props()), 'input')[0].props.onChange!({});
+      const later = find(shown(props()), 'textarea')[0].props.value; settle(); await flush();
+      expect([copy.mock.calls, record.mock.calls, later === coachPrompt(FULL, shaman, NOW, clicked)]).toEqual([[[coachPrompt(FULL, shaman, NOW, clicked)]], [[entryOf(FULL, shaman, clicked)]], false]);
+    }
   });
 });
 describe('sources, nav and style', () => {
@@ -306,6 +338,8 @@ describe('sources, nav and style', () => {
     for (const source of [page, contextSource, logCalls, sharedViewSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
     expect([...new Set(pageSource.match(/\bload[A-Z]\w*/g))]).toEqual(['loadSkills', 'loadCooldowns', 'loadRaidReadiness', 'loadSharing', 'loadSharedLog']);
+    // The shared entry comes from the compiled turn, never by reading headings back out of the copied text; sharedEntry stays for its own tests.
+    expect([pageSource.match(/\bsharedEntry\w*|\bprepareTodayTurn\(|from '\.\/coachPack[^']*'/g), typeof sharedEntry]).toEqual([['sharedEntryFromTurn', "from './coachPack'", 'prepareTodayTurn(', 'sharedEntryFromTurn'], 'function']);
     expect([pageSource.match(/from '\.\/[sS]haredLog\.tsx?'/g), sharedSource.match(/request\b/g)?.length, (sharedSource + sharedViewSource).match(/clipboard|writeText/)])
       .toEqual([["from './sharedLog.ts'", "from './SharedLog.tsx'"], 3, null]);
   });
