@@ -59,6 +59,22 @@ describe('verifyCoachCitations', () => {
     for (const turn of [null, undefined, 0, 'turn', {}, { pack: null }, { pack: {} }, { pack: { manifest: 'm' } }, { pack: { manifest: null } }, trap])
       expect(verifyCoachCitations('[S1] [C2]', turn as unknown as PreparedTurn)).toMatchObject({ validFactIds: [], unknownFactIds: ['S1', 'C2'], badge: 'unverified' });
   });
+  it('a hole never reads a fact inherited from Array.prototype', () => {
+    const proto = Array.prototype as unknown as Record<number, unknown>;
+    proto[0] = { id: 'S1' };
+    proto[2] = { id: 'G1' };
+    try {
+      const holes: unknown[] = [, { id: 'C2' }], padded = Object.assign([, { id: 'C2' }], { length: 3 }), deleted = [{ id: 'S1' }, { id: 'C2' }];
+      delete deleted[0];
+      for (const facts of [holes, padded, deleted, new Array(3)])
+        expect(verifyCoachCitations('[S1] [G1]', turnWith(facts))).toMatchObject({ validFactIds: [], unknownFactIds: ['S1', 'G1'], unknownCount: 2, badge: 'unverified' });
+      expect(verifyCoachCitations('[S1] [C2]', turnWith(holes))).toMatchObject({ validFactIds: ['C2'], unknownFactIds: ['S1'], badge: 'unverified' });
+    } finally {
+      delete proto[0];
+      delete proto[2];
+    }
+    expect(Object.hasOwn(Array.prototype, 0) || Object.hasOwn(Array.prototype, 2)).toBe(false);
+  });
   it('the result and its arrays are frozen; the reply and turn are not changed; the same input gives the same result', () => {
     const facts = [{ id: 'S1' }, { id: 'C2' }], turn = turnWith(facts), before = structuredClone(facts);
     const result = verifyCoachCitations('[S1] [C9]', turn) as unknown as Record<string, any>;

@@ -79,15 +79,17 @@ export function extractCitationIds(replyText: string): string[] {
   return ids;
 }
 
-// Fact ids the turn really holds: own string ids that fit the pattern, read from a dense copy of the facts so a hole in a
-// sparse array is undefined and skipped. Any other shape, or a read that throws, gives an empty set.
+// Fact ids the turn really holds: own string ids that fit the pattern. Only own indexes of the facts array are read, so a
+// hole in a sparse array is skipped and never filled from Array.prototype. Any other shape, or a throwing read, gives {}.
 function turnFactIds(turn: unknown): Set<string> {
   const valid = new Set<string>();
   const field = (value: unknown, key: string): unknown => (value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined);
   try {
     const facts = field(field(field(turn, 'pack'), 'manifest'), 'facts');
     if (!Array.isArray(facts)) return valid;
-    for (const fact of Array.from(facts as unknown[])) {
+    for (let i = 0; i < facts.length; i += 1) {
+      if (!Object.prototype.hasOwnProperty.call(facts, i)) continue; // a hole: never read through to the prototype
+      const fact: unknown = facts[i];
       if (fact === null || typeof fact !== 'object' || !Object.hasOwn(fact, 'id')) continue;
       const id = (fact as { id: unknown }).id;
       if (typeof id === 'string' && FACT_ID.test(id)) valid.add(id);
