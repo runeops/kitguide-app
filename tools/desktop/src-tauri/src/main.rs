@@ -3,9 +3,11 @@
 #[cfg(windows)]
 mod coach_chat;
 mod coach_commands;
+mod coach_session;
 #[cfg(windows)]
 mod coach_signin;
 mod coach_tokens;
+mod coach_wire;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, ChildStdin, ChildStdout, Command, Stdio}, sync::{Mutex, atomic::{AtomicBool, Ordering}}};

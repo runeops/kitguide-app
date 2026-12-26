@@ -3,7 +3,8 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 use crate::coach_tokens::{RefreshToken, SecretStore, StoreError, TokenStore};
 use serde_json::{json, Value};
-use std::{fs, io::{ErrorKind, Read, Write}, path::Path, sync::{atomic::{AtomicBool, Ordering}, Mutex, MutexGuard, PoisonError}};
+use std::{fs, io::{ErrorKind, Read, Write}, path::Path, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
+#[cfg(all(test, windows))] use std::sync::{MutexGuard, PoisonError}; // the tests' serial()
 #[cfg(windows)] use std::os::windows::fs::OpenOptionsExt;
 #[cfg(windows)] use {crate::coach_signin::{finish, revoke, Attempt, Provider, SignInError}, std::time::Duration};
 pub const ACTIONS: [&str; 4] = ["coach_signin_status", "coach_signin_start", "coach_signin_disconnect", "coach_signin_manage_usage"];
@@ -19,8 +20,7 @@ const HALF: &str = "Couldn't finish saving your ChatGPT sign-in on this PC. Part
 static SIGNING_IN: AtomicBool = AtomicBool::new(false);
 struct Busy; // released on every exit path of start
 impl Drop for Busy { fn drop(&mut self) { SIGNING_IN.store(false, Ordering::SeqCst); } }
-static EPOCH: Mutex<u64> = Mutex::new(0); // bumped by every disconnect; a start commits only if it is unchanged since the start began
-fn epoch() -> MutexGuard<'static, u64> { EPOCH.lock().unwrap_or_else(PoisonError::into_inner) }
+static ERA: crate::coach_session::Era = crate::coach_session::Era::new(); // moved by every commit and disconnect; a start commits only if unchanged since it began
 #[derive(Default)] struct Hold(Mutex<Option<Vec<u8>>>); // the new refresh token waits here, in memory only, until commit
 impl SecretStore for Hold { fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { Ok(self.0.lock().map_err(|_| StoreError::Backend)?.clone()) }
     fn write(&self, secret: &[u8]) -> Result<(), StoreError> { *self.0.lock().map_err(|_| StoreError::Backend)? = Some(secret.to_vec()); Ok(()) }
@@ -81,12 +81,14 @@ fn status<S: SecretStore>(dir: &Path, store: &TokenStore<S>) -> Result<Value, &'
     Ok(json!({"state": state}))
 }
 fn manage_usage(open: impl Fn(&str) -> Result<(), ()>) -> Result<Value, &'static str> { open(USAGE).map(|()| json!({})).map_err(|()| BROWSER) }
-/// Under the epoch lock, only if no disconnect came since `mine`: the token, then the ids; failed ids take the token back out.
+/// Under the session lock, only if the sign-in is unchanged since `mine` (else STOPPED), and after moving the generation: the
+/// token, then the ids; failed ids take the token back out.
 fn commit<S: SecretStore>(dir: &Path, store: &TokenStore<S>, mine: u64, token: &RefreshToken, ids: &Ids) -> Result<Value, &'static str> {
-    let now = epoch(); if *now != mine { return Err(STOPPED); }
-    store.save(token).map_err(|_| SAVE)?;
-    if write_ids(dir, ids).is_err() { return Err(if store.disconnect().is_ok() { SAVE } else { HALF }); }
-    Ok(json!({"state": "signed_in"}))
+    ERA.replace(mine, || -> Result<Value, &'static str> {
+        store.save(token).map_err(|_| SAVE)?;
+        if write_ids(dir, ids).is_err() { return Err(if store.disconnect().is_ok() { SAVE } else { HALF }); }
+        Ok(json!({"state": "signed_in"}))
+    }).unwrap_or(Err(STOPPED))
 }
 #[cfg(windows)] fn new_host_id() -> Result<String, &'static str> {
     let mut b = [0u8; 16];
@@ -99,7 +101,7 @@ fn commit<S: SecretStore>(dir: &Path, store: &TokenStore<S>, mine: u64, token: &
 #[cfg(windows)] fn start<S: SecretStore>(dir: &Path, store: &TokenStore<S>, p: &Provider, open: impl Fn(&str) -> Result<(), ()>,
     finish: impl FnOnce(Attempt, Option<&str>, &TokenStore<Hold>) -> Result<String, SignInError>) -> Result<Value, &'static str> {
     if SIGNING_IN.swap(true, Ordering::SeqCst) { return Err(BUSY); }
-    let (_busy, mine) = (Busy, *epoch());
+    let (_busy, mine) = (Busy, ERA.now());
     let saved = read_ids(dir).map_err(|()| READ)?;
     let host_id = match &saved { Some(ids) => ids.host_id.clone(), None => new_host_id()? };
     let issued = saved.as_ref().map(|ids| ids.client_id.as_str());
@@ -114,14 +116,14 @@ fn commit<S: SecretStore>(dir: &Path, store: &TokenStore<S>, mine: u64, token: &
     if done == Err(STOPPED) { let _ = revoke(p, &token, &ids.client_id); } // a disconnect came while the browser waited
     done
 }
-/// Bumps the epoch, holding its lock to the end, so a waiting start never commits after this. A None side is still reported.
-#[cfg(windows)] fn disconnect<S: SecretStore>(dir: Option<&Path>, store: Option<&TokenStore<S>>, p: &Provider) -> Result<Value, &'static str> {
-    let mut now = epoch(); *now = now.wrapping_add(1);
+/// Moves the generation, holding the session lock to the end, so a waiting start never commits and a chat's lease ends. A None
+/// side is still reported.
+#[cfg(windows)] fn disconnect<S: SecretStore>(dir: Option<&Path>, store: Option<&TokenStore<S>>, p: &Provider) -> Result<Value, &'static str> { ERA.clear(|| -> Result<Value, &'static str> {
     let confirmed = match (store.map(TokenStore::load), dir.and_then(|d| read_ids(d).ok().flatten())) { (Some(Ok(Some(token))), Some(ids)) => revoke(p, &token, &ids.client_id).is_ok(), _ => false };
     let (credential, file) = (store.is_some_and(|s| s.disconnect().is_ok()), dir.is_some_and(|d| delete_ids(d).is_ok())); // always, whatever the revoke did
     if !credential || !file { return Err(DELETE); }
     Ok(json!({"state": "signed_out", "revoke_confirmed": confirmed}))
-}
+}) }
 #[cfg(all(test, windows))]
 #[path = "test_coach_commands.rs"]
 mod tests;

@@ -46,6 +46,6 @@ class SignInCommandsSource(unittest.TestCase):
         self.assertLess(CODE.index('if action == "coach_signin_disconnect"'), CODE.index("store.ok_or(STORE)?"))  # disconnect runs even without Credential Manager
         self.assertTrue("Err(if store.disconnect().is_ok() { SAVE } else { HALF })" in CODE and "let _ = store.disconnect()" not in CODE)
         commit, disconnect = CODE[CODE.index("fn commit<"):CODE.index("fn new_host_id(")], CODE[CODE.index("fn disconnect<"):]
-        self.assertLess(commit.index("let now = epoch(); if *now != mine { return Err(STOPPED); }"), commit.index("store.save(token)"))
-        self.assertLess(disconnect.index("let mut now = epoch(); *now = now.wrapping_add(1);"), disconnect.index("revoke("))
-        self.assertTrue(CODE.index("let (_busy, mine) = (Busy, *epoch());") < CODE.index("Attempt::begin(&host_id)") and "finish(attempt, issued, p, store" not in CODE)
+        self.assertTrue(commit.index("ERA.replace(mine, ||") < commit.index("store.save(token)") < commit.index("}).unwrap_or(Err(STOPPED))"))
+        self.assertTrue(disconnect.index("{ ERA.clear(|| -> Result<Value, &'static str> {") < disconnect.index("revoke(") and disconnect.rstrip().endswith("}) }\n#[cfg(all(test, windows))]\n#[path = \"test_coach_commands.rs\"]\nmod tests;"))
+        self.assertTrue(CODE.index("let (_busy, mine) = (Busy, ERA.now());") < CODE.index("Attempt::begin(&host_id)") and "finish(attempt, issued, p, store" not in CODE)

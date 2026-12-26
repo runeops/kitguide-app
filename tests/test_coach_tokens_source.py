@@ -44,7 +44,7 @@ class TokenStoreSource(unittest.TestCase):
 
     def test_main_rs_only_declares_the_module_and_nothing_calls_it(self):
         main = read("src/main.rs")
-        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_chat;", "mod coach_commands;", "mod coach_signin;", "mod coach_tokens;"])
+        self.assertEqual(re.findall(r"(?m)^mod \w+;", main), ["mod coach_chat;", "mod coach_commands;", "mod coach_session;", "mod coach_signin;", "mod coach_tokens;", "mod coach_wire;"])
         self.assertEqual(main.count("coach_tokens"), 1)
         self.assertIn(f"tauri::generate_handler![{HANDLERS}]", main)
         for path in ("tauri.conf.json", "capabilities/main.json"):

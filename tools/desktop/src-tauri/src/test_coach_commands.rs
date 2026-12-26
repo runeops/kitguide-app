@@ -71,10 +71,10 @@ fn browser(opened: &Opened, ok: bool) -> impl Fn(&str) -> Result<(), ()> + '_ { 
     let late = start(&d, &store, &p, browser(&opened, true), |_, _, held| { assert!(disconnect(Some(&*d), Some(&store), &p) == out(false)); held.save(&token()).unwrap(); Ok("oaiapp_test".into()) });
     assert!(late == Err(STOPPED) && store.load().unwrap().is_none() && names(&d).is_empty() && !SIGNING_IN.load(Ordering::SeqCst)); }
 #[test] fn commit_checks_the_epoch_then_keeps_the_token_and_ids_and_reports_a_token_it_cannot_take_back() {
-    let (_s, d, store, stuck) = (serial(), folder("keep"), signed(None), TokenStore::new(Fake(Mutex::default(), false, true))); let mine = *epoch(); fs::create_dir(d.join(FILE)).unwrap();
-    assert!(commit(&d, &store, mine, &token(), &ids()) == Err(SAVE) && store.load().unwrap().is_none() && commit(&d, &stuck, mine, &token(), &ids()) == Err(HALF) && stuck.load().unwrap().is_some());
-    fs::remove_dir(d.join(FILE)).unwrap(); assert!(commit(&d, &store, mine.wrapping_add(1), &token(), &ids()) == Err(STOPPED) && store.load().unwrap().is_none() && names(&d).is_empty());
-    assert!(commit(&d, &store, mine, &token(), &ids()) == Ok(json!({"state": "signed_in"})) && status(&d, &store) == Ok(json!({"state": "signed_in"}))); }
+    let (_s, d, store, stuck) = (serial(), folder("keep"), signed(None), TokenStore::new(Fake(Mutex::default(), false, true))); let mine = ERA.now(); fs::create_dir(d.join(FILE)).unwrap();
+    assert!(commit(&d, &store, mine, &token(), &ids()) == Err(SAVE) && store.load().unwrap().is_none() && commit(&d, &stuck, ERA.now(), &token(), &ids()) == Err(HALF) && stuck.load().unwrap().is_some() && ERA.now() == mine.wrapping_add(2));
+    fs::remove_dir(d.join(FILE)).unwrap(); let mine = ERA.now(); assert!(commit(&d, &store, mine.wrapping_add(1), &token(), &ids()) == Err(STOPPED) && ERA.now() == mine && store.load().unwrap().is_none() && names(&d).is_empty());
+    assert!(commit(&d, &store, ERA.now(), &token(), &ids()) == Ok(json!({"state": "signed_in"})) && ERA.now() == mine.wrapping_add(1) && status(&d, &store) == Ok(json!({"state": "signed_in"}))); }
 #[test] fn disconnect_revokes_then_always_deletes_locally() {
     let _s = serial(); for (line, confirmed) in [("200 OK", true), ("400 Bad Request", false)] {
         let (d, store, (p, seen)) = (folder(line), signed(Some("synthetic-refresh")), provider(line)); write_ids(&d, &ids()).unwrap();
