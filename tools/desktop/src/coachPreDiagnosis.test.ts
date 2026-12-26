@@ -11,7 +11,8 @@ import type { GuildSharing } from './GuildSharingStatus';
 import type { SkillsCharacter, SkillsView } from './skills';
 import source from './coachPreDiagnosis.ts?raw';
 
-// Synthetic names and times only. Each view's name is a path and each error a path-like text: neither may reach a summary.
+// Synthetic names and times only. Each view's name is a path and each error a path-like text: neither may reach a summary,
+// and neither may a saved profession or cooldown name (summaries say "Profession N" and "Cooldown CN").
 const NOW = Date.parse('2026-12-07T18:00:00Z'), SEC = Math.floor(NOW / 1000), HOUR = 3600e3, DAY = 24 * HOUR;
 const iso = (ms: number) => new Date(ms).toISOString();
 const shaman: SkillsCharacter = { display_name: 'Testa Shaman', updated: SEC - 600, professions: [{ name: 'Leatherworking', skill: 200, max: 300 }], history: null };
@@ -80,24 +81,23 @@ describe('diagnoseCoachPack: professions (S1)', () => {
     expect(ids(solo(ghost))).toEqual(['skills-save-unknown', 'professions-unknown']);
   });
   it('at the saved cap, over it, within 5 points, and 6 points below (nothing)', () => {
-    expect(solo(craft(300, 300))).toEqual([{ id: 'profession-1-at-cap', severity: 'info', summary: 'Leatherworking is at its saved cap (300 of 300).', fact_ids: ['S1'] }]);
+    expect(solo(craft(300, 300))).toEqual([{ id: 'profession-1-at-cap', severity: 'info', summary: 'Profession 1 is at its saved cap (300 of 300).', fact_ids: ['S1'] }]);
     expect(ids(solo(craft(301, 300)))).toEqual(['profession-1-at-cap']);
-    expect(solo(craft(295, 300))).toEqual([{ id: 'profession-1-near-cap', severity: 'info', summary: 'Leatherworking is close to its saved cap (295 of 300).', fact_ids: ['S1'] }]);
+    expect(solo(craft(295, 300))).toEqual([{ id: 'profession-1-near-cap', severity: 'info', summary: 'Profession 1 is close to its saved cap (295 of 300).', fact_ids: ['S1'] }]);
     expect(ids(solo(craft(294, 300)))).toEqual([]);
     const two = { ...shaman, professions: [{ name: 'Mining', skill: 10, max: 75 }, { name: 'Mining', skill: 75, max: 75 }] };
     expect(ids(solo(two))).toEqual(['profession-2-at-cap']);
   });
   it('a non-finite skill or a null or non-finite max is Unknown, never compared and never 0', () => {
-    expect(solo(craft(300, null))).toEqual([{ id: 'profession-1-unknown', severity: 'info', summary: 'Leatherworking: skill cap Unknown.', fact_ids: ['S1'] }]);
+    expect(solo(craft(300, null))).toEqual([{ id: 'profession-1-unknown', severity: 'info', summary: 'Profession 1: skill cap Unknown.', fact_ids: ['S1'] }]);
     for (const [skill, max, what] of [[NaN, 300, 'skill'], [Infinity, 300, 'skill'], ['300', 300, 'skill'], [null, 300, 'skill'], [300, NaN, 'skill cap'],
       [300, Infinity, 'skill cap'], [300, '300', 'skill cap'], [NaN, null, 'skill and skill cap']] as [unknown, unknown, string][]) {
       const found = solo(craft(skill, max));
-      expect([ids(found), found[0].summary, NEVER.test(found[0].summary)]).toEqual([['profession-1-unknown'], `Leatherworking: ${what} Unknown.`, false]);
+      expect([ids(found), found[0].summary, NEVER.test(found[0].summary)]).toEqual([['profession-1-unknown'], `Profession 1: ${what} Unknown.`, false]);
     }
   });
-  it('a name is put on one line; a blank or non-text name says "A profession"', () => {
-    expect(solo(craft(300, 300, ' Leather\r\nwork\u2028ing\u0007 '))[0].summary).toBe('Leather work ing is at its saved cap (300 of 300).');
-    for (const name of ['', '\n', 7, null]) expect(solo(craft(300, 300, name))[0].summary).toBe('A profession is at its saved cap (300 of 300).');
+  it('a saved name never reaches a summary: a profession is named by its 1-based position', () => {
+    for (const name of [' Leather\r\nwork\u2028ing ', '', 7, null]) expect(solo(craft(300, 300, name))[0].summary).toBe('Profession 1 is at its saved cap (300 of 300).');
   });
 });
 
@@ -106,15 +106,15 @@ describe('diagnoseCoachPack: cooldowns (C ids in cooldownLines order)', () => {
     const found = solo(shaman, BUSY), facts = prepareTodayTurn({ ...VIEW, characters: [shaman] }, shaman, NOW, BUSY).pack.manifest.facts.map(fact => fact.id);
     expect(facts.slice(0, 4)).toEqual(['S1', 'C1', 'C2', 'C3']); // Mooncloth (0), Transmute (now), Salt Shaker (now + 60 s)
     expect(found.filter(item => item.id.startsWith('cooldown-'))).toEqual([
-      { id: 'cooldown-ready-C1', severity: 'info', summary: 'Mooncloth is ready now.', fact_ids: ['C1'] },
-      { id: 'cooldown-ready-C2', severity: 'info', summary: 'Transmute is ready now.', fact_ids: ['C2'] }]);
+      { id: 'cooldown-ready-C1', severity: 'info', summary: 'Cooldown C1 is ready now.', fact_ids: ['C1'] },
+      { id: 'cooldown-ready-C2', severity: 'info', summary: 'Cooldown C2 is ready now.', fact_ids: ['C2'] }]);
     expect(ids(solo(shaman, BUSY, NOW + 999))).toContain('cooldown-ready-C2'); // now is floored to the second
     expect(ids(solo(shaman, BUSY, NOW + 60e3)).filter(id => id.startsWith('cooldown-'))).toEqual(['cooldown-ready-C1', 'cooldown-ready-C2', 'cooldown-ready-C3']);
   });
   it('a null, NaN, Infinity or missing ready_at, or a non-finite now, is ready time Unknown, never ready', () => {
     const unknown = (found: readonly CoachFinding[]) => found.filter(item => item.id.startsWith('cooldown-'));
     const nulled = ctx({ cooldowns: cool([row('Mooncloth', null as unknown as number)]) });
-    expect(unknown(solo(shaman, nulled))).toEqual([{ id: 'cooldown-unknown-C1', severity: 'info', summary: 'Mooncloth: ready time Unknown.', fact_ids: ['C1'] }]);
+    expect(unknown(solo(shaman, nulled))).toEqual([{ id: 'cooldown-unknown-C1', severity: 'info', summary: 'Cooldown C1: ready time Unknown.', fact_ids: ['C1'] }]);
     const { pack } = prepareTodayTurn({ ...VIEW, characters: [shaman] }, shaman, NOW, nulled); // prepareTodayTurn cannot format a NaN time
     for (const ready_at of [NaN, Infinity, -Infinity, undefined, '0']) {
       const odd = ctx({ cooldowns: cool([row('Mooncloth', ready_at as number)]) }), found = unknown(diagnoseCoachPack(pack, { ...VIEW, characters: [shaman] }, shaman, NOW, odd));
@@ -202,6 +202,19 @@ describe('citations and the diagnosed turn', () => {
     expect(() => { found.push({}); }).toThrow(TypeError);
     expect(() => { found[0].fact_ids.push('C1'); }).toThrow(TypeError);
     expect(request).not.toHaveBeenCalled();
+  });
+  it('saved path-like and account-like profession and cooldown names never reach a summary or formatFindings', () => {
+    const PATH = 'CANARY_PATH_TEXT D:\\Waypoint\\inbox\\skills.json', ACCOUNT = 'CANARY_ACCOUNT_ID 12345678#1';
+    const who = { ...shaman, professions: [{ name: PATH, skill: 300, max: 300 }, { name: ACCOUNT, skill: null as unknown as number, max: 300 }] };
+    const context = ctx({ cooldowns: cool([row(PATH, null as unknown as number), row(ACCOUNT, 0)]) });
+    const turn = prepareDiagnosedTodayTurn({ ...VIEW, characters: [who] }, who, NOW, context), found = turn.pack.pre_diagnosis;
+    expect(found).toEqual([
+      { id: 'profession-1-at-cap', severity: 'info', summary: 'Profession 1 is at its saved cap (300 of 300).', fact_ids: ['S1'] },
+      { id: 'profession-2-unknown', severity: 'info', summary: 'Profession 2: skill Unknown.', fact_ids: ['S1'] },
+      { id: 'cooldown-ready-C1', severity: 'info', summary: 'Cooldown C1 is ready now.', fact_ids: ['C1'] },
+      { id: 'cooldown-unknown-C2', severity: 'info', summary: 'Cooldown C2: ready time Unknown.', fact_ids: ['C2'] }]);
+    const text = [JSON.stringify(found), formatFindings(found)].join('\n');
+    expect([/CANARY|Waypoint|skills\.json|12345678/.test(text), found.every(item => turn.pack.manifest.facts.some(fact => fact.id === item.fact_ids[0]))]).toEqual([false, true]);
   });
   it('formatFindings lists one line per finding, or one fixed line when there are none', () => {
     expect(formatFindings([])).toBe('Local findings: none.');

@@ -12,7 +12,9 @@ import type { SkillsCharacter, SkillsView } from './skills';
 // - Every finding cites only fact ids present in pack.manifest.facts; one whose fact is absent (trimmed by the cap, a twin
 //   name, a read that failed, no context, a block not saved) is dropped, never sent with an orphan id.
 // - Hard rule 10: a missing, null, NaN or non-finite value gives an Unknown finding, never 0, ready or fresh. Summaries
-//   hold no file name, path, error text or account id; the only numbers are saved finite values and the fixed thresholds.
+//   hold no file name, path, error text, account id or saved name (a saved name may hold any of those): a profession is
+//   "Profession N" by its 1-based position, a cooldown "Cooldown CN" by its fact id. The only numbers are saved finite
+//   values, positions, fact ids and the fixed thresholds.
 // - Arrays are read by own index, so a hole never reads Array.prototype; malformed input never throws (each step that
 //   fails gives nothing); inputs are never changed; the result, each finding and its fact_ids are frozen.
 // The 24 hour age and the 5 point cap distance are rules of thumb; durability and bag limits are raidReadiness.ts's.
@@ -27,8 +29,6 @@ function own(list: unknown): [number, unknown][] {
   if (Array.isArray(list)) for (let i = 0; i < list.length; i += 1) if (Object.prototype.hasOwnProperty.call(list, i)) out.push([i, list[i]]);
   return out;
 }
-// Saved text on one line: each run of control characters or line separators becomes one space.
-const oneLine = (text: unknown, fallback: string) => (typeof text === 'string' && text.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').trim()) || fallback;
 
 // age.ts's rule decides whether an age is known (ISO with a zone, parsable, at most 5 minutes ahead, now finite).
 function ageState(generatedAt: unknown, nowMs: number): 'unknown' | 'stale' | 'fresh' {
@@ -52,7 +52,7 @@ function professionDrafts(character: unknown, out: Draft[]): void {
   const list = obj(character).professions;
   if (!Array.isArray(list) || list.length === 0) { out.push(['professions-unknown', 'info', 'Professions Unknown.', 'S1']); return; }
   for (const [at, item] of own(list)) {
-    const { name, skill, max } = obj(item), label = oneLine(name, 'A profession'), id = `profession-${at + 1}`;
+    const { skill, max } = obj(item), label = `Profession ${at + 1}`, id = `profession-${at + 1}`;
     if (!finite(skill) || !finite(max)) {
       out.push([`${id}-unknown`, 'info', `${label}: ${finite(skill) ? 'skill cap' : finite(max) ? 'skill' : 'skill and skill cap'} Unknown.`, 'S1']);
     } else if (skill >= max) out.push([`${id}-at-cap`, 'info', `${label} is at its saved cap (${skill} of ${max}).`, 'S1']);
@@ -78,7 +78,7 @@ function cooldownDrafts(read: unknown, name: unknown, nowMs: number, cFacts: num
   const sorted = [...rows].sort((a, b) => a.ready_at - b.ready_at || order(a.name, b.name) || order(a.character, b.character));
   const nowSeconds = Math.floor(nowMs / 1000);
   sorted.forEach((row, i) => {
-    const fact = `C${i + 1}`, label = oneLine(row.name, 'A cooldown');
+    const fact = `C${i + 1}`, label = `Cooldown ${fact}`;
     if (!finite(row.ready_at) || !finite(nowSeconds)) out.push([`cooldown-unknown-${fact}`, 'info', `${label}: ready time Unknown.`, fact]);
     else if (row.ready_at <= nowSeconds) out.push([`cooldown-ready-${fact}`, 'info', `${label} is ready now.`, fact]);
   });
