@@ -96,8 +96,25 @@ fn stream(raw: &str) -> Result<String, ChatError> { read_stream(Cursor::new(raw.
         assert!(ask(&chat, &signed_in(), &p).err() == Some(Timeout) && count(&seen, POST) == 1 && begun.elapsed() < Duration::from_millis(2400), "case {i}"); }
     let (chat, p, seen) = serve(|_, _| (CUT.into(), 2500, String::new())); let begun = Instant::now(); // the same on GET /v1/models
     assert!(chat.models(&signed_in(), &p, CLIENT).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(2400));
-    let mut late = Timed(Cursor::new(vec![1u8]), Instant::now()); assert!(late.read(&mut [0u8; 1]).map_err(failed_read).err() == Some(Timeout)); // the overall deadline
-    assert!(read_stream(BufReader::new(Timed(Cursor::new(events(&[delta("a"), done()]).into_bytes()), Instant::now()))) == Err(Timeout)); }
+    let mut late = Timed::new(Cursor::new(vec![1u8]), Instant::now()); assert!(late.read(&mut [0u8; 1]).map_err(failed_read).err() == Some(Timeout)); // the overall deadline
+    assert!(read_stream(BufReader::new(Timed::new(Cursor::new(events(&[delta("a"), done()]).into_bytes()), Instant::now()))) == Err(Timeout)); }
+struct Stall(Vec<u8>, Duration); // hands out its bytes, then blocks far past any test deadline before it ends
+impl Read for Stall {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.0.is_empty() { thread::sleep(self.1); return Ok(0); }
+        let n = buf.len().min(self.0.len()); buf[..n].copy_from_slice(&self.0[..n]); self.0.drain(..n); Ok(n) } }
+#[test] fn a_stalled_read_stops_at_the_overall_deadline() { // the old Timed checked the deadline only before a read, so these ran to the stall's end or the idle timeout
+    let begun = Instant::now(); let mut timed = Timed::new(Stall(b"part".to_vec(), Duration::from_secs(3)), begun + Duration::from_millis(300));
+    let mut buf = [0u8; 16]; assert!(timed.read(&mut buf).ok() == Some(4) && &buf[..4] == b"part" && timed.read(&mut []).ok() == Some(0));
+    assert!(timed.read(&mut buf).map_err(failed_read).err() == Some(Timeout) && begun.elapsed() >= Duration::from_millis(300) && begun.elapsed() < Duration::from_millis(1500));
+    assert!(timed.read(&mut buf).map_err(failed_read).err() == Some(Timeout) && begun.elapsed() < Duration::from_millis(1500)); // and stays timed out
+    // End to end, with the idle timeout longer than the overall deadline: only the hard cap can end these reads in time.
+    let cases: [fn(&str, usize) -> Reply; 2] = [|_, _| (sse(&[delta("part")]).0, 2500, events(&[done()])), |_, _| (CUT.into(), 2500, String::new())]; // the stream; an error body
+    for (i, reply) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); let chat = Chat { idle: Duration::from_secs(2), overall: Duration::from_millis(600), ..chat };
+        let begun = Instant::now(); assert!(ask(&chat, &signed_in(), &p).err() == Some(Timeout) && count(&seen, POST) == 1 && begun.elapsed() < Duration::from_millis(1500), "case {i}"); }
+    let (chat, p, seen) = serve(|_, _| (http("200 OK", r#"{"data":[{"id":"model-a"}]}"#).0[..60].into(), 2500, String::new())); // the models body
+    let (chat, begun) = (Chat { idle: Duration::from_secs(2), overall: Duration::from_millis(600), ..chat }, Instant::now());
+    assert!(chat.models(&signed_in(), &p, CLIENT).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(1500)); }
 #[test] fn only_response_completed_is_a_success() {
     let mixed = "event: response.created\r\ndata: {\"type\":\"response.created\"}\r\n\r\n: keep-alive\n\ndata:{\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\nid: 7\nretry: 5\n\
         data: {\"type\":\"response.output_text.delta\",\ndata: \"delta\":\"b\"}\n\ndata: {\"type\":\"response.unknown\",\"delta\":\"z\"}\n\ndata: {\"no\":\"type\"}\n\ndata: [DONE]\n\n\

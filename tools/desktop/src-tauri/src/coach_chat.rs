@@ -6,11 +6,11 @@ use crate::coach_signin::{refresh, AccessToken, Provider, SignInError};
 use crate::coach_tokens::{SecretStore, TokenStore};
 use reqwest::{blocking::{Client, Response}, header::{ACCEPT, CONTENT_TYPE}, StatusCode};
 use serde_json::{json, Value};
-use std::{io::{self, BufRead, BufReader, Read}, time::{Duration, Instant}};
+use std::{io::{self, BufRead, BufReader, Read}, sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender}, thread, time::{Duration, Instant}};
 const API: &str = "https://api.openai.com/v1"; // the only production base; tests alone use Chat::at
 pub const MAX_INPUT_BYTES: usize = 16384; pub const MAX_ANSWER_BYTES: usize = 64 * 1024; // UTF-8 bytes
 const MAX_ERROR_BYTES: u64 = 8 * 1024; const MAX_MODELS_BYTES: u64 = 256 * 1024;
-const MAX_EVENT_BYTES: usize = 512 * 1024; const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
+const MAX_EVENT_BYTES: usize = 512 * 1024; const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024; const READ_CHUNK: usize = 16 * 1024;
 #[derive(Debug, PartialEq, Eq)]
 pub enum ChatError { SignedOut, Auth, Quota, Network, Timeout, InvalidResponse, TooLarge, Store, Unsupported }
 impl ChatError {
@@ -55,7 +55,7 @@ impl Chat {
         let response = client.get(format!("{}/models", self.base)).bearer_auth(access.expose()).send().map_err(sent)?;
         if response.status() != StatusCode::OK { return Err(status(response, deadline)); }
         let mut body = Vec::new(); // bounded: one byte over the limit is enough to refuse
-        Timed(response, deadline).take(MAX_MODELS_BYTES + 1).read_to_end(&mut body).map_err(failed_read)?;
+        Timed::new(response, deadline).take(MAX_MODELS_BYTES + 1).read_to_end(&mut body).map_err(failed_read)?;
         if body.len() as u64 > MAX_MODELS_BYTES { return Err(ChatError::TooLarge); }
         let listed: Value = serde_json::from_slice(&body).map_err(|_| ChatError::InvalidResponse)?;
         let mut ids: Vec<String> = Vec::new(); // every entry needs a non-empty string id; one malformed entry spoils the list
@@ -79,7 +79,7 @@ impl Chat {
             (response, deadline) = self.post(&client, &access, &body)?;
         }
         if response.status() != StatusCode::OK { return Err(status(response, deadline)); }
-        let text = read_stream(BufReader::new(Timed(response, deadline)))?;
+        let text = read_stream(BufReader::new(Timed::new(response, deadline)))?;
         Ok(Answer { text, model })
     }
     fn post(&self, client: &Client, access: &AccessToken, body: &str) -> Result<(Response, Instant), ChatError> {
@@ -99,10 +99,34 @@ fn failed_read(e: io::Error) -> ChatError {
     let timed_out = e.kind() == io::ErrorKind::TimedOut || e.get_ref().and_then(|inner| inner.downcast_ref::<reqwest::Error>()).is_some_and(reqwest::Error::is_timeout);
     if timed_out { ChatError::Timeout } else { ChatError::Network }
 }
-/// Every read checks the overall deadline first; the client's idle timeout bounds each read on its own.
-struct Timed<R>(R, Instant);
-impl<R: Read> Read for Timed<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> { if Instant::now() >= self.1 { Err(io::ErrorKind::TimedOut.into()) } else { self.0.read(buf) } }
+/// The overall deadline is a hard cap on every read. The inner reader runs on a helper thread that reads only when asked, one
+/// chunk at a time, and the wait for each answer ends at the deadline. reqwest fixes a blocking body's per-read wait (the idle
+/// timeout) when the response is built, so the wait can't be shortened there. A helper still blocked at the deadline ends at that
+/// idle timeout, finds nobody listening, and quits, which drops the response.
+struct Timed { ask: SyncSender<usize>, got: Receiver<io::Result<Vec<u8>>>, deadline: Instant }
+impl Timed {
+    fn new<R: Read + Send + 'static>(mut inner: R, deadline: Instant) -> Self {
+        let ((ask, asked), (give, got)) = (sync_channel::<usize>(1), sync_channel(1));
+        let _ = thread::Builder::new().name("coach-chat-read".into()).spawn(move || for n in asked { // a failed spawn drops both ends: Network
+            let mut buf = vec![0u8; n];
+            let read = match inner.read(&mut buf) { Ok(k) => { buf.truncate(k); Ok(buf) } Err(e) => Err(e) };
+            if give.send(read).is_err() { break; }
+        });
+        Self { ask, got, deadline }
+    }
+}
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() { return Err(io::ErrorKind::TimedOut.into()); } // the deadline only moves closer, so a late chunk is never used
+        if buf.is_empty() { return Ok(0); }
+        self.ask.send(buf.len().min(READ_CHUNK)).map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        match self.got.recv_timeout(left) {
+            Ok(read) => { let bytes = read?; buf[..bytes.len()].copy_from_slice(&bytes); Ok(bytes.len()) }
+            Err(RecvTimeoutError::Timeout) => Err(io::ErrorKind::TimedOut.into()),
+            Err(RecvTimeoutError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
+        }
+    }
 }
 /// A non-200 reply as a category. Only an unclassified status reads the body, bounded, and only for its error code; a failed
 /// read of that body is reported as its own timeout or network category.
@@ -111,7 +135,7 @@ fn status(response: Response, deadline: Instant) -> ChatError {
         401 | 403 => ChatError::Auth, 429 => ChatError::Quota, 413 => ChatError::TooLarge, 500..=599 => ChatError::Network,
         _ => {
             let mut body = Vec::new(); // a stalled or cut body is that read failure (timeout or network), never a guess
-            if let Err(e) = Timed(response, deadline).take(MAX_ERROR_BYTES).read_to_end(&mut body) { return failed_read(e); }
+            if let Err(e) = Timed::new(response, deadline).take(MAX_ERROR_BYTES).read_to_end(&mut body) { return failed_read(e); }
             serde_json::from_slice::<Value>(&body).ok().and_then(|v| v.get("error").and_then(by_code)).unwrap_or(ChatError::InvalidResponse)
         }
     }
