@@ -1,7 +1,8 @@
 use super::*;
 use super::ChatError::*;
 use crate::coach_tokens::{RefreshToken, StoreError};
-use std::{io::{Cursor, Write}, net::{Ipv4Addr, TcpListener}, sync::{Arc, Mutex}, thread};
+use crate::coach_session::{turn, Era, Gate};
+use std::{cell::Cell, io::{Cursor, Write}, net::{Ipv4Addr, TcpListener}, sync::{Arc, Mutex}, thread};
 #[derive(Default)] struct Fake(Mutex<Option<Vec<u8>>>, bool); // in-memory stand-in for Credential Manager (.1 fails every read): no test touches a real credential store
 impl SecretStore for Fake {
     fn read(&self) -> Result<Option<Vec<u8>>, StoreError> { if self.1 { Err(StoreError::Backend) } else { Ok(self.0.lock().unwrap().clone()) } }
@@ -50,13 +51,18 @@ fn count_in(log: &[String], target: &str) -> usize { log.iter().filter(|r| r.sta
 fn count(seen: &Seen, target: &str) -> usize { count_in(&seen.lock().unwrap(), target) }
 fn heads(seen: &Seen, target: &str) -> Vec<String> { seen.lock().unwrap().iter().filter(|r| r.starts_with(&format!("{target} "))).map(|r| r.split("\r\n\r\n").next().unwrap_or("").to_lowercase() + "\r\n").collect() }
 fn bodies(seen: &Seen) -> Vec<Value> { seen.lock().unwrap().iter().filter(|r| r.starts_with(&format!("{POST} "))).map(|r| serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap()).collect() }
-fn ask(chat: &Chat, store: &TokenStore<Fake>, p: &Provider) -> Result<Answer, ChatError> { chat.ask(store, p, CLIENT, "synthetic rules", "synthetic question", Some("model-x")) }
+/// The test-only Access: token() is token() with CLIENT; current() is false from its nth call on (usize::MAX: never) and counts its calls.
+struct Direct<'a>(&'a TokenStore<Fake>, &'a Provider, usize, Cell<usize>);
+impl Access for Direct<'_> { fn token(&self) -> Result<AccessToken, ChatError> { token(self.0, self.1, CLIENT) } fn current(&self) -> bool { self.3.set(self.3.get() + 1); self.3.get() < self.2 } }
+fn direct<'a>(store: &'a TokenStore<Fake>, p: &'a Provider) -> Direct<'a> { Direct(store, p, usize::MAX, Cell::new(0)) }
+fn ask(chat: &Chat, store: &TokenStore<Fake>, p: &Provider) -> Result<Answer, ChatError> { chat.ask(&direct(store, p), "synthetic rules", "synthetic question", Some("model-x")) }
+fn leased(chat: &Chat, lease: &Lease<'_, Fake>, p: &Provider) -> Result<Answer, ChatError> { chat.ask(&Leased(lease, p), "synthetic rules", "synthetic question", Some("model-x")) }
 fn stream(raw: &str) -> Result<String, ChatError> { read_stream(Cursor::new(raw.as_bytes().to_vec())) }
 
 #[test] fn models_lists_ids_in_order_without_repeats_with_the_bearer_token() {
     let (chat, p, seen) = serve(|_, _| http("200 OK", &json!({"object": "list", "data": [{"id": "model-b"}, {"id": "model-a"}, {"id": "model-b"}]}).to_string()));
     let store = signed_in();
-    assert!(chat.models(&store, &p, CLIENT) == Ok(vec!["model-b".to_string(), "model-a".to_string()]) && saved(&store) == "synthetic-refresh-1");
+    assert!(chat.models(&direct(&store, &p)) == Ok(vec!["model-b".to_string(), "model-a".to_string()]) && saved(&store) == "synthetic-refresh-1");
     let head = &heads(&seen, MODELS); assert!(head.len() == 1 && head[0].starts_with("get /v1/models http/1.1\r\n") && head[0].contains("\r\nauthorization: bearer synthetic-access-1\r\n")); }
 #[test] fn models_errors_are_categories_and_nothing_is_retried() {
     let cases: [(fn(&str, usize) -> Reply, ChatError); 11] = [(|_, _| http("200 OK", "not json"), InvalidResponse), (|_, _| http("200 OK", r#"{"data":"x"}"#), InvalidResponse),
@@ -65,20 +71,20 @@ fn stream(raw: &str) -> Result<String, ChatError> { read_stream(Cursor::new(raw.
         (|_, _| http("401 Unauthorized", "{}"), Auth), (|_, _| http("429 Too Many Requests", "{}"), Quota), (|_, _| http("503 Service Unavailable", "{}"), Network),
         (|_, _| ("HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(), 0, String::new()), InvalidResponse),
         (|_, _| http("200 OK", &format!(r#"{{"data":[],"pad":"{}"}}"#, "x".repeat(MAX_MODELS_BYTES as usize))), TooLarge)];
-    for (i, (reply, want)) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); assert!(chat.models(&signed_in(), &p, CLIENT) == Err(want) && count(&seen, MODELS) == 1 && count(&seen, "GET /elsewhere") == 0, "case {i}"); } }
+    for (i, (reply, want)) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); assert!(chat.models(&direct(&signed_in(), &p)) == Err(want) && count(&seen, MODELS) == 1 && count(&seen, "GET /elsewhere") == 0, "case {i}"); } }
 #[test] fn a_completed_stream_returns_the_joined_text_and_sends_the_exact_body() {
     let (chat, p, seen) = serve(|t, _| if t == MODELS { http("200 OK", r#"{"data":[{"id":"model-b"},{"id":"model-a"}]}"#) }
         else { sse(&[json!({"type": "response.created"}), delta("Use "), delta("Kick é 🛡"), json!({"type": "response.output_text.done"}), done(), delta("never read")]) });
     let (input, start) = ("Question 🛡 ü\n  \"quoted\"\r\n".to_string(), "Rules\r\n\t\"q\" é ");
     let instructions = format!("{start}{}", "x".repeat(MAX_INPUT_BYTES - input.len() - start.len())); assert!(instructions.len() + input.len() == MAX_INPUT_BYTES); // the boundary passes
-    let answer = ok(chat.ask(&signed_in(), &p, CLIENT, &instructions, &input, None));
+    let answer = ok(chat.ask(&direct(&signed_in(), &p), &instructions, &input, None));
     assert!(answer.text == "Use Kick é 🛡" && answer.model == "model-b" && count(&seen, MODELS) == 1 && count(&seen, TOKEN) == 1);
     assert!(bodies(&seen) == [json!({"model": "model-b", "instructions": instructions, "input": [{"role": "user", "content": input}], "store": false, "stream": true})]); // exactly these keys, text unchanged
     let head = &heads(&seen, POST)[0]; assert!(["authorization: bearer synthetic-access-1\r\n", "content-type: application/json\r\n", "accept: text/event-stream\r\n"].iter().all(|h| head.contains(h)));
     let (chat, p, seen) = serve(|_, _| sse(&[delta("ok"), done()])); // a given model skips /models
     assert!(ok(ask(&chat, &signed_in(), &p)).model == "model-x" && count(&seen, MODELS) == 0 && bodies(&seen)[0]["model"] == "model-x");
     let (chat, p, seen) = serve(|_, _| http("200 OK", r#"{"data":[]}"#)); // no model offered
-    assert!(chat.ask(&signed_in(), &p, CLIENT, "i", "q", Some("")).err() == Some(Unsupported) && count(&seen, POST) == 0); }
+    assert!(chat.ask(&direct(&signed_in(), &p), "i", "q", Some("")).err() == Some(Unsupported) && count(&seen, POST) == 0); }
 #[test] fn a_401_refreshes_once_and_resends_once() {
     let (chat, p, seen) = serve(|_, n| if n == 0 { http("401 Unauthorized", "{}") } else { sse(&[delta("again"), done()]) });
     let store = signed_in(); let answer = ok(ask(&chat, &store, &p)); let (head, sent) = (heads(&seen, POST), bodies(&seen));
@@ -100,7 +106,7 @@ fn stream(raw: &str) -> Result<String, ChatError> { read_stream(Cursor::new(raw.
     for (i, reply) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); let begun = Instant::now();
         assert!(ask(&chat, &signed_in(), &p).err() == Some(Timeout) && count(&seen, POST) == 1 && begun.elapsed() < Duration::from_millis(2400), "case {i}"); }
     let (chat, p, seen) = serve(|_, _| (CUT.into(), 2500, String::new())); let begun = Instant::now(); // the same on GET /v1/models
-    assert!(chat.models(&signed_in(), &p, CLIENT).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(2400));
+    assert!(chat.models(&direct(&signed_in(), &p)).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(2400));
     let mut late = Timed::new(Cursor::new(vec![1u8]), Instant::now()); assert!(late.read(&mut [0u8; 1]).map_err(failed_read).err() == Some(Timeout)); // the overall deadline
     assert!(read_stream(BufReader::new(Timed::new(Cursor::new(events(&[delta("a"), done()]).into_bytes()), Instant::now()))) == Err(Timeout)); }
 struct Stall(Vec<u8>, Duration); // hands out its bytes, then blocks far past any test deadline before it ends
@@ -119,12 +125,12 @@ impl Read for Stall {
         let begun = Instant::now(); assert!(ask(&chat, &signed_in(), &p).err() == Some(Timeout) && count(&seen, POST) == 1 && begun.elapsed() < Duration::from_millis(1500), "case {i}"); }
     let (chat, p, seen) = serve(|_, _| (http("200 OK", r#"{"data":[{"id":"model-a"}]}"#).0[..60].into(), 2500, String::new())); // the models body
     let (chat, begun) = (Chat { idle: Duration::from_secs(2), overall: Duration::from_millis(600), ..chat }, Instant::now());
-    assert!(chat.models(&signed_in(), &p, CLIENT).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(1500)); }
+    assert!(chat.models(&direct(&signed_in(), &p)).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(1500)); }
 #[test] fn a_stalled_connection_is_closed_once_the_idle_timeout_ends() { // the caller leaves at the deadline; the helper's read ends at idle (1 s) and drops the response
     let cases: [fn(&str, usize) -> Reply; 3] = [|_, _| (sse(&[delta("part")]).0, 6000, String::new()), |_, _| (CUT.into(), 6000, String::new()),
         |_, _| (http("200 OK", r#"{"data":[{"id":"model-a"}]}"#).0[..60].into(), 6000, String::new())]; // the stream, an error body, the models body
     for (i, reply) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); let chat = Chat { overall: Duration::from_millis(300), ..chat };
-        let begun = Instant::now(); let got = if i < 2 { ask(&chat, &signed_in(), &p).err() } else { chat.models(&signed_in(), &p, CLIENT).err() };
+        let begun = Instant::now(); let got = if i < 2 { ask(&chat, &signed_in(), &p).err() } else { chat.models(&direct(&signed_in(), &p)).err() };
         assert!(got == Some(Timeout) && begun.elapsed() < Duration::from_millis(900), "case {i}");
         let hangup = || seen.lock().unwrap().iter().find_map(|r| r.strip_prefix("hangup ")?.parse::<u64>().ok());
         while hangup().is_none() && begun.elapsed() < Duration::from_secs(5) { thread::sleep(Duration::from_millis(20)); }
@@ -152,10 +158,10 @@ impl Read for Stall {
     assert!(stream(&ping.repeat(MAX_STREAM_BYTES / ping.len() + 1)) == Err(TooLarge)); }
 #[test] fn oversize_input_and_refresh_failures_stop_before_any_chat_request() {
     let (chat, p, seen) = serve(|_, _| sse(&[delta("x"), done()])); let (store, half) = (signed_in(), "é".repeat(MAX_INPUT_BYTES / 4));
-    assert!(chat.ask(&store, &p, CLIENT, &half, &format!("{half}x"), Some("m")).err() == Some(TooLarge) && seen.lock().unwrap().is_empty() && saved(&store) == "synthetic-refresh-0"); // bytes, not chars
+    assert!(chat.ask(&direct(&store, &p), &half, &format!("{half}x"), Some("m")).err() == Some(TooLarge) && seen.lock().unwrap().is_empty() && saved(&store) == "synthetic-refresh-0"); // bytes, not chars
     let (empty, broken) = (TokenStore::new(Fake::default()), TokenStore::new(Fake(Mutex::new(None), true)));
-    assert!(ask(&chat, &empty, &p).err() == Some(SignedOut) && chat.models(&empty, &p, CLIENT).err() == Some(SignedOut) && seen.lock().unwrap().is_empty());
-    assert!(ask(&chat, &broken, &p).err() == Some(Store) && chat.models(&broken, &p, CLIENT).err() == Some(Store) && seen.lock().unwrap().is_empty());
+    assert!(ask(&chat, &empty, &p).err() == Some(SignedOut) && chat.models(&direct(&empty, &p)).err() == Some(SignedOut) && seen.lock().unwrap().is_empty());
+    assert!(ask(&chat, &broken, &p).err() == Some(Store) && chat.models(&direct(&broken, &p)).err() == Some(Store) && seen.lock().unwrap().is_empty());
     let revoked = store_with("synthetic-refresh-revoked");
     assert!(ask(&chat, &revoked, &p).err() == Some(Auth) && count(&seen, TOKEN) == 1 && count(&seen, POST) == 0 && saved(&revoked) == "synthetic-refresh-revoked"); }
 #[test] fn errors_never_carry_tokens_headers_or_body_text() {
@@ -165,3 +171,30 @@ impl Read for Stall {
     let live = ask(&chat, &signed_in(), &p).err();
     assert!(live == Some(InvalidResponse) && format!("{live:?}") == "Some(InvalidResponse)");
     for e in all { let printed = format!("{e:?} {} {}", e.category(), e.message()); assert!(SECRETS.iter().all(|s| !printed.contains(s)) && e.message().to_lowercase().contains("copy the prompt"), "{}", e.category()); } }
+#[test] fn a_leased_ask_refreshes_with_the_leases_client_id_and_a_401_refreshes_through_the_lease_again() {
+    let (chat, p, seen) = serve(|_, n| if n == 0 { http("401 Unauthorized", "{}") } else { sse(&[delta("leased"), done()]) });
+    let (era, store) = (Era::new(), signed_in());
+    let got = turn(&era, &store, || Ok(Some("oaiapp_leased".into())), |lease| leased(&chat, lease, &p));
+    let forms: Vec<String> = seen.lock().unwrap().iter().filter(|r| r.starts_with(&format!("{TOKEN} "))).map(|r| r.split_once("\r\n\r\n").map_or("", |(_, b)| b).into()).collect();
+    assert!(got.is_ok_and(|r| r.is_ok_and(|a| a.text == "leased")) && count(&seen, POST) == 2 && saved(&store) == "synthetic-refresh-2" && era.now() == 0);
+    assert!(forms.len() == 2 && forms.iter().all(|f| f.split('&').any(|kv| kv == "client_id=oaiapp_leased") && !f.contains(CLIENT))); } // both refreshes, under the lock, with the lease's id
+#[test] fn after_a_disconnect_a_leased_ask_is_signed_out_and_sends_nothing() {
+    let (chat, p, seen) = serve(|_, _| sse(&[delta("x"), done()])); let (era, store) = (Era::new(), signed_in());
+    let lease = era.lease(&store, || Ok(Some(CLIENT.into()))).unwrap();
+    era.clear(|| store.disconnect()).unwrap(); store.save(&RefreshToken::new("synthetic-refresh-new".into()).unwrap()).unwrap(); // a disconnect, then a new sign-in
+    let access = Leased(&lease, &p);
+    assert!(!access.current() && access.token().err() == Some(SignedOut) && chat.models(&access).err() == Some(SignedOut) && chat.ask(&access, "i", "q", None).err() == Some(SignedOut));
+    assert!(leased(&chat, &lease, &p).err() == Some(SignedOut) && seen.lock().unwrap().is_empty() && saved(&store) == "synthetic-refresh-new"); // the new sign-in is untouched
+    assert!(matches!(turn(&era, &store, || Ok(Some(CLIENT.into())), |lease| { era.clear(|| ()); leased(&chat, lease, &p) }), Err(Gate::SignedOut)) && seen.lock().unwrap().is_empty());
+    static LATE: Era = Era::new(); // accepted boundary: a disconnect that lands while the POST is with the server lets it complete, and its answer is never returned
+    let (chat, p, seen) = serve(|_, _| { LATE.clear(|| ()); sse(&[delta("late"), done()]) });
+    assert!(matches!(turn(&LATE, &store, || Ok(Some(CLIENT.into())), |lease| leased(&chat, lease, &p)), Err(Gate::SignedOut)) && count(&seen, POST) == 1 && count(&seen, TOKEN) == 1); }
+#[test] fn nothing_is_sent_once_the_sign_in_ended_before_the_models_request_the_post_or_the_resend() {
+    let reply: fn(&str, usize) -> Reply = |t, n| if t == MODELS { http("200 OK", r#"{"data":[{"id":"model-a"}]}"#) } else if n == 0 { http("401 Unauthorized", "{}") } else { sse(&[delta("ok"), done()]) };
+    let cases = [(1, None, (0, 0, 1)), (2, None, (1, 0, 1)), (1, Some("model-x"), (0, 0, 1)), (2, Some("model-x"), (0, 1, 2)), (3, None, (1, 1, 2))]; // (the check that sees the end, model, (GETs, POSTs, refreshes))
+    for (i, (nth, model, want)) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); let store = signed_in(); let access = Direct(&store, &p, nth, Cell::new(0));
+        assert!(chat.ask(&access, "synthetic rules", "synthetic question", model).err() == Some(SignedOut) && (count(&seen, MODELS), count(&seen, POST), count(&seen, TOKEN)) == want && access.3.get() == nth, "case {i}"); }
+    let (chat, p, seen) = serve(reply); let store = signed_in(); let access = Direct(&store, &p, 1, Cell::new(0));
+    assert!(chat.models(&access).err() == Some(SignedOut) && count(&seen, MODELS) == 0 && count(&seen, TOKEN) == 1);
+    let (chat, p, seen) = serve(reply); let store = signed_in(); let access = direct(&store, &p); // a whole ask: one check right before each of its three sends
+    assert!(ok(chat.ask(&access, "synthetic rules", "synthetic question", None)).text == "ok" && access.3.get() == 3 && (count(&seen, MODELS), count(&seen, POST), count(&seen, TOKEN)) == (1, 2, 2)); }

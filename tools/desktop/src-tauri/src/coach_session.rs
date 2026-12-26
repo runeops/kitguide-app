@@ -1,4 +1,4 @@
-#![allow(dead_code)] // dark: the coach chat command (Slice B) is the first caller of lease, with and turn
+#![cfg_attr(not(windows), allow(dead_code))] // the Windows coach chat command (coach_commands::chat) calls turn, with and current
 //! The one saved ChatGPT sign-in: the refresh token and the client id are a pair, and this lock is the only thing that keeps two
 //! requests apart (each request opens its own TokenStore, so that lock keeps nothing apart across requests). Rules: (1) every
 //! change of the pair, a sign-in commit or a disconnect, runs under the lock and moves the generation first; (2) a chat begins

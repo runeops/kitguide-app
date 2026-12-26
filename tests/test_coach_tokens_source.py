@@ -52,11 +52,11 @@ class TokenStoreSource(unittest.TestCase):
         for path in (CRATE.parent / "src").rglob("*.ts*"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"coach_tokens|TokenStore|keyring", path)
 
-    def test_coach_chat_is_dark_windows_only_and_sends_no_extra_fields(self):  # Ring 1 coach chat backend: declared, never wired
+    def test_coach_chat_is_windows_only_reached_through_the_lease_and_sends_no_extra_fields(self):  # Ring 1 coach chat backend: coach_chat_send, dark from the UI
         main, raw, tests = read("src/main.rs"), read("src/coach_chat.rs"), read("src/test_coach_chat.rs")
-        chat = re.sub(r"(?<!:)//.*", "", raw)  # comments dropped; the "//" in https:// stays
-        self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), main.count("coach_chat"), main.count("#[tauri::command]")), (1, 1, 10))
-        self.assertNotIn("coach_chat", read("src/coach_commands.rs"))
+        chat, commands = (re.sub(r"(?<!:)//.*", "", text) for text in (raw, read("src/coach_commands.rs")))  # comments dropped; the "//" in https:// stays
+        self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), re.findall(r"coach_chat\w*", main), main.count("#[tauri::command]")), (1, ["coach_chat", "coach_chat_send", "coach_chat_send", "coach_chat_models"], 10))
+        self.assertEqual((re.findall(r"coach_chat\w*", commands), commands.count("Chat::openai().ask(&Leased(lease, &provider),"), commands.count("Chat::")), (["coach_chat", "coach_chat"], 1, 1))  # one call, through the lease
         for path in (CRATE.parent / "src").rglob("*.ts*"):
             self.assertNotIn("coach_chat", path.read_text(encoding="utf-8"), path)
         for banned in ("print!", "dbg!", "log::", "debug!", "info!", "warn!", "trace!", "panic!", "todo!", "unreachable!", ".unwrap()", ".expect(", "std::fs", "File", "tauri",
@@ -68,6 +68,14 @@ class TokenStoreSource(unittest.TestCase):
                      'json!({"model": model, "instructions": instructions, "input": [{"role": "user", "content": input}], "store": false, "stream": true})',
                      "#[cfg(test)]\n    pub(crate) fn at(base: &str)", '#[cfg(test)]\n#[path = "test_coach_chat.rs"]\nmod tests;'):
             self.assertIn(part, chat, part)
-        self.assertEqual((chat.count("Self { base:"), chat.count("self.post("), chat.count("token(store, p, client_id)?")), (2, 2, 3))  # one resend, after the one 401 refresh
-        self.assertLess(chat.index("if instructions.len() + input.len() > MAX_INPUT_BYTES"), chat.index("let mut access = token("))  # size check before refresh
+        self.assertEqual((chat.count("Self { base:"), chat.count("self.post("), chat.count("access.token()?")), (2, 2, 3))  # one resend, after the one 401 refresh
+        self.assertLess(chat.index("if instructions.len() + input.len() > MAX_INPUT_BYTES"), chat.index("let mut bearer = access.token()?"))  # size check before refresh
+        for part in ("pub trait Access { fn token(&self) -> Result<AccessToken, ChatError>; fn current(&self) -> bool; }", "pub fn models(&self, access: &impl Access)", "pub fn ask(&self, access: &impl Access, ",
+                     "lease.with(|store, client_id| token(store, p, client_id)).unwrap_or(Err(ChatError::SignedOut))", "fn current(&self) -> bool { self.0.current() }"):
+            self.assertIn(part, chat, part)  # the seam: every refresh is one Lease::with step with the lease's client id; once the sign-in changed, SignedOut
+        check = "if !live.current() { return Err(ChatError::SignedOut); }"
+        self.assertEqual((chat.count(check), chat.count(".send()"), chat.count("token(store, p, client_id)"), chat.count("refresh(")), (2, 2, 1, 1))
+        for send in ("fn list(", "fn post("):  # the send check, immediately before GET /v1/models and before each POST /v1/responses (the resend is the second post)
+            body = chat[chat.index(send):]; between = body[body.index(check) + len(check):body.index(".send()")]
+            self.assertTrue(body.index(check) < body.index(".send()") and ";" not in between and "?" not in between, send)
         self.assertTrue("Chat::openai" not in tests and "assert_eq!" not in tests and "api.openai.com" not in tests and "127.0.0.1" not in raw)  # tests use the local fake only

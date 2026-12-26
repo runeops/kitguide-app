@@ -1,7 +1,8 @@
-#![allow(dead_code)] // Dark: nothing calls Chat yet; the Today chat slice wires models and ask through the request route.
+#![allow(dead_code)] // coach_commands::chat calls ask through the session lease; models has no caller yet.
 //! Coach chat (Ring 1, D-032): model discovery and one streamed Responses request per member ask, read to completion. No
 //! automatic retry on 429, 5xx, network or timeout; a 401 refreshes once and resends once. Holds no prompt wording. Errors are
 //! fixed categories that never carry a token, a header or response text, so the UI can fall back to Copy-Prompt.
+use crate::coach_session::Lease;
 use crate::coach_signin::{refresh, AccessToken, Provider, SignInError};
 use crate::coach_tokens::{SecretStore, TokenStore};
 use reqwest::{blocking::{Client, Response}, header::{ACCEPT, CONTENT_TYPE}, StatusCode};
@@ -46,12 +47,13 @@ impl Chat {
             .connect_timeout(Duration::from_secs(10)).timeout(self.idle).build().map_err(|_| ChatError::Network)
     }
     /// The model ids this sign-in may use, in the listed order without repeats. One refresh, one GET, no retry.
-    pub fn models<S: SecretStore>(&self, store: &TokenStore<S>, p: &Provider, client_id: &str) -> Result<Vec<String>, ChatError> {
-        let access = token(store, p, client_id)?;
-        self.list(&self.client()?, &access)
+    pub fn models(&self, access: &impl Access) -> Result<Vec<String>, ChatError> {
+        let bearer = access.token()?;
+        self.list(&self.client()?, access, &bearer)
     }
-    fn list(&self, client: &Client, access: &AccessToken) -> Result<Vec<String>, ChatError> {
+    fn list(&self, client: &Client, live: &impl Access, access: &AccessToken) -> Result<Vec<String>, ChatError> {
         let deadline = Instant::now() + self.overall;
+        if !live.current() { return Err(ChatError::SignedOut); } // the send check: the sign-in still the one this began with
         let response = client.get(format!("{}/models", self.base)).bearer_auth(access.expose()).send().map_err(sent)?;
         if response.status() != StatusCode::OK { return Err(status(response, deadline)); }
         let mut body = Vec::new(); // bounded: one byte over the limit is enough to refuse
@@ -67,27 +69,37 @@ impl Chat {
     }
     /// One member ask: `instructions` and `input` (chatRequestForTurn's instructions and first_input) go out unchanged in one
     /// POST /responses. With no model, the first id from GET /models is used. The size check runs before any refresh or request.
-    pub fn ask<S: SecretStore>(&self, store: &TokenStore<S>, p: &Provider, client_id: &str, instructions: &str, input: &str, model: Option<&str>) -> Result<Answer, ChatError> {
+    pub fn ask(&self, access: &impl Access, instructions: &str, input: &str, model: Option<&str>) -> Result<Answer, ChatError> {
         if instructions.len() + input.len() > MAX_INPUT_BYTES { return Err(ChatError::TooLarge); }
-        let mut access = token(store, p, client_id)?; // a fresh access token per ask; this is not a retry of the chat call
+        let mut bearer = access.token()?; // a fresh access token per ask; this is not a retry of the chat call
         let client = self.client()?;
-        let model = match model.filter(|m| !m.is_empty()) { Some(m) => m.to_string(), None => self.list(&client, &access)?.into_iter().next().ok_or(ChatError::Unsupported)? };
+        let model = match model.filter(|m| !m.is_empty()) { Some(m) => m.to_string(), None => self.list(&client, access, &bearer)?.into_iter().next().ok_or(ChatError::Unsupported)? };
         let body = json!({"model": model, "instructions": instructions, "input": [{"role": "user", "content": input}], "store": false, "stream": true}).to_string();
-        let (mut response, mut deadline) = self.post(&client, &access, &body)?;
+        let (mut response, mut deadline) = self.post(&client, access, &bearer, &body)?;
         if response.status() == StatusCode::UNAUTHORIZED { // one refresh and one resend; a second 401 is Auth below
-            access = token(store, p, client_id)?;
-            (response, deadline) = self.post(&client, &access, &body)?;
+            bearer = access.token()?;
+            (response, deadline) = self.post(&client, access, &bearer, &body)?;
         }
         if response.status() != StatusCode::OK { return Err(status(response, deadline)); }
         let text = read_stream(BufReader::new(Timed::new(response, deadline)))?;
         Ok(Answer { text, model })
     }
-    fn post(&self, client: &Client, access: &AccessToken, body: &str) -> Result<(Response, Instant), ChatError> {
+    fn post(&self, client: &Client, live: &impl Access, access: &AccessToken, body: &str) -> Result<(Response, Instant), ChatError> {
         let deadline = Instant::now() + self.overall;
+        if !live.current() { return Err(ChatError::SignedOut); } // the send check, before the POST and before the one resend
         let response = client.post(format!("{}/responses", self.base)).bearer_auth(access.expose()).header(CONTENT_TYPE, "application/json")
             .header(ACCEPT, "text/event-stream").body(body.to_string()).send().map_err(sent)?;
         Ok((response, deadline))
     }
+}
+/// Where an ask gets its access token, and whether the sign-in it began with is still current (checked right before each send).
+pub trait Access { fn token(&self) -> Result<AccessToken, ChatError>; fn current(&self) -> bool; }
+/// The request route's Access: every refresh (the first and the one after a 401) is one step under the session lock with the
+/// lease's client id; once the sign-in changed, nothing is read or sent and the ask is SignedOut.
+pub struct Leased<'a, S: SecretStore>(pub &'a Lease<'a, S>, pub &'a Provider);
+impl<S: SecretStore> Access for Leased<'_, S> {
+    fn token(&self) -> Result<AccessToken, ChatError> { let Self(lease, p) = self; lease.with(|store, client_id| token(store, p, client_id)).unwrap_or(Err(ChatError::SignedOut)) }
+    fn current(&self) -> bool { self.0.current() }
 }
 /// An access token through coach_signin::refresh, which saves the rotated refresh token before handing it back.
 fn token<S: SecretStore>(store: &TokenStore<S>, p: &Provider, client_id: &str) -> Result<AccessToken, ChatError> {

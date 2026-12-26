@@ -15,6 +15,22 @@ class SignInCommandsSource(unittest.TestCase):
         self.assertLess(body.index("coach_commands::handle(&app, action.name())"), body.index("exchange_with_code(&app, action.name(), payload)"))
         self.assertIn("pub const ACTIONS: [&str; 4] = [" + ", ".join(f'"{n}"' for n in NAMES) + "];", CODE)
         self.assertTrue("-> Option<Result<Value, &'static str>>" in CODE and "payload" not in CODE and MAIN.count("#[tauri::command]") == 10)  # fixed texts by type; no new command
+    def test_coach_chat_send_is_answered_in_request_before_the_sign_in_actions_and_the_engine(self):
+        self.assertEqual((len(re.findall(r"\bCoachChatSend\b", MAIN)), MAIN.count('Self::CoachChatSend => "coach_chat_send"')), (4, 1))  # enum, name, route, and the test's rejected spelling
+        body = MAIN[MAIN.index("async fn request("):MAIN.index("async fn choose_game(")]
+        route = "else if matches!(action, Action::CoachChatSend) { Ok(coach_commands::chat(&app, &payload)) } else {"
+        self.assertTrue(body.index(route) < body.index("coach_commands::handle(&app, action.name())") < body.index("exchange_with_code(&app, action.name(), payload)"))
+        self.assertTrue(MAIN.count("#[tauri::command]") == 10 and "coach_chat" not in CODE[CODE.index("pub const ACTIONS"):CODE.index("pub fn chat(")])  # not a sign-in action
+    def test_windows_chat_reads_the_request_first_then_turns_through_the_lease_and_maps_four_outcomes(self):
+        chat = CODE[CODE.index("#[cfg(windows)] pub fn chat("):CODE.index("struct Ids")]
+        order = ["let ask = match ask_of(request) { Ok(ask) => ask, Err(reply) => return reply };", "(app.path().app_local_data_dir().ok(), CredentialManager::open().map(TokenStore::new).ok()) else { return refused(\"store\") };",
+                 "turn(&ERA, &store, || read_ids(&dir).map(|ids| ids.map(|i| i.client_id)), |lease| Chat::openai().ask(&Leased(lease, &provider), ask.instructions, ask.input, ask.model))"]
+        self.assertEqual([chat.index(part) for part in order], sorted(chat.index(part) for part in order))  # a bad request replies before any folder, store or network
+        for part in ("Ok(Ok(answer)) => answered(&answer.text, &answer.model)", "Ok(Err(e)) => refused(e.category())", 'Err(Gate::SignedOut) => refused("signed_out")', 'Err(Gate::Store) => refused("store")',
+                     "const _: () = assert!(MAX_ASK == coach_chat::MAX_INPUT_BYTES);", "#[cfg(windows)] pub fn chat(app: &tauri::AppHandle, request: &Value) -> Value {"):
+            self.assertIn(part, chat, part)
+        self.assertIn("#[cfg(not(windows))] pub fn chat(_: &tauri::AppHandle, _: &Value) -> Value { crate::coach_wire::windows_only() }", CODE)
+        self.assertTrue(CODE.count("pub fn chat(") == 2 and "ERA." not in chat and ".with(" not in chat and "refresh(" not in chat)  # the lock only inside turn and Leased, never across a request
     def test_nothing_secret_can_print_and_only_two_fixed_hosts_open(self):
         for banned in ("print!", "dbg!", "log::", "panic!", "todo!", "unimplemented!", "unreachable!", ".unwrap()", ".expect(", ":?}", "{e}", "map_err(|e|", "e.to_string()"):
             self.assertNotIn(banned, CODE, banned)

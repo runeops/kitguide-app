@@ -38,6 +38,19 @@ pub fn handle(app: &tauri::AppHandle, action: &str) -> Option<Result<Value, &'st
     if action == "coach_signin_status" { return status(&dir, &store); }
     start(&dir, &store, &Provider::openai(), open, |a, issued, held| finish(a, issued, &Provider::openai(), held, Duration::from_secs(300)).map(|s| s.client_id))
 }
+/// coach_chat_send, answered here and never sent to the engine: always a reply value, the answer or a code with its fixed text.
+#[cfg(not(windows))] pub fn chat(_: &tauri::AppHandle, _: &Value) -> Value { crate::coach_wire::windows_only() }
+/// The request is read first, so a bad one replies before anything is opened; the chat reaches the sign-in only through the lease.
+#[cfg(windows)] pub fn chat(app: &tauri::AppHandle, request: &Value) -> Value {
+    use {crate::{coach_chat::{self, Chat, Leased}, coach_session::{turn, Gate}, coach_tokens::CredentialManager, coach_wire::{answered, ask_of, refused, MAX_ASK}}, tauri::Manager};
+    const _: () = assert!(MAX_ASK == coach_chat::MAX_INPUT_BYTES);
+    let ask = match ask_of(request) { Ok(ask) => ask, Err(reply) => return reply };
+    let (Some(dir), Some(store)) = (app.path().app_local_data_dir().ok(), CredentialManager::open().map(TokenStore::new).ok()) else { return refused("store") };
+    let provider = Provider::openai();
+    match turn(&ERA, &store, || read_ids(&dir).map(|ids| ids.map(|i| i.client_id)), |lease| Chat::openai().ask(&Leased(lease, &provider), ask.instructions, ask.input, ask.model)) {
+        Ok(Ok(answer)) => answered(&answer.text, &answer.model), Ok(Err(e)) => refused(e.category()), Err(Gate::SignedOut) => refused("signed_out"), Err(Gate::Store) => refused("store"),
+    }
+}
 #[derive(Debug, PartialEq, Eq)]
 struct Ids { client_id: String, host_id: String }
 /// Ok(None): missing, linked, non-plain, oversized or invalid; Err: there but unreadable. Opened without following a link.

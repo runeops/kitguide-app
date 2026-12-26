@@ -1,4 +1,4 @@
-"""Coach session lease core and chat request/reply shapes (APP-coach-session-lease-v1): pure, dark, every platform. Stdlib only: reads source files, runs nothing."""
+"""Coach session lease core and chat request/reply shapes (APP-coach-session-lease-v1), wired to coach_chat_send on Windows (APP-coach-chat-command-v2). Stdlib only: reads source files, runs nothing."""
 from pathlib import Path
 import re, unittest
 SRC = Path(__file__).resolve().parents[1] / "tools/desktop/src-tauri/src"
@@ -21,16 +21,22 @@ class SessionLeaseSource(unittest.TestCase):
         self.assertTrue("\nmod coach_commands;\nmod coach_session;\n#[cfg(windows)]\nmod coach_signin;\nmod coach_tokens;\nmod coach_wire;\n" in MAIN and MAIN.count("#[tauri::command]") == 10)
         self.assertEqual((MAIN.count("coach_session"), MAIN.count("coach_wire")), (1, 1))
         for name, module, tests in (("session", SESSION, SESSION_TESTS), ("wire", WIRE, WIRE_TESTS)):
-            self.assertTrue(module.startswith("#![allow(dead_code)]") and module.rstrip().endswith(f'#[cfg(test)]\n#[path = "test_coach_{name}.rs"]\nmod tests;'), name)
+            self.assertTrue(module.startswith("#![cfg_attr(not(windows), allow(dead_code))]") and module.rstrip().endswith(f'#[cfg(test)]\n#[path = "test_coach_{name}.rs"]\nmod tests;'), name)
             for text in (module, tests):
                 self.assertNotRegex(text, r"cfg\((all\()?(test, )?windows\)|#\[ignore\]|let Some\([^)]*\) = [^;]* &&", name)  # no Windows gate, no let-chains (Rust 1.85)
-    def test_dark_nothing_outside_their_own_files_calls_the_lease_or_wire_functions(self):
+    def test_only_the_chat_command_and_the_chat_seam_call_the_lease_or_wire_functions(self):
+        uses = {"coach_commands.rs": ["coach_wire", "windows_only", "coach_wire", "ask_of", "ask_of", "refused(", "turn(", "answered(", "refused(", "Gate::", "refused(", "Gate::", "refused("],
+                "coach_chat.rs": ["Lease", "Lease", ".with(|store,"], "test_coach_chat.rs": ["Lease", "turn(", ".lease(", "turn(", "Gate::", "turn(", "Gate::"]}  # chat: parse, turn, the four outcomes; Leased: one refresh through Lease::with; its leased tests
         for path in SRC.glob("*.rs"):
             if path.name in NEW: continue
             code = strip(path.read_text(encoding="utf-8")).replace("\nmod coach_wire;\n", "\n")  # main.rs's mod line, pinned above
-            self.assertEqual(re.findall(r"coach_wire|\.lease\(|\bturn\(|\bLease\b|Gate::|\.with\(\|[^|]*,|ask_of|CHAT_TEXTS|MALFORMED|windows_only|answered\(", code), [], path.name)
+            pattern = r"coach_wire|\.lease\(|\bturn\(|\bLease\b|Gate::|\.with\(\|[^|]*,|ask_of|CHAT_TEXTS|MALFORMED|windows_only|answered\(|refused\("
+            self.assertEqual(re.findall(pattern, code), uses.get(path.name, []), path.name)
             if path.name == "coach_commands.rs":
+                self.assertEqual(re.findall(pattern, code), re.findall(pattern, code[code.index("pub fn chat("):code.index("struct Ids")]))  # chat only, never sign-in
                 self.assertEqual((re.findall(r"coach_session::\w+", code), sorted(set(re.findall(r"\bERA\.\w+", code)))), (["coach_session::Era"] * 2, ["ERA.clear", "ERA.now", "ERA.replace"]))
+            elif path.name in ("coach_chat.rs", "test_coach_chat.rs"):  # Leased's Lease; the leased tests' real Era, turn and Gate
+                self.assertEqual(re.findall(r"coach_session::[^;]+", code), {"coach_chat.rs": ["coach_session::Lease"], "test_coach_chat.rs": ["coach_session::{turn, Era, Gate}"]}[path.name])
             elif path.name != "main.rs":
                 self.assertNotIn("coach_session", code, path.name)
         for path in (SRC.parent.parent / "src").rglob("*.ts*"):
