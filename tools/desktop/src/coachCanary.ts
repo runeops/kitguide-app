@@ -13,10 +13,12 @@ import { chatRequestForTurn, type PreparedTurn } from './coachPack';
 // - leaked: each distinct canary (by exact string) that matched, once, in the order of the canaries list, as given.
 //   matchCount: the sum over the leaked canaries of their non-overlapping occurrences in the text in any form; where two
 //   forms of one canary overlap (a canary ending in a backslash), that occurrence counts once. clean: leaked is empty.
-// - scanPreparedTurnForCanaries scans one text: copy_text, chat_request.instructions and .first_input, the JSON of the
-//   whole pack (pack_id, character, segments, pre_diagnosis, manifest with its facts) and, when the segments are all
-//   strings, the JSON of chatRequestForTurn(turn), joined by newlines. A part that cannot be read is left out (a pack
-//   whose JSON throws is read key by key), so a malformed, null or partial turn is scanned as far as it can be.
+// - scanPreparedTurnForCanaries scans each outbound part on its own: copy_text, chat_request.instructions and
+//   .first_input, the JSON of the whole pack (pack_id, character, segments, pre_diagnosis, manifest with its facts) and,
+//   when the segments are all strings, the JSON of chatRequestForTurn(turn). Parts are never joined, so a canary that
+//   spans two parts is not a leak. The report is the merge of per-part scans: leaked is their union in the order of the
+//   canaries list, matchCount the sum of the per-part counts. A part that cannot be read is left out (a pack whose JSON
+//   throws is read key by key, each key its own part), so a malformed, null or partial turn is scanned as far as it can be.
 
 export type CanaryLeakReport = Readonly<{ leaked: readonly string[]; clean: boolean; matchCount: number }>;
 
@@ -42,8 +44,10 @@ function occurrences(lower: string, forms: string[]): number {
   return count;
 }
 
-export function scanForCanaryLeaks(text: string, canaries: readonly string[]): CanaryLeakReport {
-  const leaked: string[] = [], seen = new Set<string>(), lower = typeof text === 'string' ? text.toLowerCase() : '';
+// One pass over the canaries for several separate texts: the same as scanning each text with scanForCanaryLeaks and
+// merging the reports (union in canaries order, counts summed), with the canaries list read only once.
+function scanTexts(texts: string[], canaries: readonly string[]): CanaryLeakReport {
+  const leaked: string[] = [], seen = new Set<string>(), lowers = texts.map(part => part.toLowerCase());
   let matchCount = 0;
   try {
     if (!Array.isArray(canaries)) return report(leaked, 0);
@@ -52,7 +56,9 @@ export function scanForCanaryLeaks(text: string, canaries: readonly string[]): C
       const canary: unknown = canaries[i];
       if (typeof canary !== 'string' || canary.trim() === '' || seen.has(canary)) continue;
       seen.add(canary);
-      const count = occurrences(lower, formsOf(canary));
+      const forms = formsOf(canary);
+      let count = 0;
+      for (const lower of lowers) count += occurrences(lower, forms);
       if (count > 0) { leaked.push(canary); matchCount += count; }
     }
   } catch {
@@ -61,16 +67,20 @@ export function scanForCanaryLeaks(text: string, canaries: readonly string[]): C
   return report(leaked, matchCount);
 }
 
+export function scanForCanaryLeaks(text: string, canaries: readonly string[]): CanaryLeakReport {
+  return scanTexts([typeof text === 'string' ? text : ''], canaries);
+}
+
 const read = (get: () => unknown): unknown => { try { return get(); } catch { return undefined; } };
 const field = (value: unknown, key: string): unknown => read(() => (value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined));
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const json = (value: unknown): string => text(read(() => JSON.stringify(value)));
 
 export function scanPreparedTurnForCanaries(turn: PreparedTurn, canaries: readonly string[]): CanaryLeakReport {
-  const pack = field(turn, 'pack'), chat = field(turn, 'chat_request'), segments = field(pack, 'segments');
-  const packText = json(pack) || text(read(() => Object.keys(pack as object).map(key => json(field(pack, key))).join('\n')));
+  const pack = field(turn, 'pack'), chat = field(turn, 'chat_request'), segments = field(pack, 'segments'), packJson = json(pack);
+  const packParts = packJson ? [packJson] : read(() => Object.keys(pack as object).map(key => json(field(pack, key))));
   const wellFormed = ['rules', 'brief', 'ask'].every(key => typeof field(segments, key) === 'string');
-  const parts = [text(field(turn, 'copy_text')), text(field(chat, 'instructions')), text(field(chat, 'first_input')), packText,
-    wellFormed ? json(read(() => chatRequestForTurn(turn))) : ''];
-  return scanForCanaryLeaks(parts.join('\n'), canaries);
+  const parts = [text(field(turn, 'copy_text')), text(field(chat, 'instructions')), text(field(chat, 'first_input')),
+    ...(Array.isArray(packParts) ? packParts : []), wellFormed ? json(read(() => chatRequestForTurn(turn))) : ''];
+  return scanTexts(parts.filter(part => part !== ''), canaries); // each part alone: never joined
 }

@@ -119,6 +119,21 @@ describe('canary leak eval', () => {
     for (const [turn, canary] of cases.slice(3)) expect([canary, turn.copy_text.includes(canary)]).toEqual([canary, false]); // only in the pack JSON
     expect(scanPreparedTurnForCanaries(cases[2][0], ['CANARY_SAVED_COOLDOWN']).matchCount).toBe(4); // copy_text, first_input, pack, chatRequestForTurn
   });
+  it('parts are scanned one by one: a canary spanning two parts is no leak; one in several parts is listed once, counts summed', () => {
+    const turn = build(CASES[0]), { copy_text, chat_request } = turn;
+    const span = `${copy_text.slice(-4)}\n${chat_request.instructions.slice(0, 3)}`; // the real copy_text / instructions boundary
+    const parts = [copy_text, chat_request.instructions, chat_request.first_input, JSON.stringify(turn.pack), JSON.stringify(chat_request)];
+    expect([span.length, parts.some(part => part.includes(span) || part.includes(JSON.stringify(span).slice(1, -1)))]).toEqual([8, false]);
+    expect(scanPreparedTurnForCanaries(turn, [span])).toEqual(CLEAN);
+    const cyclic: Record<string, unknown> = { a: 'CANARY_END', b: 'CANARY_START' }; cyclic.self = cyclic; // per-key pack parts
+    expect(scanPreparedTurnForCanaries({ pack: cyclic } as unknown as PreparedTurn, ['CANARY_END"\n"CANARY_START', 'CANARY_END'])).toEqual(
+      { leaked: ['CANARY_END'], clean: false, matchCount: 1 });
+    const spread = { copy_text: `${TOKEN} ${TOKEN}`, chat_request: { instructions: REFRESH, first_input: `${TOKEN.toLowerCase()} ${REFRESH}` } };
+    expect(scanPreparedTurnForCanaries(spread as unknown as PreparedTurn, [REFRESH, TOKEN, SECRET])).toEqual(
+      { leaked: [REFRESH, TOKEN], clean: false, matchCount: 5 }); // canaries order, not part order; 2 + 3 summed
+    const saved = scanPreparedTurnForCanaries(turn, ['Mooncloth']), sum = parts.reduce((n, part) => n + scanForCanaryLeaks(part, ['Mooncloth']).matchCount, 0);
+    expect([saved.leaked, saved.matchCount]).toEqual([['Mooncloth'], sum]);
+  });
   it('a malformed, null or partial turn never throws and scans whatever could be read', () => {
     const cyclic: Record<string, unknown> = { character: TOKEN }; cyclic.self = cyclic;
     const trap = { pack: { get segments(): unknown { throw new Error('boom'); }, character: TOKEN } };
