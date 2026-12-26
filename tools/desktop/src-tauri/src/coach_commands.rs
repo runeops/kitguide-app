@@ -1,11 +1,13 @@
 //! Sign in with ChatGPT, slice 5a: the coach_signin_* request actions, answered here and never sent to the engine. Replies
 //! are state words and booleans; errors are fixed texts. coach-signin.json holds only the non-secret client and host ids.
+//! In-app Coach chat: coach_chat_send is answered here too (chat), through coach_chat::Chat, never by the engine.
 #![cfg_attr(not(windows), allow(dead_code))]
 use crate::coach_tokens::{RefreshToken, SecretStore, StoreError, TokenStore};
 use serde_json::{json, Value};
 use std::{fs, io::{ErrorKind, Read, Write}, path::Path, sync::{atomic::{AtomicBool, Ordering}, Mutex, MutexGuard, PoisonError}};
 #[cfg(windows)] use std::os::windows::fs::OpenOptionsExt;
 #[cfg(windows)] use {crate::coach_signin::{finish, revoke, Attempt, Provider, SignInError}, std::time::Duration};
+#[cfg(windows)] use crate::coach_chat::{Chat, ChatError};
 pub const ACTIONS: [&str; 4] = ["coach_signin_status", "coach_signin_start", "coach_signin_disconnect", "coach_signin_manage_usage"];
 const FILE: &str = "coach-signin.json"; const USAGE: &str = "https://chatgpt.com/settings/usage"; const MAX_FILE: u64 = 4096;
 const STORE: &str = "Couldn't read your ChatGPT sign-in from Windows Credential Manager. Your sign-in state isn't shown. Try again.";
@@ -37,6 +39,48 @@ pub fn handle(app: &tauri::AppHandle, action: &str) -> Option<Result<Value, &'st
     let (dir, store) = (dir.ok_or(FOLDER)?, store.ok_or(STORE)?);
     if action == "coach_signin_status" { return status(&dir, &store); }
     start(&dir, &store, &Provider::openai(), open, |a, issued, held| finish(a, issued, &Provider::openai(), held, Duration::from_secs(300)).map(|s| s.client_id))
+}
+/// coach_chat_send (Ring 1, D-032), always an Ok reply so its code survives: { ok: true, text, answer, model }, or { ok: false,
+/// code, error } with a fixed text. No request text, token, path or upstream text goes into a reply; the request goes out unchanged.
+#[cfg(not(windows))] pub fn chat(_: &tauri::AppHandle, _: &Value) -> Value { windows_only() }
+#[cfg(windows)] pub fn chat(app: &tauri::AppHandle, request: &Value) -> Value {
+    use {crate::coach_tokens::CredentialManager, tauri::Manager};
+    let ask = match ask_of(request) { Ok(ask) => ask, Err(refused) => return refused };
+    let (Some(dir), Ok(store)) = (app.path().app_local_data_dir().ok(), CredentialManager::open().map(TokenStore::new)) else { return chat_failed(&ChatError::Store) };
+    match converse(&dir, &store, &EPOCH, |s, id| Chat::openai().ask(s, &Provider::openai(), id, ask.instructions, ask.input, ask.model)) {
+        Ok(Ok(answer)) => answered(&answer.text, &answer.model), Ok(Err(e)) => chat_failed(&e),
+        Err(Gate::SignedOut) => chat_failed(&ChatError::SignedOut), Err(Gate::Store) => chat_failed(&ChatError::Store),
+    }
+}
+#[cfg(windows)] fn chat_failed(e: &ChatError) -> Value { failed(e.category(), e.message()) }
+const MAX_ASK: usize = 16384; // coach_chat::MAX_INPUT_BYTES; coach_chat is Windows-only, so the Windows test pins the two equal
+// static, not const: coachSignin.test.ts reads every `const NAME: &str` text here as one of the sign-in view's fixed texts
+static MALFORMED: &str = "Kitguide couldn't read this chat request, so nothing was sent. Copy the prompt instead.";
+static LONG: &str = "This question or its answer is too long for in-app chat. Copy the prompt instead."; // ChatError::TooLarge's text
+#[cfg(any(test, not(windows)))] fn windows_only() -> Value { failed("unsupported", "In-app Coach chat is available only on Windows.") }
+fn failed(code: &'static str, error: &'static str) -> Value { json!({"ok": false, "code": code, "error": error}) }
+fn answered(text: &str, model: &str) -> Value { json!({"ok": true, "text": text, "answer": text, "model": model}) } // the renderer reads text
+/// coachPack's ChatRequest, borrowed unchanged. No Debug: it holds the member's input.
+struct Ask<'a> { instructions: &'a str, input: &'a str, model: Option<&'a str> }
+/// Both strings present and not blank, together at most MAX_ASK UTF-8 bytes; a model absent, null or blank is None. Other keys are ignored.
+fn ask_of(request: &Value) -> Result<Ask<'_>, Value> {
+    let text = |key: &'static str| request.get(key).and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+    let model = match request.get("model") { None | Some(Value::Null) => None, Some(Value::String(m)) => Some(m.as_str()).filter(|m| !m.trim().is_empty()), Some(_) => return Err(failed("invalid_response", MALFORMED)) };
+    let (Some(instructions), Some(input)) = (text("instructions"), text("first_input")) else { return Err(failed("invalid_response", MALFORMED)) };
+    if instructions.len() + input.len() > MAX_ASK { return Err(failed("too_large", LONG)); }
+    Ok(Ask { instructions, input, model })
+}
+#[derive(Debug, PartialEq, Eq)] enum Gate { SignedOut, Store }
+/// The ids and the stored token first (no network, as status), then `ask` with the client id. `era` (EPOCH) is read before and checked
+/// after, never held across the call. Changed: a disconnect came meanwhile, so SignedOut and the result is dropped; with the ids file
+/// gone, a token the call's refresh wrote back is deleted again, under the lock, so a new sign-in's commit can't fall in between.
+fn converse<S: SecretStore, T>(dir: &Path, store: &TokenStore<S>, era: &Mutex<u64>, ask: impl FnOnce(&TokenStore<S>, &str) -> T) -> Result<T, Gate> {
+    let mine = *era.lock().unwrap_or_else(PoisonError::into_inner);
+    let client_id = match (read_ids(dir), store.load()) { (Err(()), _) | (_, Err(_)) => return Err(Gate::Store), (Ok(Some(ids)), Ok(Some(_))) => ids.client_id, _ => return Err(Gate::SignedOut) };
+    let reply = ask(store, &client_id);
+    let now = era.lock().unwrap_or_else(PoisonError::into_inner);
+    if *now != mine { let _redeleted = matches!(read_ids(dir), Ok(None)) && store.disconnect().is_ok(); return Err(Gate::SignedOut); }
+    Ok(reply)
 }
 #[derive(Debug, PartialEq, Eq)]
 struct Ids { client_id: String, host_id: String }
@@ -125,3 +169,6 @@ fn commit<S: SecretStore>(dir: &Path, store: &TokenStore<S>, mine: u64, token: &
 #[cfg(all(test, windows))]
 #[path = "test_coach_commands.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "test_coach_chat_command.rs"]
+mod chat_tests;

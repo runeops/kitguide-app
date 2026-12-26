@@ -2,7 +2,7 @@
 from pathlib import Path
 import re, unittest
 SRC = Path(__file__).resolve().parents[1] / "tools/desktop/src-tauri/src"
-MODULE, TESTS, MAIN, SIGNIN = ((SRC / name).read_text(encoding="utf-8") for name in ("coach_commands.rs", "test_coach_commands.rs", "main.rs", "coach_signin.rs"))
+MODULE, TESTS, MAIN, SIGNIN, CHAT_TESTS = ((SRC / name).read_text(encoding="utf-8") for name in ("coach_commands.rs", "test_coach_commands.rs", "main.rs", "coach_signin.rs", "test_coach_chat_command.rs"))
 CODE = re.sub(r"(?<!:)//.*", "", MODULE)  # comments dropped; the "//" in https:// stays
 NAMES = ["coach_signin_status", "coach_signin_start", "coach_signin_disconnect", "coach_signin_manage_usage"]
 
@@ -13,13 +13,15 @@ class SignInCommandsSource(unittest.TestCase):
             self.assertEqual((len(re.findall(rf"\b{variant}\b", MAIN)), MAIN.count(f'Self::{variant} => "{name}"')), (2, 1))
         body = MAIN[MAIN.index("async fn request("):MAIN.index("async fn choose_game(")]
         self.assertLess(body.index("coach_commands::handle(&app, action.name())"), body.index("exchange_with_code(&app, action.name(), payload)"))
+        self.assertLess(body.index("else if matches!(action, Action::CoachChatSend) { Ok(coach_commands::chat(&app, &payload)) } else {"), body.index("coach_commands::handle(&app, action.name())"))
+        self.assertEqual((len(re.findall(r"\bCoachChatSend\b", MAIN)), MAIN.count('Self::CoachChatSend => "coach_chat_send"')), (4, 1))  # enum, name(), the request route, the test's rejected spelling
         self.assertIn("pub const ACTIONS: [&str; 4] = [" + ", ".join(f'"{n}"' for n in NAMES) + "];", CODE)
         self.assertTrue("-> Option<Result<Value, &'static str>>" in CODE and "payload" not in CODE and MAIN.count("#[tauri::command]") == 10)  # fixed texts by type; no new command
     def test_nothing_secret_can_print_and_only_two_fixed_hosts_open(self):
         for banned in ("print!", "dbg!", "log::", "panic!", "todo!", "unimplemented!", "unreachable!", ".unwrap()", ".expect(", ":?}", "{e}", "map_err(|e|", "e.to_string()"):
             self.assertNotIn(banned, CODE, banned)
         for banned in ("assert_eq!", "assert_ne!", "print!", "dbg!", ":?}", "{u}", "{url}", "{q"):
-            self.assertNotIn(banned, TESTS, banned)  # a failing test never prints a URL, state, nonce, code or token
+            self.assertNotIn(banned, TESTS + CHAT_TESTS, banned)  # a failing test never prints a URL, state, nonce, code, token or chat input
         for part in ('const USAGE: &str = "https://chatgpt.com/settings/usage";', "if !auth_url(&url) || open(&url).is_err()",
                      'u.scheme() == "https" && u.host_str() == Some("auth.openai.com") && u.username().is_empty() && u.password().is_none() && u.port().is_none()'):
             self.assertIn(part, CODE, part)
@@ -34,9 +36,12 @@ class SignInCommandsSource(unittest.TestCase):
     def test_revoke_and_the_windows_gate(self):
         self.assertIn('p.send("/api/accounts/oauth/revoke", Some(form(&[("token", token.expose()), ("token_type_hint", "refresh_token"), ("client_id", client_id)]))).map(|_| ())', SIGNIN)
         self.assertIn("let (credential, file) = (store.is_some_and(|s| s.disconnect().is_ok()), dir.is_some_and(|d| delete_ids(d).is_ok()));", CODE)
-        for item in ("use {crate::coach_signin::", "fn answer(app", "fn new_host_id(", "fn start<", "fn disconnect<"):
+        for item in ("use {crate::coach_signin::", "use crate::coach_chat::", "pub fn chat(app", "fn chat_failed(", "fn answer(app", "fn new_host_id(", "fn start<", "fn disconnect<"):
             self.assertEqual((CODE.count(item), CODE.count("#[cfg(windows)] " + item)), (1, 1), item)
         self.assertTrue("#[cfg(not(windows))] fn answer" in CODE and '#[cfg(all(test, windows))]\n#[path = "test_coach_commands.rs"]\nmod tests;' in MODULE)
+        self.assertIn("#[cfg(not(windows))] pub fn chat(_: &tauri::AppHandle, _: &Value) -> Value { windows_only() }", CODE)
+        self.assertIn('failed("unsupported", "In-app Coach chat is available only on Windows.")', CODE)
+        self.assertIn('#[cfg(test)]\n#[path = "test_coach_chat_command.rs"]\nmod chat_tests;', MODULE)  # the pure chat tests run on every platform
     def test_review_1_fixes(self):
         read = CODE[CODE.index("fn read_ids("):CODE.index("fn write_ids(")]  # an unreadable file is an error; the open follows no link
         for part in ("Err(e) if e.kind() != ErrorKind::NotFound => return Err(())", "#[cfg(windows)] options.custom_flags(0x0020_0000);", "if !file.metadata().map_err(|_| ())?.file_type().is_file() { return Ok(None); }"):
@@ -49,3 +54,16 @@ class SignInCommandsSource(unittest.TestCase):
         self.assertLess(commit.index("let now = epoch(); if *now != mine { return Err(STOPPED); }"), commit.index("store.save(token)"))
         self.assertLess(disconnect.index("let mut now = epoch(); *now = now.wrapping_add(1);"), disconnect.index("revoke("))
         self.assertTrue(CODE.index("let (_busy, mine) = (Busy, *epoch());") < CODE.index("Attempt::begin(&host_id)") and "finish(attempt, issued, p, store" not in CODE)
+    def test_chat_send_replies_and_the_disconnect_race(self):
+        for part in ('json!({"ok": true, "text": text, "answer": text, "model": model})', 'json!({"ok": false, "code": code, "error": error})', "const MAX_ASK: usize = 16384;",
+                     "Chat::openai().ask(s, &Provider::openai(), id, ask.instructions, ask.input, ask.model)", "converse(&dir, &store, &EPOCH,", "Ok(Err(e)) => chat_failed(&e)"):
+            self.assertIn(part, CODE, part)
+        converse = CODE[CODE.index("fn converse<"):CODE.index("struct Ids")]  # the epoch is read, released, the call runs, then it is checked under the lock
+        order = ["let mine = *era.lock().unwrap_or_else(PoisonError::into_inner);", "let reply = ask(store, &client_id);", "let now = era.lock().unwrap_or_else(PoisonError::into_inner);",
+                 "if *now != mine { let _redeleted = matches!(read_ids(dir), Ok(None)) && store.disconnect().is_ok(); return Err(Gate::SignedOut); }", "Ok(reply)"]
+        self.assertEqual([converse.index(part) for part in order], sorted(converse.index(part) for part in order))
+        self.assertTrue("derive(Debug" not in CODE[CODE.index("fn answered("):CODE.index("struct Ask<")] and "Chat::openai" not in CHAT_TESTS and "CredentialManager" not in CHAT_TESTS)
+        # coachSignin.test.ts reads every `const NAME: &str = "..."` here (less FILE and USAGE) as the sign-in view's 12 fixed texts; the chat's own texts stay static
+        texts = dict(re.findall(r'const (\w+): &str = "([^"]*)";', MODULE))
+        self.assertEqual(sorted(texts), sorted(["FILE", "USAGE", "STORE", "FOLDER", "BUSY", "BROWSER", "SIGN_IN", "TIMEOUT", "DENIED", "SAVE", "DELETE", "READ", "STOPPED", "HALF"]))
+        self.assertTrue('static MALFORMED: &str = "' in CODE and 'static LONG: &str = "' in CODE)

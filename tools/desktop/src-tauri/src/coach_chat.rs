@@ -1,4 +1,4 @@
-#![allow(dead_code)] // Dark: nothing calls Chat yet; the Today chat slice wires models and ask through the request route.
+#![allow(dead_code)] // models has no caller yet; coach_commands::chat answers coach_chat_send through ask on the request route.
 //! Coach chat (Ring 1, D-032): model discovery and one streamed Responses request per member ask, read to completion. No
 //! automatic retry on 429, 5xx, network or timeout; a 401 refreshes once and resends once. Holds no prompt wording. Errors are
 //! fixed categories that never carry a token, a header or response text, so the UI can fall back to Copy-Prompt.

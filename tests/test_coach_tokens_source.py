@@ -52,11 +52,12 @@ class TokenStoreSource(unittest.TestCase):
         for path in (CRATE.parent / "src").rglob("*.ts*"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"coach_tokens|TokenStore|keyring", path)
 
-    def test_coach_chat_is_dark_windows_only_and_sends_no_extra_fields(self):  # Ring 1 coach chat backend: declared, never wired
+    def test_coach_chat_is_windows_only_wired_through_request_and_sends_no_extra_fields(self):  # Ring 1 coach chat backend: coach_chat_send only
         main, raw, tests = read("src/main.rs"), read("src/coach_chat.rs"), read("src/test_coach_chat.rs")
         chat = re.sub(r"(?<!:)//.*", "", raw)  # comments dropped; the "//" in https:// stays
-        self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), main.count("coach_chat"), main.count("#[tauri::command]")), (1, 1, 10))
-        self.assertNotIn("coach_chat", read("src/coach_commands.rs"))
+        self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), len(re.findall(r"\bcoach_chat\b", main)), main.count("#[tauri::command]")), (1, 1, 10))
+        commands = re.sub(r"(?<!:)//.*", "", read("src/coach_commands.rs"))  # only the Windows-only import and the one ask, both behind cfg(windows)
+        self.assertEqual((re.findall(r"(?m)^.*\bcoach_chat::.*$", commands), commands.count("Chat::openai().ask("), commands.count("#[cfg(windows)] pub fn chat(app")), (["#[cfg(windows)] use crate::coach_chat::{Chat, ChatError};"], 1, 1))
         for path in (CRATE.parent / "src").rglob("*.ts*"):
             self.assertNotIn("coach_chat", path.read_text(encoding="utf-8"), path)
         for banned in ("print!", "dbg!", "log::", "debug!", "info!", "warn!", "trace!", "panic!", "todo!", "unreachable!", ".unwrap()", ".expect(", "std::fs", "File", "tauri",
