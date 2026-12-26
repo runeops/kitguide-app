@@ -102,7 +102,8 @@ class PackSchemaTest(unittest.TestCase):
             lambda p: p["manifest"]["origins"].append("model"), lambda p: p["manifest"]["sources"].append({"group": "skills", "line": "Age: 3 h"}),
             lambda p: p["manifest"]["facts"][0].update(observed_at=5), lambda p: p["manifest"]["facts"][0].pop("origin"),
             lambda p: p["pre_diagnosis"][0].update(severity="error"), lambda p: p["pre_diagnosis"][0].update(text="model said"),
-            lambda p: p["pre_diagnosis"][0].update(fact_ids=["X1"]),
+            lambda p: p["pre_diagnosis"][0].update(fact_ids=["X1"]), lambda p: p["pre_diagnosis"][0].update(fact_ids=["C1", "X1"]),
+            lambda p: p["pre_diagnosis"][0].update(id=""), lambda p: p["pre_diagnosis"][0].update(summary=""),
         ]
         for index, change in enumerate(breaks):
             pack = copy.deepcopy(sample_pack())

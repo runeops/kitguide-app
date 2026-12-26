@@ -1,4 +1,5 @@
 import todayTemplate from '../../coach/templates/today.json';
+import packSchema from '../../coach/pack.schema.json';
 import type { SkillsCharacter, SkillsView } from './skills';
 import { formatGoldShort, latestGold, professionText } from './roster';
 import { formatCt } from './cooldowns';
@@ -63,6 +64,17 @@ const deepFreeze = <T>(value: T): T => {
   return value;
 };
 const chatFor = (rules: string, brief: string, ask: string): ChatRequest => Object.freeze({ instructions: rules, first_input: `${brief}\n\n${ask}` });
+// A supplied finding must fit the schema's finding, or the turn is refused, so a caller bug shows at once instead of a pack
+// that fails v1. The fact id pattern and the severities are read from tools/coach/pack.schema.json, so they cannot drift.
+const FINDING = packSchema.$defs.finding.properties, FACT_ID = new RegExp(FINDING.fact_ids.items.pattern);
+const filled = (text: unknown) => typeof text === 'string' && text.length > 0;
+function checkedFinding(finding: CoachFinding, at: number): CoachFinding {
+  const { id, severity, summary, fact_ids } = Object(finding) as Partial<CoachFinding>;
+  const bad = !filled(id) ? 'id' : !(FINDING.severity.enum as unknown[]).includes(severity) ? 'severity' : !filled(summary) ? 'summary'
+    : !Array.isArray(fact_ids) || !fact_ids.every(fact => typeof fact === 'string' && FACT_ID.test(fact)) ? 'fact_ids' : null;
+  if (bad) throw new Error(`pre_diagnosis[${at}].${bad} does not fit the kitguide-coach-pack v1 schema`);
+  return { id, severity, summary, fact_ids: [...(fact_ids as readonly string[])] } as CoachFinding;
+}
 
 export function prepareTodayTurn(view: SkillsView, character: SkillsCharacter, nowMs: number, context?: CoachContext, preDiagnosis: readonly CoachFinding[] = []): PreparedTurn {
   const { rules, ask } = todayTemplate, gold = latestGold(character.history), skillsSource = `Source: your profession skills file, ${ageLabel(view.generated_at, nowMs)}.`;
@@ -82,7 +94,7 @@ export function prepareTodayTurn(view: SkillsView, character: SkillsCharacter, n
     facts: [{ id: 'S1', group: 'skills', origin: 'own_addon', observed_at: character.updated === null ? null : isoUtc(character.updated * 1000) }, ...kept.flatMap(section => section.facts)] };
   const pack = { format: 'kitguide-coach-pack', schema_version: 1, pack_id: `sha256:${sha256Hex(copy_text)}`, intent: 'today', template: todayTemplate.template,
     built_at: isoUtc(nowMs) ?? 'Unknown', character: character.display_name, segments,
-    pre_diagnosis: preDiagnosis.map(({ id, severity, summary, fact_ids }) => ({ id, severity, summary, fact_ids: [...fact_ids] })), manifest } as const;
+    pre_diagnosis: preDiagnosis.map(checkedFinding), manifest } as const;
   return deepFreeze({ pack, copy_text, chat_request: chatFor(segments.rules, segments.brief, segments.ask) });
 }
 

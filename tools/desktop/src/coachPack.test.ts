@@ -141,6 +141,20 @@ describe('prepareTodayTurn', () => {
     expect([Object.isFrozen(findings), Object.isFrozen(findings[0]), turn.pack.pre_diagnosis]).toEqual([false, false, before]);
     expect(turn.copy_text).toBe(turnOf('full').copy_text); // findings never change the copied text or its id
   });
+  it('a finding that does not fit the schema is refused with an error, never put in the pack; fitting ones pass in order', () => {
+    const good: CoachFinding = { id: 'cooldown-ready', severity: 'info', summary: 'Mooncloth is ready.', fact_ids: ['C1'] };
+    const FACT_ID = new RegExp(schema.$defs.finding.properties.fact_ids.items.pattern);
+    for (const [bad, field] of [[{ fact_ids: ['X1'] }, 'fact_ids'], [{ fact_ids: ['C1', 'X1'] }, 'fact_ids'], [{ fact_ids: ['c1'] }, 'fact_ids'],
+      [{ fact_ids: ['C1\n'] }, 'fact_ids'], [{ fact_ids: [1] }, 'fact_ids'], [{ fact_ids: 'C1' }, 'fact_ids'], [{ id: '' }, 'id'],
+      [{ severity: 'error' }, 'severity'], [{ summary: '' }, 'summary']] as [Record<string, unknown>, string][]) {
+      const finding = { ...good, ...bad } as unknown as CoachFinding;
+      expect(() => prepareTodayTurn(VIEW, shaman, NOW, CTX, [good, finding])).toThrow(`pre_diagnosis[1].${field} does not fit the kitguide-coach-pack v1 schema`);
+    }
+    expect(() => prepareTodayTurn(VIEW, shaman, NOW, CTX, [null as unknown as CoachFinding])).toThrow('pre_diagnosis[0].id');
+    const fits = [good, { ...good, id: 'all', severity: 'warn', fact_ids: ['S1', 'C2', 'R3', 'A1', 'G1', 'C10'] }, { ...good, id: 'none', fact_ids: [] }] as CoachFinding[];
+    const { pre_diagnosis } = prepareTodayTurn(VIEW, shaman, NOW, CTX, fits).pack;
+    expect([pre_diagnosis, allFrozen(pre_diagnosis), pre_diagnosis.every(item => item.fact_ids.every(fact => FACT_ID.test(fact)))]).toEqual([fits, true, true]);
+  });
 });
 
 describe('chatRequestForTurn', () => {
