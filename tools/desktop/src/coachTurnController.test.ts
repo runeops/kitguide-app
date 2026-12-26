@@ -113,6 +113,19 @@ describe('Rung 2: Copy-Prompt with the same pack', () => {
     }
     expect(await message(() => Promise.reject({ code: 'rate_limited' }))).toBe(await message(() => ({ code: 'quota' })));
   });
+  it('a reply carrying a failure signal is never an answer, even with text; { ok: true, text } still is', async () => {
+    const said = 'CANARY_REPLY_TEXT Access token expired', auth = await message(() => ({ code: 'auth' })), generic = await message(() => ({ ok: false }));
+    const replies: [unknown, string][] = [[{ code: 'auth', text: said }, auth], [{ ok: false, text: said }, generic], [{ error: 'boom', text: said }, generic],
+      [{ ok: true, code: 'auth', text: said }, auth], [{ code: undefined, text: said }, generic], [{ error: 'auth', text: said }, generic]];
+    for (const [reply, words] of replies) {
+      const transport = counting(() => reply), result = await run(createCoachCard(TURN), SEND, transport);
+      expect([result.status, result.rung, result.message, result.answer, result.citations, result.shared, transport.mock.calls.length])
+        .toEqual(['copy_prompt', 'copy_prompt', words, null, null, null, 1]);
+      expect(/CANARY|Access token|boom/.test(told(result))).toBe(false);
+      expectLadder(result);
+    }
+    expect(await run(createCoachCard(TURN), SEND, counting(() => ({ ok: true, text: 'Fine [S1]' })))).toMatchObject({ status: 'answered', answer: 'Fine [S1]' });
+  });
   it('signed out, transport unavailable or no transport function: Copy-Prompt with 0 calls, and the pack id is not recorded', async () => {
     const transport = ok(), card = createCoachCard(TURN);
     const cases: [CoachAction, unknown, RegExp][] = [[{ kind: 'send', signedIn: false }, transport, /signed out/], [{ kind: 'send', transportAvailable: false }, transport, /right now/],
@@ -233,6 +246,25 @@ describe('defensive reading', () => {
       delete proto[0];
     }
     expect(Object.hasOwn(Array.prototype, 0)).toBe(false);
+  });
+  it('a turn frozen only on top (a mutable pre_diagnosis, finding, fact list or manifest.facts) is unusable; mutating it later changes nothing', async () => {
+    const [first] = TURN.pack.pre_diagnosis, list = [...TURN.pack.pre_diagnosis], finding = { ...first }, facts = [...first.fact_ids], known = [...TURN.pack.manifest.facts];
+    const turnWith = (pre_diagnosis: unknown, manifest: unknown = TURN.pack.manifest) =>
+      Object.freeze({ ...TURN, pack: Object.freeze({ ...TURN.pack, pre_diagnosis, manifest }) }) as unknown as PreparedTurn;
+    const cases: [PreparedTurn, () => void][] = [
+      [turnWith(list), () => list.push({ ...first, summary: 'Changed later.' })],
+      [turnWith(Object.freeze([finding])), () => { (finding as { summary: string }).summary = 'Changed later.'; }],
+      [turnWith(Object.freeze([Object.freeze({ ...first, fact_ids: facts })])), () => facts.push('S9')],
+      [turnWith(TURN.pack.pre_diagnosis, Object.freeze({ ...TURN.pack.manifest, facts: known })), () => known.pop()]];
+    const transport = ok();
+    for (const [turn, mutate] of cases) {
+      const card = createCoachCard(turn), before = await run(card, { kind: 'local_findings' });
+      mutate();
+      for (const result of [before, await run(card, { kind: 'local_findings' }), await run(card, SEND, transport)]) {
+        expect([card.turn, result.findings, result.findings_text, result.pack_id, result.copy_text, allFrozen(result)]).toEqual([null, [], 'Local findings: none.', '', '', true]);
+      }
+    }
+    expect([transport.mock.calls.length, (await run(createCoachCard(turnWith(Object.freeze([...TURN.pack.pre_diagnosis]))), SEND, transport)).status]).toEqual([0, 'answered']);
   });
   it('malformed cards, turns, actions and transport results never throw and give a safe frozen result', async () => {
     const boom = { get kind(): never { throw new Error(PATH); } }, transport = ok();

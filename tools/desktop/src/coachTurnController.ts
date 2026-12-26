@@ -15,7 +15,7 @@ import { verifyCoachCitations, type VerifiedCoachReply } from './coachCitations'
 //   up in a Map, so a prototype key is an unknown code. Messages are fixed strings: never error text, a code, a path, a
 //   name or any input value.
 // - Pure apart from awaiting the transport: no network, IPC, clock, page, storage or timer call. Reads are own properties
-//   and own array indexes (a hole never reads Array.prototype); a turn is usable only when frozen as prepareTodayTurn
+//   and own array indexes (a hole never reads Array.prototype); a turn is usable only when deeply frozen as prepareTodayTurn
 //   returns it. Malformed input never throws; inputs are never changed; every state and result is deeply frozen.
 export const MAX_FOLLOW_UPS = 3;
 export type CoachCardState = Readonly<{ turn: PreparedTurn | null; follow_ups_used: number; initial_sent: boolean; sent_pack_ids: readonly string[] }>;
@@ -56,17 +56,27 @@ function own(list: unknown): unknown[] {
   try { if (Array.isArray(list)) for (let i = 0; i < list.length; i += 1) if (Object.prototype.hasOwnProperty.call(list, i)) out.push(list[i]); } catch { /* what was read stands */ }
   return out;
 }
+// True when the value and every own nested object and array are frozen and hold only data properties (a getter or a
+// still-open nested array could change what a frozen state shows). A cycle is checked once.
+function deepFrozen(value: unknown, seen = new Set<object>()): boolean {
+  if (!isObject(value) || seen.has(value)) return true;
+  seen.add(value);
+  return Object.isFrozen(value) && Reflect.ownKeys(value).every(key => {
+    const slot = Object.getOwnPropertyDescriptor(value, key);
+    return slot !== undefined && 'value' in slot && deepFrozen(slot.value, seen);
+  });
+}
 function deepFreeze<T>(value: T): T {
   if (isObject(value)) { Object.values(value).forEach(deepFreeze); Object.freeze(value); }
   return value;
 }
 
-// The turn when it is a frozen PreparedTurn with the parts the ladder reads, else null (so a state never freezes a
-// caller's object and never holds one that is still changing).
+// The turn when it is a deeply frozen PreparedTurn with the parts the ladder reads, else null (so a state never freezes a
+// caller's object and never holds one that is still changing, down to each finding and fact).
 function usable(turn: unknown): PreparedTurn | null {
   try {
     const pack = read(turn, 'pack'), chat = read(turn, 'chat_request'), segments = read(pack, 'segments'), manifest = read(pack, 'manifest'), id = read(pack, 'pack_id');
-    const fit = [turn, pack, chat, segments, manifest].every(part => isObject(part) && Object.isFrozen(part)) && text(read(turn, 'copy_text')) && text(id) && id !== ''
+    const fit = deepFrozen(turn) && [turn, pack, chat, segments, manifest].every(isObject) && text(read(turn, 'copy_text')) && text(id) && id !== ''
       && text(read(chat, 'instructions')) && text(read(chat, 'first_input')) && ['rules', 'brief', 'ask'].every(key => text(read(segments, key)))
       && Array.isArray(read(manifest, 'groups')) && Array.isArray(read(manifest, 'sources'));
     return fit ? turn as PreparedTurn : null;
@@ -106,12 +116,17 @@ function failureOf(value: unknown): CoachFailure {
   const code = read(value, 'code');
   return (text(code) && FAILURES.get(code)) || 'unavailable';
 }
-// A string, { ok: true, text } or { text } is an answer when it is not blank; { ok: false, code? } or { code } is that failure.
+// An own key; a check that throws counts as present, so an unreadable reply is a failure, never an answer.
+function has(value: object, key: string): boolean {
+  try { return Object.prototype.hasOwnProperty.call(value, key); } catch { return true; }
+}
+// A failure signal wins over any text: { ok: false } or an own code or error is that failure (its text is never shown).
+// Otherwise a string, { ok: true, text } or { text } is an answer when it is not blank; anything else is invalid_response.
 function outcome(reply: unknown): { answer: string } | { failure: CoachFailure } {
   const plain = isObject(reply) && !Array.isArray(reply), ok = plain ? read(reply, 'ok') : undefined;
+  if (plain && (ok === false || has(reply, 'code') || has(reply, 'error'))) return { failure: failureOf(reply) };
   const said = text(reply) ? reply : plain && (ok === true || ok === undefined) ? read(reply, 'text') : undefined;
-  if (text(said) && said.trim() !== '') return { answer: said };
-  return { failure: plain && (ok === false || read(reply, 'code') !== undefined) ? failureOf(reply) : 'invalid_response' };
+  return text(said) && said.trim() !== '' ? { answer: said } : { failure: 'invalid_response' };
 }
 
 export async function runCoachTurn(card: CoachCardState, action: CoachAction, transport?: CoachTransport): Promise<CoachTurnResult> {
