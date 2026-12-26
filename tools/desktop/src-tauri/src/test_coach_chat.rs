@@ -8,11 +8,12 @@ impl SecretStore for Fake {
     fn write(&self, secret: &[u8]) -> Result<(), StoreError> { *self.0.lock().unwrap() = Some(secret.to_vec()); Ok(()) }
     fn delete(&self) -> Result<(), StoreError> { *self.0.lock().unwrap() = None; Ok(()) } }
 const CLIENT: &str = "oaiapp_test"; const SECRETS: [&str; 4] = ["synthetic-access", "synthetic-refresh", "Bearer", "marker"];
-const TOKEN: &str = "POST /api/accounts/oauth/token"; const POST: &str = "POST /responses"; const MODELS: &str = "GET /models";
+const TOKEN: &str = "POST /api/accounts/oauth/token"; const POST: &str = "POST /v1/responses"; const MODELS: &str = "GET /v1/models";
 fn store_with(refresh: &str) -> TokenStore<Fake> { let s = TokenStore::new(Fake::default()); s.save(&RefreshToken::new(refresh.into()).unwrap()).unwrap(); s }
 fn signed_in() -> TokenStore<Fake> { store_with("synthetic-refresh-0") }
 fn saved(s: &TokenStore<Fake>) -> String { s.load().unwrap().unwrap().expose().into() }
 fn ok(r: Result<Answer, ChatError>) -> Answer { r.unwrap_or_else(|e| panic!("{}", e.category())) } // a failure prints only the category
+const CUT: &str = "HTTP/1.1 400 Bad Request\r\nContent-Length: 64\r\nConnection: close\r\n\r\n{\"error\":{"; // 64 bytes promised, 10 sent
 type Reply = (String, u64, String); // written first, a pause in milliseconds, then the rest
 type Seen = Arc<Mutex<Vec<String>>>;
 fn http(status: &str, body: &str) -> Reply { (format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()), 0, String::new()) }
@@ -21,6 +22,7 @@ fn sse(list: &[Value]) -> Reply { (format!("HTTP/1.1 200 OK\r\nContent-Type: tex
 fn delta(text: &str) -> Value { json!({"type": "response.output_text.delta", "delta": text}) }
 fn done() -> Value { json!({"type": "response.completed", "response": {"status": "completed"}}) }
 /// A fake on 127.0.0.1 (plain HTTP, tests only): the token endpoint rotates synthetic tokens; `reply(target, nth)` answers the rest.
+/// The chat base ends in /v1 like the production base, so every request path seen here is the real /v1/... path.
 fn serve(reply: fn(&str, usize) -> Reply) -> (Chat, Provider, Seen) {
     let (listener, seen) = (TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(), Seen::default());
     let (base, log) = (format!("http://{}", listener.local_addr().unwrap()), seen.clone());
@@ -38,21 +40,23 @@ fn serve(reply: fn(&str, usize) -> Reply) -> (Chat, Provider, Seen) {
             else { http("200 OK", &json!({"access_token": format!("synthetic-access-{}", nth + 1), "refresh_token": format!("synthetic-refresh-{}", nth + 1), "scope": "chatgpt.tokens.use.direct"}).to_string()) };
         let _ = s.write_all(first.as_bytes()); let _ = s.flush(); thread::sleep(Duration::from_millis(pause)); let _ = s.write_all(rest.as_bytes());
     });
-    (Chat::at(&base), Provider::at(&base), seen) }
+    (Chat::at(&format!("{base}/v1")), Provider::at(&base), seen) }
 fn count_in(log: &[String], target: &str) -> usize { log.iter().filter(|r| r.starts_with(&format!("{target} "))).count() }
 fn count(seen: &Seen, target: &str) -> usize { count_in(&seen.lock().unwrap(), target) }
 fn heads(seen: &Seen, target: &str) -> Vec<String> { seen.lock().unwrap().iter().filter(|r| r.starts_with(&format!("{target} "))).map(|r| r.split("\r\n\r\n").next().unwrap_or("").to_lowercase() + "\r\n").collect() }
-fn bodies(seen: &Seen) -> Vec<Value> { seen.lock().unwrap().iter().filter(|r| r.starts_with("POST /responses ")).map(|r| serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap()).collect() }
+fn bodies(seen: &Seen) -> Vec<Value> { seen.lock().unwrap().iter().filter(|r| r.starts_with(&format!("{POST} "))).map(|r| serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap()).collect() }
 fn ask(chat: &Chat, store: &TokenStore<Fake>, p: &Provider) -> Result<Answer, ChatError> { chat.ask(store, p, CLIENT, "synthetic rules", "synthetic question", Some("model-x")) }
 fn stream(raw: &str) -> Result<String, ChatError> { read_stream(Cursor::new(raw.as_bytes().to_vec())) }
 
 #[test] fn models_lists_ids_in_order_without_repeats_with_the_bearer_token() {
-    let (chat, p, seen) = serve(|_, _| http("200 OK", &json!({"object": "list", "data": [{"id": "model-b"}, {"id": "model-a"}, {"id": "model-b"}, {"id": 5}, {"id": ""}, {}]}).to_string()));
+    let (chat, p, seen) = serve(|_, _| http("200 OK", &json!({"object": "list", "data": [{"id": "model-b"}, {"id": "model-a"}, {"id": "model-b"}]}).to_string()));
     let store = signed_in();
     assert!(chat.models(&store, &p, CLIENT) == Ok(vec!["model-b".to_string(), "model-a".to_string()]) && saved(&store) == "synthetic-refresh-1");
-    let head = &heads(&seen, MODELS); assert!(head.len() == 1 && head[0].starts_with("get /models http/1.1\r\n") && head[0].contains("\r\nauthorization: bearer synthetic-access-1\r\n")); }
+    let head = &heads(&seen, MODELS); assert!(head.len() == 1 && head[0].starts_with("get /v1/models http/1.1\r\n") && head[0].contains("\r\nauthorization: bearer synthetic-access-1\r\n")); }
 #[test] fn models_errors_are_categories_and_nothing_is_retried() {
-    let cases: [(fn(&str, usize) -> Reply, ChatError); 7] = [(|_, _| http("200 OK", "not json"), InvalidResponse), (|_, _| http("200 OK", r#"{"data":"x"}"#), InvalidResponse),
+    let cases: [(fn(&str, usize) -> Reply, ChatError); 11] = [(|_, _| http("200 OK", "not json"), InvalidResponse), (|_, _| http("200 OK", r#"{"data":"x"}"#), InvalidResponse),
+        (|_, _| http("200 OK", r#"{"data":[{"id":5}]}"#), InvalidResponse), (|_, _| http("200 OK", r#"{"data":[{"id":"model-a"},{"id":""}]}"#), InvalidResponse), // a malformed entry is never skipped
+        (|_, _| http("200 OK", r#"{"data":[{"id":"model-a"},{}]}"#), InvalidResponse), (|_, _| (CUT.into(), 0, String::new()), Network), // an error body cut short
         (|_, _| http("401 Unauthorized", "{}"), Auth), (|_, _| http("429 Too Many Requests", "{}"), Quota), (|_, _| http("503 Service Unavailable", "{}"), Network),
         (|_, _| ("HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(), 0, String::new()), InvalidResponse),
         (|_, _| http("200 OK", &format!(r#"{{"data":[],"pad":"{}"}}"#, "x".repeat(MAX_MODELS_BYTES as usize))), TooLarge)];
@@ -78,17 +82,20 @@ fn stream(raw: &str) -> Result<String, ChatError> { read_stream(Cursor::new(raw.
     let (chat, p, seen) = serve(|_, n| if n < 2 { http("401 Unauthorized", "{}") } else { sse(&[delta("a third try"), done()]) }); // a third POST would succeed
     assert!(ask(&chat, &signed_in(), &p).err() == Some(Auth) && count(&seen, POST) == 2 && count(&seen, TOKEN) == 2); }
 #[test] fn no_retry_on_429_5xx_403_a_redirect_or_a_bad_request() {
-    let cases: [(fn(&str, usize) -> Reply, ChatError); 9] = [(|_, _| http("429 Too Many Requests", r#"{"error":{"code":"usage_limit_reached"}}"#), Quota), (|_, _| http("500 Internal Server Error", "{}"), Network),
+    let cases: [(fn(&str, usize) -> Reply, ChatError); 10] = [(|_, _| http("429 Too Many Requests", r#"{"error":{"code":"usage_limit_reached"}}"#), Quota), (|_, _| http("500 Internal Server Error", "{}"), Network),
         (|_, _| http("503 Service Unavailable", "{}"), Network), (|_, _| http("403 Forbidden", "{}"), Auth), (|_, _| http("413 Payload Too Large", "{}"), TooLarge),
         (|_, _| http("400 Bad Request", r#"{"error":{"type":"invalid_request_error","code":"subscription_sharing_unsupported_capability"}}"#), Unsupported),
         (|_, _| http("400 Bad Request", r#"{"error":{"type":"invalid_request_error","code":"usage_limit_reached"}}"#), Quota), (|_, _| http("400 Bad Request", "marker"), InvalidResponse),
-        (|_, _| ("HTTP/1.1 307 Temporary Redirect\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(), 0, String::new()), InvalidResponse)];
+        (|_, _| (CUT.into(), 0, String::new()), Network), (|_, _| ("HTTP/1.1 307 Temporary Redirect\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(), 0, String::new()), InvalidResponse)];
     for (i, (reply, want)) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply);
         assert!(ask(&chat, &signed_in(), &p).err() == Some(want) && count(&seen, POST) == 1 && count(&seen, TOKEN) == 1 && count(&seen, "POST /elsewhere") == 0, "case {i}"); } }
 #[test] fn timeouts_are_clean_and_not_retried() {
-    let cases: [fn(&str, usize) -> Reply; 2] = [|_, _| (String::new(), 2500, String::new()), |_, _| (sse(&[delta("part")]).0, 2500, events(&[done()]))]; // late headers; a stall mid-stream
+    let cases: [fn(&str, usize) -> Reply; 3] = [|_, _| (String::new(), 2500, String::new()), |_, _| (sse(&[delta("part")]).0, 2500, events(&[done()])), // late headers; a stall mid-stream
+        |_, _| (CUT.into(), 2500, "\"code\":\"usage_limit_reached\"}}".into())]; // an error body that stalls is a timeout, not a guess from its first bytes
     for (i, reply) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); let begun = Instant::now();
         assert!(ask(&chat, &signed_in(), &p).err() == Some(Timeout) && count(&seen, POST) == 1 && begun.elapsed() < Duration::from_millis(2400), "case {i}"); }
+    let (chat, p, seen) = serve(|_, _| (CUT.into(), 2500, String::new())); let begun = Instant::now(); // the same on GET /v1/models
+    assert!(chat.models(&signed_in(), &p, CLIENT).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(2400));
     let mut late = Timed(Cursor::new(vec![1u8]), Instant::now()); assert!(late.read(&mut [0u8; 1]).map_err(failed_read).err() == Some(Timeout)); // the overall deadline
     assert!(read_stream(BufReader::new(Timed(Cursor::new(events(&[delta("a"), done()]).into_bytes()), Instant::now()))) == Err(Timeout)); }
 #[test] fn only_response_completed_is_a_success() {
