@@ -99,10 +99,11 @@ fn failed_read(e: io::Error) -> ChatError {
     let timed_out = e.kind() == io::ErrorKind::TimedOut || e.get_ref().and_then(|inner| inner.downcast_ref::<reqwest::Error>()).is_some_and(reqwest::Error::is_timeout);
     if timed_out { ChatError::Timeout } else { ChatError::Network }
 }
-/// The overall deadline is a hard cap on every read. The inner reader runs on a helper thread that reads only when asked, one
-/// chunk at a time, and the wait for each answer ends at the deadline. reqwest fixes a blocking body's per-read wait (the idle
-/// timeout) when the response is built, so the wait can't be shortened there. A helper still blocked at the deadline ends at that
-/// idle timeout, finds nobody listening, and quits, which drops the response.
+/// The overall deadline is a hard cap for the caller: every read through Timed returns by it. The inner reader runs on a helper
+/// thread that reads only when asked, one chunk at a time (no read-ahead). reqwest's blocking client has a single `timeout` that is
+/// also each body read's wait (no read_timeout; a per-request timeout would replace the 60 s idle wait), so reqwest can't cut a
+/// stalled read at the deadline. Contract: the caller gets Timeout at the deadline; a helper still blocked then ends at the idle
+/// timeout, finds the caller gone, quits and drops the response, which closes the connection.
 struct Timed { ask: SyncSender<usize>, got: Receiver<io::Result<Vec<u8>>>, deadline: Instant }
 impl Timed {
     fn new<R: Read + Send + 'static>(mut inner: R, deadline: Instant) -> Self {

@@ -14,7 +14,7 @@ fn signed_in() -> TokenStore<Fake> { store_with("synthetic-refresh-0") }
 fn saved(s: &TokenStore<Fake>) -> String { s.load().unwrap().unwrap().expose().into() }
 fn ok(r: Result<Answer, ChatError>) -> Answer { r.unwrap_or_else(|e| panic!("{}", e.category())) } // a failure prints only the category
 const CUT: &str = "HTTP/1.1 400 Bad Request\r\nContent-Length: 64\r\nConnection: close\r\n\r\n{\"error\":{"; // 64 bytes promised, 10 sent
-type Reply = (String, u64, String); // written first, a pause in milliseconds, then the rest
+type Reply = (String, u64, String); // written first, a pause in milliseconds (cut short and logged as "hangup <ms>" if the client closes), then the rest
 type Seen = Arc<Mutex<Vec<String>>>;
 fn http(status: &str, body: &str) -> Reply { (format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()), 0, String::new()) }
 fn events(list: &[Value]) -> String { list.iter().map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap_or(""))).collect() }
@@ -38,7 +38,12 @@ fn serve(reply: fn(&str, usize) -> Reply) -> (Chat, Provider, Seen) {
         let nth = { let mut log = log.lock().unwrap(); let nth = count_in(&log, &target); log.push(request.clone()); nth };
         let (first, pause, rest) = if target != TOKEN { reply(&target, nth) } else if request.contains("refresh_token=synthetic-refresh-revoked") { http("400 Bad Request", r#"{"error":"invalid_grant"}"#) }
             else { http("200 OK", &json!({"access_token": format!("synthetic-access-{}", nth + 1), "refresh_token": format!("synthetic-refresh-{}", nth + 1), "scope": "chatgpt.tokens.use.direct"}).to_string()) };
-        let _ = s.write_all(first.as_bytes()); let _ = s.flush(); thread::sleep(Duration::from_millis(pause)); let _ = s.write_all(rest.as_bytes());
+        let _ = s.write_all(first.as_bytes()); let _ = s.flush(); let stalled = Instant::now();
+        if pause > 0 && s.set_read_timeout(Some(Duration::from_millis(pause))).is_ok() { // the request is fully read, so only a close ends this wait early
+            let hung_up = match s.read(&mut [0u8; 1]) { Ok(n) => n == 0, Err(e) => !matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) };
+            if hung_up { log.lock().unwrap().push(format!("hangup {}", stalled.elapsed().as_millis())); }
+        }
+        let _ = s.write_all(rest.as_bytes());
     });
     (Chat::at(&format!("{base}/v1")), Provider::at(&base), seen) }
 fn count_in(log: &[String], target: &str) -> usize { log.iter().filter(|r| r.starts_with(&format!("{target} "))).count() }
@@ -115,6 +120,15 @@ impl Read for Stall {
     let (chat, p, seen) = serve(|_, _| (http("200 OK", r#"{"data":[{"id":"model-a"}]}"#).0[..60].into(), 2500, String::new())); // the models body
     let (chat, begun) = (Chat { idle: Duration::from_secs(2), overall: Duration::from_millis(600), ..chat }, Instant::now());
     assert!(chat.models(&signed_in(), &p, CLIENT).err() == Some(Timeout) && count(&seen, MODELS) == 1 && begun.elapsed() < Duration::from_millis(1500)); }
+#[test] fn a_stalled_connection_is_closed_once_the_idle_timeout_ends() { // the caller leaves at the deadline; the helper's read ends at idle (1 s) and drops the response
+    let cases: [fn(&str, usize) -> Reply; 3] = [|_, _| (sse(&[delta("part")]).0, 6000, String::new()), |_, _| (CUT.into(), 6000, String::new()),
+        |_, _| (http("200 OK", r#"{"data":[{"id":"model-a"}]}"#).0[..60].into(), 6000, String::new())]; // the stream, an error body, the models body
+    for (i, reply) in cases.into_iter().enumerate() { let (chat, p, seen) = serve(reply); let chat = Chat { overall: Duration::from_millis(300), ..chat };
+        let begun = Instant::now(); let got = if i < 2 { ask(&chat, &signed_in(), &p).err() } else { chat.models(&signed_in(), &p, CLIENT).err() };
+        assert!(got == Some(Timeout) && begun.elapsed() < Duration::from_millis(900), "case {i}");
+        let hangup = || seen.lock().unwrap().iter().find_map(|r| r.strip_prefix("hangup ")?.parse::<u64>().ok());
+        while hangup().is_none() && begun.elapsed() < Duration::from_secs(5) { thread::sleep(Duration::from_millis(20)); }
+        assert!(hangup().is_some_and(|ms| ms < 3000), "case {i}"); } } // closed near the idle timeout, long before the server's 6 s stall ends
 #[test] fn only_response_completed_is_a_success() {
     let mixed = "event: response.created\r\ndata: {\"type\":\"response.created\"}\r\n\r\n: keep-alive\n\ndata:{\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\nid: 7\nretry: 5\n\
         data: {\"type\":\"response.output_text.delta\",\ndata: \"delta\":\"b\"}\n\ndata: {\"type\":\"response.unknown\",\"delta\":\"z\"}\n\ndata: {\"no\":\"type\"}\n\ndata: [DONE]\n\n\
