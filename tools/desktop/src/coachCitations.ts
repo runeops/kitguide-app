@@ -44,9 +44,10 @@ function codeSpans(block: string): [number, number][] {
   return spans;
 }
 
-// The citation ids in one fence-free block, in order.
-function blockCitations(block: string): string[] {
-  const spans = codeSpans(block), ids: string[] = [];
+// Appends the citation ids in one fence-free block to ids, in order. One push per id: spreading a long list into call
+// arguments overflows the stack on a reply with a huge number of citations.
+function blockCitations(block: string, ids: string[]): void {
+  const spans = codeSpans(block);
   let span = 0; // spans and matches both run left to right
   for (const m of block.matchAll(/\[([^[\]\r\n]*)\]/g)) {
     const start = m.index, end = start + m[0].length, after = block[end];
@@ -55,14 +56,13 @@ function blockCitations(block: string): string[] {
     if (!FACT_ID.test(m[1]) || block[start - 1] === '\\' || after === '(' || after === '[') continue;
     ids.push(m[1]);
   }
-  return ids;
 }
 
 export function extractCitationIds(replyText: string): string[] {
   if (typeof replyText !== 'string' || replyText.trim() === '') return [];
   const ids: string[] = [];
   let block: string[] = [], fence: { mark: string; length: number } | null = null;
-  const flush = () => { ids.push(...blockCitations(block.join('\n'))); block = []; };
+  const flush = () => { blockCitations(block.join('\n'), ids); block = []; };
   for (const line of replyText.split(/\r\n|\r|\n/)) {
     if (fence) {
       const close = /^[ \t]*(`+|~+)[ \t]*$/.exec(line);

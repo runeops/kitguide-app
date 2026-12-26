@@ -110,6 +110,13 @@ describe('extractCitationIds', () => {
     const text = Array.from({ length: 20000 }, (_, i) => '`'.repeat(1 + (i % 50)) + ' [S1] ').join('');
     expect(extractCitationIds(text).length).toBeGreaterThan(0);
   });
+  it('returns every one of a huge number of citations without overflowing the stack', () => {
+    const many = 200000, oneBlock = '[S1] '.repeat(many) + '[C9]';
+    const ids = extractCitationIds(oneBlock);
+    expect([ids.length, ids[0], ids[many - 1], ids[many]]).toEqual([many + 1, 'S1', 'S1', 'C9']);
+    expect(verifyCoachCitations(oneBlock, FULL)).toMatchObject({ citedFactIds: ['S1', 'C9'], totalCitations: many + 1, badge: 'unverified' });
+    expect(extractCitationIds(('[A1] '.repeat(many) + '\n```\n[C9]\n```\n').repeat(2)).length).toBe(2 * many); // across fence-split blocks
+  });
 });
 
 describe('sources', () => {
@@ -117,6 +124,7 @@ describe('sources', () => {
     expect(source).not.toMatch(/\bDate\b|\bwindow\b|document|navigator|localStorage|sessionStorage|fetch|XMLHttpRequest|WebSocket|setTimeout|setInterval|\brequest\b|invoke/);
     expect(source).toContain('$defs.fact.properties.id.pattern');
     expect(source).not.toContain('SCRAG');
+    expect(source).not.toMatch(/\(\s*\.\.\.|\.apply\(/); // no list spread into call arguments: a huge reply would overflow the stack
     expect([...source.matchAll(/^import (.*) from '([^']+)';$/gm)].map(m => [m[1].startsWith('type '), m[2]])).toEqual([[false, '../../coach/pack.schema.json'], [true, './coachPack']]);
   });
 });
