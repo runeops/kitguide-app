@@ -159,6 +159,17 @@ class Bridge(unittest.TestCase):
         self.assertEqual(self.ask(""), {"state": "error", "reason": "forget_state_unreadable"})
         self.assertEqual((self.hub.calls, self.store.deletes), ([], 0))
 
+    def test_unpaired_pc_with_a_leftover_key_keeps_it_until_clear_local(self):
+        self.store.seed = SEED  # a stored device key, but no guild-pairing.json
+        self.assertFalse((self.home / pairing_state.FILE).exists())
+        done = self.ask("")
+        self.assertEqual(done, {"state": "not_paired", "reason": "not_paired"})
+        self.assertEqual((self.hub.calls, self.store.seed, self.store.deletes), ([], SEED, 0))
+        cleared = self.ask("_clear_local")
+        self.assertEqual(cleared, {"state": "cleared_local", "reason": None})
+        self.assertEqual((self.hub.calls, self.store.seed, self.store.deletes), ([], None, 1))
+        self.assertClean(done, cleared)
+
     def test_wipe_is_link_safe_keeps_other_files_and_deletes_the_key_last(self):
         self.paired()
         outside = temp_home(self) / "target.json"

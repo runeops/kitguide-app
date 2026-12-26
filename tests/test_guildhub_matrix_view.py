@@ -151,7 +151,11 @@ class Matrix(Base):
                 (refusal(503, "hub_not_configured"), 503, ("off", "hub_not_configured", None)),
                 (refusal(503, "internal_error"), 503, ("refused", "internal_error", None)),
                 (reply(302, raw=b""), 302, ("refused", "unrecognized_error", None)),
-                (reply(201, EXAMPLE), 201, ("refused", "unrecognized_error", None))]
+                (reply(201, EXAMPLE), 201, ("refused", "unrecognized_error", None)),
+                (refusal(400, "bad_request"), 400, ("refused", "bad_request", None)),
+                (refusal(403, "auth_stale"), 403, ("refused", "auth_stale", None)),
+                (refusal(500, "auth_stale"), 500, ("refused", "auth_stale", None)),
+                (refusal(500, "hub_not_configured"), 500, ("refused", "hub_not_configured", None))]
         rows += [(refusal(401, code), 401, ("unknown", code, "retry")) for code in ("auth_missing", "auth_stale", "auth_replayed")]
         self.paired()
         for answer, status, (state, reason, then) in rows:

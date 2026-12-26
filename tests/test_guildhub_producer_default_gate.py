@@ -9,6 +9,7 @@ from unittest.mock import patch
 from kg_producer_support import (ALLOW, GUILD, ORIGIN, OTHER_SEED, SEED, Clock, FakeHub, grant, heartbeat_ok,
                                  secret_spellings, signature_valid, temp_home, upload_ok)
 from test_guildhub_pairing import FakeStore
+from aw11_portability import make_file_link, remove_file_link
 
 from desktop_bridge import Desktop
 from guildhub import consent, device_key, ed25519, gate, pairing_state, producer, signing
@@ -108,6 +109,18 @@ class TruthTable(Fixture):
             with self.subTest(text=text):
                 (self.home / pairing_state.FILE).write_text(text, encoding="utf-8")
                 self.assert_row(CountingStore(SEED), NOT_PAIRED, reads=False)
+
+    def test_linked_pairing_file_is_not_paired_and_reads_no_key(self):
+        self.allow()
+        grant(self.home)
+        target, link = self.home.parent / "elsewhere-pairing.json", self.home / pairing_state.FILE
+        target.write_text(json.dumps({"schema": 1, "guild_id": GUILD}), encoding="utf-8")
+        saved = target.read_bytes()
+        make_file_link(self, target, link)  # skips where file symlinks are unavailable (unprivileged Windows)
+        self.addCleanup(remove_file_link, link)
+        self.assertTrue(link.is_symlink())
+        self.assert_row(CountingStore(SEED), NOT_PAIRED, reads=False)
+        self.assertEqual((target.read_bytes(), link.is_symlink()), (saved, True))
 
     def test_missing_corrupt_or_unavailable_key_is_not_paired_and_never_creates_a_key(self):
         self.allow()

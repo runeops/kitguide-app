@@ -7,12 +7,13 @@ import tempfile
 from threading import Event, Thread, current_thread
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from hashlib import sha256
 import json
 
-from addon_files import StewardError, canonical_path, write_json
+from addon_files import StewardError, canonical_path, read_json, write_json
 from addon_workflow import Workflow, identity
 from desktop_bridge import Desktop
 from portable_steward.library import Game, Library
@@ -78,10 +79,37 @@ class GameBuildRefreshTests(unittest.TestCase):
         self.assertEqual(app.library.game.version, NEW)
         self.assertEqual((self.home / "desktop.json").read_bytes(), saved)
         self.assertEqual(app._game_stamp, self.stamp())
-        app.check = lambda: (app.require_connected(), {"message": "checked"})[1]
-        self.assertEqual(app.request("check", {})["message"], "checked")
+        checked = app.request("check", {})  # the real Desktop.check; an empty collection asks no publisher
+        self.assertEqual((checked["game"]["build"], checked["installation_state"]), (NEW, "connected"))
         # The guard inside install/update compares a fresh Game.find with library.game: it now agrees.
         self.assertTrue(Game.find(str(self.forever)).same_installation(app.library.game))
+
+    def zip(self, version, interface):
+        file = self.root / f"Example-{version}.zip"
+        with ZipFile(file, "w") as archive:
+            archive.writestr("Example/Example.toc", f"## Interface: {interface}\n## Title: Example\n## Version: {version}\n")
+            archive.writestr("Example/main.lua", f"-- version {version}")
+        return file
+
+    def test_check_and_update_still_work_after_a_build_is_adopted(self):
+        app, source = self.open(), "https://github.com/example/addon"
+        app.library.change(app.library.inspect(self.zip("1.0", "16001"), name="Example", source=source, version="1.0"))
+        key, = app.library.read()["packages"]
+        self.patch_client()  # 1.60.2.71001: interface 16002, so a 16001 TOC would be refused now
+        archive = self.zip("2.0", "16002")
+        asset = {"id": 22, "version": "2.0", "name": archive.name, "size": archive.stat().st_size, "notes": "",
+                 "url": source + "/releases/download/2.0/" + archive.name, "beta": False}
+        with patch("desktop_bridge.publishers.check_updates",
+                   side_effect=lambda rows, resolver=None: {k: {"state": "Available", "candidate": asset, "reason": ""} for k in rows}):
+            checked = app.request("check", {})
+        self.assertEqual((checked["game"]["build"], app.library.game.interface), (NEW, "16002"))
+        self.assertEqual(read_json(app.cache_file())["items"][key]["state"], "Available")
+        with patch("desktop_bridge.publishers.download", side_effect=lambda asset, path, progress: path.write_bytes(archive.read_bytes())):
+            done = app.request("update", {"keys": [key], "fingerprint": app.snapshot()["fingerprint"]})
+        self.assertEqual((done["install_message"], app.library.read()["packages"][key]["version"]),
+                         ("Updated 1 addon. Your settings were kept.", "2.0"))
+        toc = (self.forever / "Interface" / "AddOns" / "Example" / "Example.toc").read_text(encoding="utf-8")
+        self.assertIn("## Interface: 16002", toc)
 
     def test_started_mid_patch_reconnects_when_the_patch_finishes(self):
         self.error = "The installed executable and Battle.net metadata must agree on an active WoW Forever build."
