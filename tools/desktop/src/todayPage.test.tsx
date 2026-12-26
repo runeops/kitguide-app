@@ -15,6 +15,7 @@ vi.mock('react', async real => ({ ...(await real<object>()), useCallback: (fn: u
 vi.mock('./coachPack', async real => { const pack = await real<typeof import('./coachPack')>(); return { ...pack, prepareTodayTurn: vi.fn(pack.prepareTodayTurn) }; });
 import TodayPage, { TodayView } from './TodayPage';
 import { prepareTodayTurn, sharedEntryFromTurn } from './coachPack';
+import { diagnoseCoachPack } from './coachPreDiagnosis';
 import CoachSignin from './CoachSignin.tsx';
 import { coachPrompt } from './coachPrompt';
 import type { SkillsCharacter, SkillsView } from './skills';
@@ -163,6 +164,37 @@ describe('TodayView', () => {
     for (const [v, error] of [[FULL, ''], [null, ''], [null, 'x'], [view([]), ''], [view([], { found: false }), '']] as const) for (const shared of [log, undefined])
       expect(markup({ view: v, error, log: shared, signin: block })).toBe(markup({ view: v, error, log: shared }).replace(shared ? '<div class="shared-log">' : /<\/section>$/, `<p>Block</p>${shared ? '<div class="shared-log">' : '</section>'}`));
   });
+  const FINDINGS = (...items: string[]) => `<section aria-labelledby="today-findings"><h2 id="today-findings">Local findings</h2><ul>${items.map(item => `<li>${item}</li>`).join('')}</ul></section>`;
+  it('L1: Local findings show each Warning or Note, summary and fact ids as plain text after the copy area; none, or no character, adds nothing', () => {
+    const stale = view([shaman], { generated_at: '2026-12-05T15:00:00Z' }), gone = "isn't read yet, so its facts are Unknown. [S1]";
+    const cases: [Props, string[]][] = [[{ view: view([druid]) }, ['Note: Profession 1: skill cap Unknown. [S1]']],
+      [{ view: view([ghost]) }, ['Note: Last save time Unknown. [S1]', 'Note: Professions Unknown. [S1]']],
+      [{ view: FULL, context: CTX }, [`Note: Your cooldowns file ${gone}`, `Note: Your raid readiness file ${gone}`]],
+      [{ view: stale }, ['Warning: The profession skills file is more than 24 hours old (rule of thumb), so skill levels may be out of date. [S1]']]];
+    for (const [props, items] of cases) {
+      expect(markup(props)).toMatch(new RegExp(`Copy coach prompt</button>${FINDINGS(...items).replace(/[()[\]]/g, '\\$&')}</section>$`));
+      const block = find(shown(props), 'section')[1]; // [0] is the page itself
+      expect([find(block, 'li').map(li => li.props.children), find(block, 'button')]).toEqual([items, []]); // one plain string each, no button
+    }
+    expect(markup({ view: FULL })).not.toContain('Local findings'); // Testa Shaman, fresh file, no context: no findings
+    const log = { view: { entries: [], skipped: 0, older: false }, error: null };
+    for (const [v, error] of [[null, ''], [null, 'x'], [view([]), ''], [view([], { found: false }), ''], [view([ghost]), 'x']] as const)
+      expect(markup({ view: v, error, context: DOWN, log, signin: <p>Block</p> })).not.toContain('Local findings');
+  });
+  it('L2/L3: findings sit before the sign-in block and What Kitguide shared; text, copy and record equal the plain turn; nothing is sent', async () => {
+    const log = { view: { entries: [], skipped: 0, older: false }, error: null }, html = markup({ view: view([ghost]), context: DOWN, log, signin: <p>Block</p> });
+    const at = ['Copy coach prompt</button>', 'Local findings', '<p>Block</p>', '<div class="shared-log">'].map(part => html.indexOf(part));
+    expect(at.every((n, i) => n > -1 && (i === 0 || n > at[i - 1]))).toBe(true);
+    const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>);
+    for (const [v, context] of [[view([druid]), undefined], [view([ghost]), DOWN], [FULL, CTX]] as [SkillsView, Context | undefined][]) {
+      hooks.state = []; record.mockClear(); copy.mockReset().mockResolvedValue(undefined);
+      const plain = prepareTodayTurn(v, v.characters[0], NOW, context && { ...context, guild: true }), page = shown({ view: v, context, record });
+      expect(markup({ view: v, context, record })).toContain('Local findings');
+      find(page, 'button').find(button => button.props.children === 'Copy coach prompt')!.props.onClick!(); await flush();
+      expect([find(page, 'textarea')[0].props.value, copy.mock.calls, record.mock.calls]).toEqual([plain.copy_text, [[plain.copy_text]], [[sharedEntryFromTurn(plain)]]]);
+    }
+    expect(request).not.toHaveBeenCalled();
+  });
 });
 describe('TodayPage', () => {
   it('S2: keeps TodayView as its root and passes the sign-in block, which sends nothing until it mounts itself', () => {
@@ -296,7 +328,7 @@ describe('What Kitguide shared', () => {
     click(); await flush(); click(); await flush(); const waiting = record.mock.calls.length; fail(); await flush(); // W4/W5: the first record fails after the second click
     expect([waiting, record.mock.calls.length, markup(props()).includes("couldn't record"), markup(props()).includes(COPIED)]).toEqual([3, 4, false, true]);
   });
-  it('P1: builds one PreparedTurn per render, shows and copies its copy_text byte for byte as coachPrompt, and records its entry (no context, guild on and off, failed reads, trimmed)', async () => {
+  it('P1: builds one diagnosed PreparedTurn per render (the plain turn, then with findings), shows and copies its copy_text byte for byte as coachPrompt, and records its entry (no context, guild on and off, failed reads, trimmed)', async () => {
     const huge = view([{ ...shaman, professions: Array.from({ length: 900 }, (_, i) => ({ name: `Testcraft ${i}`, skill: 1, max: 300 })) }]), spy = vi.mocked(prepareTodayTurn);
     const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>);
     const cases: [SkillsView, Context | undefined, boolean][] = [[FULL, undefined, true], [FULL, CTX, true], [FULL, CTX, false], [FULL, DOWN, true], [FULL, DOWN, false], [huge, DOWN, true]];
@@ -306,7 +338,8 @@ describe('What Kitguide shared', () => {
       const full = context && { ...context, guild: on }, text = coachPrompt(v, v.characters[0], NOW, full);
       find(page, 'button').find(button => button.props.children === 'Copy coach prompt')!.props.onClick!(); await flush();
       expect([calls, turn?.copy_text, find(page, 'textarea')[0].props.value, copy.mock.calls, record.mock.calls, text.includes(LEFT_OUT)])
-        .toEqual([[[v, v.characters[0], NOW, full]], text, text, [[text]], [[sharedEntryFromTurn(turn!)]], v === huge]);
+        .toEqual([[[v, v.characters[0], NOW, full], [v, v.characters[0], NOW, full, diagnoseCoachPack(turn!.pack, v, v.characters[0], NOW, full)]], text, text, [[text]], [[sharedEntryFromTurn(turn!)]], v === huge]);
+      expect(spy.mock.results[1].value.copy_text).toBe(text); // the diagnosed turn the page shows: plain turn 0, then turn 1 with its findings
       expect(record.mock.calls[0][0]).toEqual(entryOf(v, v.characters[0], full));
     }
     spy.mockClear(); for (const [v, error] of [[null, ''], [null, 'x'], [view([]), ''], [view([], { found: false }), '']] as const) shown({ view: v, error, context: CTX });
@@ -339,7 +372,9 @@ describe('sources, nav and style', () => {
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
     expect([...new Set(pageSource.match(/\bload[A-Z]\w*/g))]).toEqual(['loadSkills', 'loadCooldowns', 'loadRaidReadiness', 'loadSharing', 'loadSharedLog']);
     // The shared entry comes from the compiled turn, never by reading headings back out of the copied text; sharedEntry stays for its own tests.
-    expect([pageSource.match(/\bsharedEntry\w*|\bprepareTodayTurn\(|from '\.\/coachPack[^']*'/g), typeof sharedEntry]).toEqual([['sharedEntryFromTurn', "from './coachPack'", 'prepareTodayTurn(', 'sharedEntryFromTurn'], 'function']);
+    expect([pageSource.match(/\bsharedEntry\w*|\bprepare\w*TodayTurn\(|from '\.\/coach(Pack|PreDiagnosis)[^']*'/g), typeof sharedEntry]).toEqual([['sharedEntryFromTurn', "from './coachPack'",
+      "from './coachPreDiagnosis'", 'prepareDiagnosedTodayTurn(', 'sharedEntryFromTurn'], 'function']);
+    expect(pageSource).not.toMatch(/dangerouslySetInnerHTML|innerHTML/); // the local findings are plain React text
     expect([pageSource.match(/from '\.\/[sS]haredLog\.tsx?'/g), sharedSource.match(/request\b/g)?.length, (sharedSource + sharedViewSource).match(/clipboard|writeText/)])
       .toEqual([["from './sharedLog.ts'", "from './SharedLog.tsx'"], 3, null]);
   });

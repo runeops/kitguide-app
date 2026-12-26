@@ -7,7 +7,8 @@ import { loadRaidReadiness } from './raidReadiness';
 import type { RaidReadinessView } from './raidReadiness';
 import { loadSharing } from './GuildSharingStatus';
 import type { GuildSharing } from './GuildSharingStatus';
-import { prepareTodayTurn, sharedEntryFromTurn } from './coachPack';
+import { sharedEntryFromTurn } from './coachPack';
+import { prepareDiagnosedTodayTurn } from './coachPreDiagnosis';
 import { failedReads, type CoachContext, type Packages, type Read } from './coachContext';
 import { appendShared, loadSharedLog, type SharedEntry, type SharedView } from './sharedLog.ts';
 import SharedLog from './SharedLog.tsx';
@@ -24,6 +25,7 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // so a read is listed exactly when its section says it couldn't be read; the prompt and Copy stay usable.
 // One PreparedTurn per render: the box shows its copy_text, Copy writes it, and only a successful copy is recorded, as the
 // entry of the turn the click captured (from its manifest, never read back out of the text); a failed record keeps Copied and adds a notice.
+// The turn is the diagnosed one: its local findings (pack.pre_diagnosis, never in copy_text) show read-only, as plain text, below Copy.
 // Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
 // one chain, so records keep click order. reread is the open page's log read, run after each record settles.
 const order = { click: 0, copies: Promise.resolve() as Promise<unknown>, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
@@ -37,7 +39,7 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   const problem = error || view?.error || '';
   const people = view?.characters ?? [];
   const at = chosen < people.length ? chosen : 0;
-  const turn = view !== null && people.length > 0 ? prepareTodayTurn(view, people[at], now, full) : null;
+  const turn = view !== null && people.length > 0 ? prepareDiagnosedTodayTurn(view, people[at], now, full) : null;
   const prompt = turn ? turn.copy_text : '';
   const write = copy ?? ((text: string) => navigator.clipboard.writeText(text));
   // A missing copy API throws inside the executor, so it becomes the failure text like a rejection, never a thrown error.
@@ -62,7 +64,10 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
         <textarea readOnly aria-label="Coach prompt" value={prompt} />
         <button className="primary" onClick={onCopy}>Copy coach prompt</button>
         {copied !== null && copied.text === prompt ? <p role="status">{copied.ok ? 'Copied. Paste it into ChatGPT or another chatbot.' : "Couldn't copy the prompt. Select the text above and copy it."}</p> : null}
-        {unrecorded ? <p className="notice" role="status">Copied, but Kitguide couldn't record it in What Kitguide shared.</p> : null}</>}
+        {unrecorded ? <p className="notice" role="status">Copied, but Kitguide couldn't record it in What Kitguide shared.</p> : null}
+        {turn && turn.pack.pre_diagnosis.length > 0 ? <section aria-labelledby="today-findings"><h2 id="today-findings">Local findings</h2><ul>
+          {turn.pack.pre_diagnosis.map(item => <li key={item.id}>{`${item.severity === 'warn' ? 'Warning' : 'Note'}: ${item.summary} ${item.fact_ids.map(id => `[${id}]`).join(' ')}`}</li>)}
+        </ul></section> : null}</>}
     {signin}
     {log ? <SharedLog read={log} /> : null}
   </section>;
