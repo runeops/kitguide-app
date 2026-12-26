@@ -64,7 +64,7 @@ class TokenStoreSource(unittest.TestCase):
             self.assertNotIn(banned, chat, banned)
         for part in ('const API: &str = "https://api.openai.com/v1";', "redirect(reqwest::redirect::Policy::none())", ".https_only(!cfg!(test))", ".connect_timeout(Duration::from_secs(10))",
                      "idle: Duration::from_secs(60), overall: Duration::from_secs(180)", "pub const MAX_INPUT_BYTES: usize = 16384;", "pub const MAX_ANSWER_BYTES: usize = 64 * 1024;",
-                     "const MAX_ERROR_BYTES: u64 = 8 * 1024;", "rustls::crypto::ring::default_provider().install_default()", ".bearer_auth(access.expose())",
+                     "const MAX_ERROR_BYTES: u64 = 8 * 1024;", "rustls::crypto::ring::default_provider().install_default()", ".bearer_auth(access.expose())", 'format!("{}/models", self.base)', 'format!("{}/responses", self.base)',
                      'json!({"model": model, "instructions": instructions, "input": [{"role": "user", "content": input}], "store": false, "stream": true})',
                      "#[cfg(test)]\n    pub(crate) fn at(base: &str)", '#[cfg(test)]\n#[path = "test_coach_chat.rs"]\nmod tests;'):
             self.assertIn(part, chat, part)

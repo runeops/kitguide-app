@@ -58,9 +58,10 @@ impl Chat {
         Timed(response, deadline).take(MAX_MODELS_BYTES + 1).read_to_end(&mut body).map_err(failed_read)?;
         if body.len() as u64 > MAX_MODELS_BYTES { return Err(ChatError::TooLarge); }
         let listed: Value = serde_json::from_slice(&body).map_err(|_| ChatError::InvalidResponse)?;
-        let mut ids: Vec<String> = Vec::new();
-        for id in listed.get("data").and_then(Value::as_array).ok_or(ChatError::InvalidResponse)?.iter().filter_map(|m| m.get("id")?.as_str()) {
-            if !id.is_empty() && !ids.iter().any(|seen| seen == id) { ids.push(id.into()); }
+        let mut ids: Vec<String> = Vec::new(); // every entry needs a non-empty string id; one malformed entry spoils the list
+        for m in listed.get("data").and_then(Value::as_array).ok_or(ChatError::InvalidResponse)? {
+            let id = m.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()).ok_or(ChatError::InvalidResponse)?;
+            if !ids.iter().any(|seen| seen == id) { ids.push(id.into()); }
         }
         Ok(ids)
     }
@@ -103,13 +104,14 @@ struct Timed<R>(R, Instant);
 impl<R: Read> Read for Timed<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> { if Instant::now() >= self.1 { Err(io::ErrorKind::TimedOut.into()) } else { self.0.read(buf) } }
 }
-/// A non-200 reply as a category. Only an unclassified status reads the body, bounded, and only for its error code.
+/// A non-200 reply as a category. Only an unclassified status reads the body, bounded, and only for its error code; a failed
+/// read of that body is reported as its own timeout or network category.
 fn status(response: Response, deadline: Instant) -> ChatError {
     match response.status().as_u16() {
         401 | 403 => ChatError::Auth, 429 => ChatError::Quota, 413 => ChatError::TooLarge, 500..=599 => ChatError::Network,
         _ => {
-            let mut body = Vec::new();
-            let _ = Timed(response, deadline).take(MAX_ERROR_BYTES).read_to_end(&mut body);
+            let mut body = Vec::new(); // a stalled or cut body is that read failure (timeout or network), never a guess
+            if let Err(e) = Timed(response, deadline).take(MAX_ERROR_BYTES).read_to_end(&mut body) { return failed_read(e); }
             serde_json::from_slice::<Value>(&body).ok().and_then(|v| v.get("error").and_then(by_code)).unwrap_or(ChatError::InvalidResponse)
         }
     }
