@@ -151,6 +151,12 @@ describe('prepareTodayTurn', () => {
       expect(() => prepareTodayTurn(VIEW, shaman, NOW, CTX, [good, finding])).toThrow(`pre_diagnosis[1].${field} does not fit the kitguide-coach-pack v1 schema`);
     }
     expect(() => prepareTodayTurn(VIEW, shaman, NOW, CTX, [null as unknown as CoachFinding])).toThrow('pre_diagnosis[0].id');
+    // An empty slot in fact_ids (which every() skips) is refused, never spread into the pack as undefined; so is a hole in the list.
+    const deleted = ['C1', 'C2']; delete deleted[1];
+    for (const holes of [new Array<string>(1), Object.assign(['C1'], { length: 2 }), deleted, ['C1', , 'C2']] as string[][]) {
+      expect(() => prepareTodayTurn(VIEW, shaman, NOW, CTX, [good, { ...good, fact_ids: holes }])).toThrow('pre_diagnosis[1].fact_ids does not fit');
+    }
+    expect(() => prepareTodayTurn(VIEW, shaman, NOW, CTX, Object.assign([good], { length: 2 }))).toThrow('pre_diagnosis[1].id does not fit');
     const fits = [good, { ...good, id: 'all', severity: 'warn', fact_ids: ['S1', 'C2', 'R3', 'A1', 'G1', 'C10'] }, { ...good, id: 'none', fact_ids: [] }] as CoachFinding[];
     const { pre_diagnosis } = prepareTodayTurn(VIEW, shaman, NOW, CTX, fits).pack;
     expect([pre_diagnosis, allFrozen(pre_diagnosis), pre_diagnosis.every(item => item.fact_ids.every(fact => FACT_ID.test(fact)))]).toEqual([fits, true, true]);
