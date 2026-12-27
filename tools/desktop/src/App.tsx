@@ -618,7 +618,7 @@ export default function App() {
         </section>;
       })}
 
-      {!connected && !error ? <p role="status">Opening the saved collection…</p>
+      {homeStopped ? null : !connected && !error ? <p role="status">Opening the saved collection…</p>
       : page === 'professions' ? <ProfessionsPanel /> // Reads only the Waypoint inbox folder, so it needs no game installation.
       : page === 'raid' ? <RaidReadinessPage /> // Read-only like Professions; it needs no game installation either.
       : page === 'guild' ? <GuildPage packages={data?.packages ?? null} /> // Reads only the saved sharing status and shows your loaded collection, so it needs no game installation.

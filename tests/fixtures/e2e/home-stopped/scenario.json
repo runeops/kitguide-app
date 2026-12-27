@@ -20,7 +20,7 @@
             "Details",
             "Try again"
           ],
-          "absent": ["conflict", "home_migration_stopped", "Status:", "The new data folder already has data of its own.", "The Waypoint inbox could not be checked", "restart Kitguide to try again"]
+          "absent": ["conflict", "home_migration_stopped", "Status:", "The new data folder already has data of its own.", "The Waypoint inbox could not be checked", "restart Kitguide to try again", "Opening the saved collection"]
         }
       ]
     }

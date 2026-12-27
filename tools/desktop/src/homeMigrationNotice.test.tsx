@@ -81,6 +81,14 @@ describe('banner.A: Try again', () => {
     expect(appSource.replace(/\r\n/g, '\n')).toContain("<InboxBanner inbox={inbox} error={homeStopped ? '' : inboxError} busy={busy} ");
     for (const homeStopped of [outcome('conflict'), outcome('failed'), null]) expect(html(<>{banner(homeStopped)}{InboxBanner({ inbox: null, error: homeStopped ? '' : 'The Waypoint inbox could not be checked: x', busy: false, onReview: vi.fn(), onDismiss: vi.fn() })}</>).match(/class="notice error"/g)?.length).toBe(1);
   });
+  it('banner.Layout: a stopped move renders no loading line or page body below the banner, and main stays at the top', () => {
+    const app = appSource.replace(/\r\n/g, '\n'), at = (text: string) => app.indexOf(text);
+    expect(app).toContain('\n      {homeStopped ? null : !connected && !error ? <p role="status">Opening the saved collection…</p>\n      : page === \'professions\' ? <ProfessionsPanel />');
+    expect(at('Opening the saved collection')).toBeLessThan(at(": !data?.game ? <section className=\"welcome\">"));
+    const css: string = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+    expect(css).toContain('main{min-width:0;padding:0 36px 36px;max-width:1700px;width:100%;margin:0 auto}');
+    expect(css).not.toMatch(/(^|[}\s])main\{[^}]*margin:auto[;}]/);
+  });
 });
 describe('rust.R and I2: main.rs read as text (the box cannot compile it; Windows CI runs its unit tests)', () => {
   const rust: string = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
