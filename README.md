@@ -67,10 +67,18 @@ provides a SHA-256 checksum and the saved copy passes review.
 
 ## Characters and guild
 
-Professions, Raid readiness, and Alt roster read files Waypoint saves in your
-**Waypoint inbox** folder (shown in **Tools & settings**). Kitguide only reads
-them and never acts in the game.
+Today, Professions, Raid readiness, and Alt roster read files Waypoint saves in
+your **Waypoint inbox** folder (shown in **Tools & settings**). Kitguide only
+reads them and never acts in the game.
 
+- **Today** builds a coach prompt for the character you choose from those files,
+  your loaded collection, and, if you include guild data, your guild sharing
+  status. Copy it into ChatGPT or another chatbot. With the optional **ChatGPT
+  sign-in** on Today, you can also ask the coach in the app. Each copied prompt
+  and in-app ask is recorded in **What Kitguide shared**, on this PC only, and an
+  in-app ask is sent only after it is recorded. Answers show which facts they
+  cite, and checked citations expand to each fact's source and when it was
+  observed. The coach only gives advice and never acts in the game.
 - **Professions** lists each character's profession cooldowns with the time
   each is ready, and their profession skills with the saved daily history. The
   Professions button counts the cooldowns that are ready now, from the saved
@@ -81,12 +89,15 @@ them and never acts in the game.
 - **Alt roster** lists your characters from the profession skills file with
   their newest saved gold, when each was last saved, and their professions, then
   what changed since the previous saved day and a gold trend.
-- **Guild** shows the addons in your loaded collection, with their versions, as
-  the You column of the guild matrix. Only your own column is filled in so far.
-  The page also explains why there is no guild matrix yet. Its **Guild
-  sharing** panel, also in **Tools & settings**, shows Kitguide's saved sharing
-  status. If that status can't be read, the panel says so, what to try, and the
-  details.
+- **Guild** shows your guild's addons side by side. The You column comes from
+  your loaded collection. Pair this PC with a guild hub using your guild id and
+  invite code, review exactly what will be shared, and turn on sharing to see
+  guildmates who also share, as Member A, Member B, and so on. Each cell shows
+  its source and how old it is. **Leave and forget me** asks the guild hub to
+  forget you and clears your guild data on this PC. **Clear this PC only**
+  clears it without contacting the guild hub. Its **Guild sharing** panel, also
+  in **Tools & settings**, shows Kitguide's saved sharing status. If that status
+  can't be read, the panel says so, what to try, and the details.
 
 ## Publisher downloads and existing addons
 
@@ -120,9 +131,11 @@ addons lead or support a function. Editing the plan leaves game settings as they
 are. You can export that plan, or import a Waypoint proposals file you moved
 yourself. See [Waypoint file exchange](docs/waypoint-exchange.md).
 
-Optional AI features use your existing ChatGPT sign-in through the Codex CLI.
-Release briefs summarize public publisher notes and feature drafts are available
-for review. Installation, updates, and recovery work with AI disabled.
+Optional AI release briefs and feature drafts use your existing ChatGPT sign-in
+through the Codex CLI. Release briefs summarize public publisher notes and
+feature drafts are available for review. Today's Coach chat uses its own
+optional ChatGPT sign-in in the app and records each ask before sending it.
+Installation, updates, and recovery work with AI disabled.
 
 ## Kitguide Data and Waypoint proposals
 
