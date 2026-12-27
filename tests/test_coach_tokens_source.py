@@ -8,7 +8,7 @@ MODULE = read("src/coach_tokens.rs")
 CODE = "\n".join(line.split("//")[0] for line in MODULE.splitlines())  # comments dropped
 SIGNIN_CRATES = {"sha2": "0.10", "base64": "0.23", "getrandom": "0.3", "ring": "0.17", "rustls": {"version": "0.23", "default-features": False, "features": ["ring", "std"]}, "reqwest": {"version": "0.13", "default-features": False, "features": ["rustls-no-provider", "blocking"]}}  # slice 4
 RENDERER_SEND = {"api.ts", "coachChatSend.ts", "coachChatSend.test.ts"}
-HANDLERS = "request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move"
+HANDLERS = "request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, check_for_update, install_update, retry_home_move"
 
 
 class TokenStoreSource(unittest.TestCase):
@@ -56,7 +56,7 @@ class TokenStoreSource(unittest.TestCase):
     def test_coach_chat_is_windows_only_reached_through_the_lease_and_sends_no_extra_fields(self):  # Ring 1 coach chat backend: coach_chat_send, dark from the UI
         main, raw, tests = read("src/main.rs"), read("src/coach_chat.rs"), read("src/test_coach_chat.rs")
         chat, commands = (re.sub(r"(?<!:)//.*", "", text) for text in (raw, read("src/coach_commands.rs")))  # comments dropped; the "//" in https:// stays
-        self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), re.findall(r"coach_chat\w*", main), main.count("#[tauri::command]")), (1, ["coach_chat", "coach_chat_send", "coach_chat_send", "coach_chat_models"], 10))
+        self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), re.findall(r"coach_chat\w*", main), main.count("#[tauri::command]")), (1, ["coach_chat", "coach_chat_send", "coach_chat_send", "coach_chat_models"], 12))
         self.assertEqual((re.findall(r"coach_chat\w*", commands), commands.count("Chat::openai().ask(&Leased(lease, &provider),"), commands.count("Chat::")), (["coach_chat", "coach_chat"], 1, 1))  # one call, through the lease
         for path in (CRATE.parent / "src").rglob("*.ts*"):  # the renderer names only the action, only in api.ts's union and its transport (and that transport's test)
             self.assertEqual(set(re.findall(r"coach_chat\w*", path.read_text(encoding="utf-8"))), {"coach_chat_send"} if path.name in RENDERER_SEND else set(), path)

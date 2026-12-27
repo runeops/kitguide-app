@@ -8,8 +8,11 @@ for the Tauri updater. It documents steps; it creates no release, tag or branch.
 - #1 was the spike (findings below). #2 part A pinned your updater public key and one https update address
   (this repo's GitHub Releases `latest.json`) in `tauri.conf.json`. #2 part B wired the updater plugin into the App
   with its default rule: it installs a release only when its version is newer than the installed one.
-- Nothing checks for updates yet: no check at startup and no update notice, so the App contacts no update host by
-  itself. The check, the notice and the manifest builder are #3.
+- #3 is wired: `tools/app_release/manifest_builder.py` builds the manifest, and the App checks once in the
+  background at startup (not while a stopped data move shows). A newer release shows a notice the player can
+  dismiss for the session; nothing downloads or installs until they click Install update, then the App restarts.
+  A failed check stays silent.
+- That flow is unproven live: N2 and N3 still wait for the app ID flip and the first signed release.
 - No release exists yet. The first signed release comes after the app ID flip (the App's identifier change). Don't
   sign or publish a release before then.
 - The spike's own key was a throwaway made at test time and deleted. It is not the key described here.
@@ -124,10 +127,11 @@ Done in #2 (proved by `tests/test_updater_pin.py` and `tests/test_updater_plugin
   No custom version comparator and no `allowDowngrades`, so the plugin's own rule refuses a replayed or older
   release. The webview CSP `connect-src` is unchanged: the plugin fetches from the App's Rust side, not the page.
 
-Still unverified, left to #3 and N3:
+Still unverified, left to N2 and N3:
 
 - Bundler signing with `createUpdaterArtifacts` during `tauri build` (this runbook signs by hand instead).
-- tauri-plugin-updater's own check on a real install, including `requireSignedVersion`.
-- The manifest format, and that its download address points only at the GitHub release (#3).
+- tauri-plugin-updater's own check on a real install, including `requireSignedVersion`, and the notice's
+  Install update.
+- That a published manifest's download address points only at the GitHub release.
 - Replay of an older signed release and the downgrade refusal on a real install (N3).
 - SmartScreen behaviour for an updated install (N3).

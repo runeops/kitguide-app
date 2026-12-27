@@ -31,7 +31,7 @@ class SignInSource(unittest.TestCase):
     def test_dark_and_the_crates_live_only_in_the_windows_table(self):
         self.assertEqual(re.findall(r"coach_signin\w*", MAIN), ["coach_signin", *(f"coach_signin_{a}" for a in ("status", "start", "disconnect", "manage_usage"))])  # the mod line and the four action names
         self.assertEqual(MAIN.count("#[cfg(windows)]\nmod coach_signin;\n"), 1)
-        self.assertIn("tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move]", MAIN)
+        self.assertIn("tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, check_for_update, install_update, retry_home_move]", MAIN)
         self.assertTrue(SIX <= (cargo := tomllib.loads(read("Cargo.toml")))["target"]["cfg(windows)"]["dependencies"].keys() and not SIX & cargo["dependencies"].keys())
         self.assertFalse({p["name"] for p in tomllib.loads(read("Cargo.lock"))["package"]} & {"siwc", "aws-lc-rs", "aws-lc-sys"})
         src, union = CRATE.parent / "src", " | 'coach_signin_status' | 'coach_signin_start' | 'coach_signin_disconnect' | 'coach_signin_manage_usage';"

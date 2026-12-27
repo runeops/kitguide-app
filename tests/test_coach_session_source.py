@@ -18,7 +18,7 @@ WIRES = ["a_chat_request_is_both_strings_unchanged_with_an_optional_model_and_un
 
 class SessionLeaseSource(unittest.TestCase):
     def test_both_modules_are_declared_on_every_platform_and_their_tests_always_compile(self):
-        self.assertTrue("\nmod coach_commands;\nmod coach_session;\n#[cfg(windows)]\nmod coach_signin;\nmod coach_tokens;\nmod coach_wire;\n" in MAIN and MAIN.count("#[tauri::command]") == 10)
+        self.assertTrue("\nmod coach_commands;\nmod coach_session;\n#[cfg(windows)]\nmod coach_signin;\nmod coach_tokens;\nmod coach_wire;\n" in MAIN and MAIN.count("#[tauri::command]") == 12)
         self.assertEqual((MAIN.count("coach_session"), MAIN.count("coach_wire")), (1, 1))
         for name, module, tests in (("session", SESSION, SESSION_TESTS), ("wire", WIRE, WIRE_TESTS)):
             self.assertTrue(module.startswith("#![cfg_attr(not(windows), allow(dead_code))]") and module.rstrip().endswith(f'#[cfg(test)]\n#[path = "test_coach_{name}.rs"]\nmod tests;'), name)
