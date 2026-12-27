@@ -1,6 +1,6 @@
 {
   "id": "coach-context",
-  "description": "The Today page at noon CT on Mon, Dec 7, with the baseline skills and cooldowns files, the vendored raid readiness example and a saved collection of three Goldfix and Test addons seeded from library/ (as in guild-matrix-library). The first character is chosen, the Include guild data switch shows (on by default) and nothing is copied until the button is clicked. The page text the gate reads leaves out a text box's contents, so the cooldowns, raid readiness, addons and guild sections of the prompt are proven by vitest and seen in the screenshot.",
+  "description": "The Today page at noon CT on Mon, Dec 7, with the baseline skills and cooldowns files, the vendored raid readiness example and a saved collection of three Goldfix and Test addons seeded from library/ (as in guild-matrix-library). The first character is chosen, the Include guild data switch shows (on by default) and nothing is copied until the button is clicked. The page text leaves out a text box's contents, so the gate reads the prompt box's value too: its character and skills lines, the cooldowns and raid readiness sections (Unknown, as these files have nothing saved for this character), the three addons sorted by name and the guild section, each with its source line, and no other character.",
   "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
   "inbox": [
     {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "raid-readiness-2026-12-07.json"},
@@ -10,6 +10,14 @@
   "pages": [{
     "id": "today", "nav": "Today", "wait_for": "Include guild data",
     "forbid_selectors": ["progress", "meter", "[role=progressbar]"],
+    "expect_values": [{"selector": "textarea[aria-label='Coach prompt']",
+                       "contains": ["Character: Testo Druid", "Professions: Tailoring 150", "Source: your profession skills file, 3 h old.",
+                                    "Cooldowns: Unknown (your cooldowns file has nothing saved for this character).", "Source: your profession cooldowns file, 1 h old.",
+                                    "Raid readiness: Unknown (your raid readiness file has nothing saved for this character).", "Source: your raid readiness file, 3 h old.",
+                                    "Your addons:", "- GoldfixMaps: 2.1.0", "- GoldfixTimers: 1.4.2", "- TestBags: 3.0.1", "Source: your collection on this PC, age Unknown.",
+                                    "Guild:", "Guild sharing: Not shared", "Your addon list: 3 addons on this PC",
+                                    "Source: your guild sharing status, age Unknown, and your collection on this PC, age Unknown."],
+                       "absent": ["Testa Shaman", "Testi Ghost", "couldn't be read", "isn't loaded", ".json"]}],
     "expect": [
       {"block": ["Copy a coach prompt", null],
        "contains": ["Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.",

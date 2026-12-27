@@ -404,7 +404,16 @@ class E2ESourceGuardTests(unittest.TestCase):
         page = engine.load_scenario(FIXTURES / "coach-copy-prompt" / "scenario.json")["pages"][0]  # the lines TodayPage renders at the fixed clock
         self.assertEqual(page["expect_values"], [{"selector": "textarea[aria-label='Coach prompt']", "contains": [
             "Character: Testo Druid", "Gold: Unknown", "Source: your profession skills file, 3 h old."], "absent": ["Testa Shaman", "Testu Mage", "Testi Ghost"]}])
-        self.assertEqual([p.parent.name for p in SCENARIOS if any("expect_values" in pg for pg in engine.load_scenario(p)["pages"])], ["coach-copy-prompt"])
+        page = engine.load_scenario(FIXTURES / "coach-context" / "scenario.json")["pages"][0]  # every section, as rendered: addons sorted by name, guild switch on
+        self.assertEqual(page["expect_values"], [{"selector": "textarea[aria-label='Coach prompt']", "contains": [
+            "Character: Testo Druid", "Professions: Tailoring 150", "Source: your profession skills file, 3 h old.",
+            "Cooldowns: Unknown (your cooldowns file has nothing saved for this character).", "Source: your profession cooldowns file, 1 h old.",
+            "Raid readiness: Unknown (your raid readiness file has nothing saved for this character).", "Source: your raid readiness file, 3 h old.",
+            "Your addons:", "- GoldfixMaps: 2.1.0", "- GoldfixTimers: 1.4.2", "- TestBags: 3.0.1", "Source: your collection on this PC, age Unknown.",
+            "Guild:", "Guild sharing: Not shared", "Your addon list: 3 addons on this PC",
+            "Source: your guild sharing status, age Unknown, and your collection on this PC, age Unknown."],
+            "absent": ["Testa Shaman", "Testi Ghost", "couldn't be read", "isn't loaded", ".json"]}])
+        self.assertEqual([p.parent.name for p in SCENARIOS if any("expect_values" in pg for pg in engine.load_scenario(p)["pages"])], ["coach-context", "coach-copy-prompt"])
 
     def test_package_json_adds_one_script_and_one_exact_dependency(self):
         package = json.loads((ROOT / "tools" / "desktop" / "package.json").read_text(encoding="utf-8"))
