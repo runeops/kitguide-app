@@ -51,6 +51,35 @@ class SharedLogTest(unittest.TestCase):
         edges = {**ENTRY, "character": "x" * 200, "sources": src(line="x" * 500) * 8, "bytes": 16384, "groups": []}
         for payload in ({**edges, "character": "Test\x07\u2028Name"}, {**edges, "bytes": 1}):  # control characters are allowed
             self.assertEqual(log.append(self.home, payload), {"logged": True})
+    def test_R1_an_omitted_route_records_copy_prompt_and_each_given_route_is_recorded_and_viewed(self):
+        self.assertEqual(log.ROUTES, ("copy_prompt", "in_app"))
+        for payload, route in [(ENTRY, "copy_prompt"), ({**ENTRY, "route": "copy_prompt"}, "copy_prompt"), ({**ENTRY, "route": "in_app"}, "in_app")]:
+            with self.subTest(route=payload.get("route")):
+                self.assertEqual(log.append(self.home, payload), {"logged": True})
+                record = json.loads(self.file.read_bytes().splitlines()[-1])
+                self.assertEqual(list(record), ["v", "at", "route", *log.FIELDS])  # never the prompt or any other payload key
+                self.assertEqual((record["route"], {k: record[k] for k in ENTRY}, log.view(self.home)["entries"][0]), (route, ENTRY, record))
+        self.assertEqual([e["route"] for e in log.view(self.home)["entries"]], ["in_app", "copy_prompt", "copy_prompt"])
+    def test_R2_an_invalid_route_or_an_unknown_key_is_refused_and_nothing_is_written(self):
+        class Text(str):
+            pass
+        routes = ["other", "chat", "", " in_app", "in_app ", "IN_APP", "Copy_Prompt", "ｉｎ_app", None, 0, 1, True, False, 1.0, ["in_app"], {"in_app": 1}, Text("in_app")]
+        extras = [{"route": "in_app", "prompt": "x"}, {"Route": "in_app"}, {"routes": "in_app"}, {"v": 1}, {"at": "2026-12-07T18:00:00Z"}]
+        for payload in [{**ENTRY, "route": route} for route in routes] + [{**ENTRY, **extra} for extra in extras]:
+            with self.subTest(payload=payload):
+                self.refused(log.INVALID, log.append, self.home, payload)
+                self.assertFalse(self.file.exists())
+        self.assertFalse(log.valid({**{k: v for k, v in ENTRY.items() if k != "bytes"}, "route": "in_app"}))  # route never stands in for a field
+    def test_R3_view_mixes_both_routes_newest_first_and_skips_and_counts_bad_routes(self):
+        record = json.loads(line())
+        routed = lambda name, route: json.dumps({**record, "character": name, "route": route}, separators=(",", ":"))
+        bad = [json.dumps({**record, "route": value}) for value in ["", None, 1, True, "IN_APP", "in_app ", ["in_app"], "other"]]
+        bad.append(json.dumps({k: v for k, v in record.items() if k != "route"}))  # no route at all
+        good = [routed("Test A", "copy_prompt"), routed("Test B", "in_app"), routed("Test B", "in_app"), routed("Test C", "copy_prompt")]
+        self.put("\n".join([good[0], *bad[:4], good[1], good[2], *bad[4:], good[3]]) + "\n")
+        reply = log.view(self.home)
+        self.assertEqual([(e["character"], e["route"]) for e in reply["entries"]], [("Test C", "copy_prompt"), ("Test B", "in_app"), ("Test B", "in_app"), ("Test A", "copy_prompt")])
+        self.assertEqual((reply["skipped"], reply["older"], reply["entries"][1]), (len(bad), False, json.loads(good[1])))
     def test_E3_a_partial_last_line_gets_one_newline_first_and_a_clean_end_gets_none(self):
         for before, prefix, skipped in [(b"", b"", 0), (b"x\n", b"x\n", 1), (b'{"v":1,"cut', b'{"v":1,"cut\n', 1)]:
             with self.subTest(before=before):

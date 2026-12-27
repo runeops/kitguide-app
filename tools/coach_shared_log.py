@@ -1,5 +1,5 @@
-"""What Kitguide shared (D-033, the consent record): one metadata line per copied coach prompt, never the prompt, appended to
-<engine home>/coach-shared-log.jsonl. Links on the home, an ancestor or the file are refused; failures are fixed texts, no path."""
+"""What Kitguide shared (D-033, the consent record): one metadata line per coach prompt shared (route copy_prompt or in_app),
+never the prompt, appended to <engine home>/coach-shared-log.jsonl. Links on the home, an ancestor or the file are refused; failures are fixed texts, no path."""
 from datetime import datetime, timezone
 import json
 import os
@@ -11,11 +11,13 @@ INVALID, READ_FAILED, WRITE_FAILED = "The shared log entry isn't valid.", "The s
 LINKED, LINKED_FOLDER = "The shared log file is a link, so Kitguide leaves it alone.", "The shared log folder is a link, so Kitguide leaves it alone."
 GROUPS = ("skills", "cooldowns", "raid_readiness", "addons", "guild")
 FIELDS = ("character", "groups", "sources", "guild_included", "trimmed", "bytes")
+ROUTES = ("copy_prompt", "in_app")  # how the prompt left: copied by the player, or sent from the in-app chat
 text = lambda value, most: type(value) is str and 0 < len(value) <= most
+route = lambda value: type(value) is str and value in ROUTES
 
 def valid(entry):
-    """E2: exactly the six fields, each of its type and range; groups known, unrepeated and in GROUPS order."""
-    if type(entry) is not dict or set(entry) != set(FIELDS):
+    """E2: exactly the six fields, each of its type and range; groups known, unrepeated and in GROUPS order; route optional, in ROUTES."""
+    if type(entry) is not dict or set(entry) - {"route"} != set(FIELDS) or ("route" in entry and not route(entry["route"])):
         return False
     groups, sources = entry["groups"], entry["sources"]
     return (text(entry["character"], 200) and type(groups) is list and all(type(g) is str and g in GROUPS for g in groups)
@@ -35,7 +37,7 @@ def _path(home):
 def append(home, entry):
     if not valid(entry):
         raise StewardError(INVALID)
-    record = {"v": 1, "at": datetime.now(timezone.utc).strftime(AT), "route": "copy_prompt", **{k: entry[k] for k in FIELDS}}  # the engine stamps
+    record = {"v": 1, "at": datetime.now(timezone.utc).strftime(AT), "route": entry.get("route", "copy_prompt"), **{k: entry[k] for k in FIELDS}}  # the engine stamps; no route is a copy
     try:
         line = (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     except UnicodeEncodeError:  # a lone surrogate cannot be stored as UTF-8
@@ -55,7 +57,7 @@ def _record(raw):
         record = json.loads(raw.decode("utf-8"))
         datetime.strptime(record["at"], AT)
         ok = (len(raw) <= LONGEST and set(record) == {"v", "at", "route", *FIELDS} and type(record["v"]) is int and record["v"] == 1
-              and len(record["at"]) == 20 and record["route"] == "copy_prompt" and valid({k: record[k] for k in FIELDS}))
+              and len(record["at"]) == 20 and route(record["route"]) and valid({k: record[k] for k in FIELDS}))
     except (ValueError, RecursionError, TypeError, KeyError):  # bad UTF-8 or JSON, too deep, not an object, no or a bad at
         ok = False
     return record if ok else None

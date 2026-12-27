@@ -2,10 +2,13 @@ import { request } from './api';
 import { LEFT_OUT } from './coachContext';
 
 export type SharedGroup = 'skills' | 'cooldowns' | 'raid_readiness' | 'addons' | 'guild';
-export type SharedEntry = { character: string; groups: SharedGroup[]; sources: { group: SharedGroup; line: string }[]; guild_included: boolean; trimmed: boolean; bytes: number };
-export type SharedRecord = SharedEntry & { v: 1; at: string; route: 'copy_prompt' };
+// How the prompt left: copied by the player, or sent from the in-app chat. An entry with no route is logged as a copy.
+export type SharedRoute = 'copy_prompt' | 'in_app';
+export type SharedEntry = { character: string; groups: SharedGroup[]; sources: { group: SharedGroup; line: string }[]; guild_included: boolean; trimmed: boolean; bytes: number; route?: SharedRoute };
+export type SharedRecord = Omit<SharedEntry, 'route'> & { v: 1; at: string; route: SharedRoute };
 export type SharedView = { entries: SharedRecord[]; skipped: number; older: boolean };
 export const GROUP_LABELS: Record<SharedGroup, string> = { skills: 'Profession skills', cooldowns: 'Cooldowns', raid_readiness: 'Raid readiness', addons: 'Your addons', guild: 'Guild' };
+export const ROUTE_LABELS: Record<SharedRoute, string> = { copy_prompt: 'Copied coach prompt', in_app: 'In-app chat' };
 const HEADINGS: [string, SharedGroup][] = [['Cooldowns:', 'cooldowns'], ['Raid readiness:', 'raid_readiness'], ['Your addons:', 'addons'], ['Guild:', 'guild']];
 
 // The "What Kitguide shared" entry for the exact text that was copied (after the 16 KB cap and the guild switch): which

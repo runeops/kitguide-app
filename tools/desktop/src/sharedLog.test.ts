@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const request = vi.hoisted(() => vi.fn()); vi.mock('./api', () => ({ request }));
-import { appendShared, loadSharedLog, oneLine, sharedEntry } from './sharedLog.ts';
+import { appendShared, loadSharedLog, oneLine, ROUTE_LABELS, sharedEntry, type SharedEntry } from './sharedLog.ts';
 import { coachPrompt } from './coachPrompt';
 import { LEFT_OUT, type CoachContext } from './coachContext';
 import type { SkillsView } from './skills';
@@ -34,5 +34,13 @@ describe('sharedEntry', () => {
     expect([await appendShared(entry), await loadSharedLog()]).toEqual([{ logged: true }, view]); await expect(loadSharedLog()).rejects.toThrow("The shared log reply isn't valid.");
     expect(request.mock.calls).toEqual([['coach_shared_log_append', entry], ['coach_shared_log_view'], ['coach_shared_log_view']]);
     expect(oneLine('Testa\n\r\tShaman\u0007\u2028\u2029x\u0085y')).toBe('Testa Shaman x y'); // U8: each run of control characters or U+2028/U+2029 is one space
+  });
+  it('R4: appendShared sends the route only when given, the entry otherwise as is; each route has its label', async () => {
+    const entry = sharedEntry('x', 'Testa Shaman'), chat: SharedEntry = { ...entry, route: 'in_app' }, copied: SharedEntry = { ...entry, route: 'copy_prompt' };
+    request.mockResolvedValue({ logged: true });
+    for (const sent of [chat, entry, copied]) expect(await appendShared(sent)).toEqual({ logged: true });
+    expect(request.mock.calls).toEqual([['coach_shared_log_append', { ...entry, route: 'in_app' }], ['coach_shared_log_append', entry], ['coach_shared_log_append', { ...entry, route: 'copy_prompt' }]]);
+    expect([request.mock.calls[0][1] === chat, 'route' in request.mock.calls[1][1], 'route' in entry]).toEqual([true, false, false]); // no route is added: the engine stamps copy_prompt
+    expect(ROUTE_LABELS).toEqual({ copy_prompt: 'Copied coach prompt', in_app: 'In-app chat' });
   });
 });

@@ -289,6 +289,12 @@ describe('What Kitguide shared', () => {
     expect(new Date(REC.at).toLocaleString()).not.toContain('T18:00:00Z'); // the PC's local time, not the stored text
     for (const view of [null, OK, { entries: [REC], skipped: 1, older: true }]) expect(block(view)).not.toMatch(/<button|<a |Clear|Delete|Export/i);
   });
+  it('R5: each entry shows its route label as plain text, Copied coach prompt or In-app chat; the label comes from ROUTE_LABELS', () => {
+    const chat: SharedRecord = { ...REC, route: 'in_app', character: '<i>Testo</i> Druid', groups: ['skills'], sources: [], trimmed: false, bytes: 90 };
+    const CHAT = `<li><div>${new Date(REC.at).toLocaleString()} · In-app chat · &lt;i&gt;Testo&lt;/i&gt; Druid</div><div>Included: Profession skills · 90 bytes</div></li>`;
+    expect(block({ entries: [chat, REC, chat], skipped: 0, older: false })).toBe(`${INTRO}<ul>${CHAT}${ITEM}${CHAT}</ul></div>`);
+    expect([sharedViewSource.match(/Copied coach prompt|In-app chat|dangerouslySetInnerHTML|innerHTML/g), sharedViewSource.match(/ROUTE_LABELS\[entry\.route\]/g)?.length]).toEqual([null, 1]);
+  });
   it('U2b: no entries, nothing skipped, older true says older entries are not shown, never "Nothing shared yet" or "No readable entries"', () => {
     const older = block({ entries: [], skipped: 0, older: true });
     expect(older).toBe(`${INTRO}<p role="status">No recent entries to show; older entries aren't shown.</p><small>Older entries are kept in the log file but aren't shown here.</small></div>`);
