@@ -90,10 +90,12 @@ reads them and never acts in the game.
   their newest saved gold, when each was last saved, and their professions, then
   what changed since the previous saved day and a gold trend.
 - **Guild** shows your guild's addons side by side. The You column comes from
-  your loaded collection. Pair this PC with a guild hub using your guild id and
-  invite code, review exactly what will be shared, and turn on sharing to see
-  guildmates who also share, as Member A, Member B, and so on. Each cell shows
-  its source and how old it is. **Leave and forget me** asks the guild hub to
+  your loaded collection, and its cells show "On this PC" with no age. Pair
+  this PC with a guild hub using your guild id and invite code to see
+  guildmates who share their addons, as Member A, Member B, and so on. Their
+  readable cells show the source and how old it is; unreadable ones show
+  neither. **Turn on sharing** adds your own addon list after you review
+  exactly what will be shared. **Leave and forget me** asks the guild hub to
   forget you and clears your guild data on this PC. **Clear this PC only**
   clears it without contacting the guild hub. Its **Guild sharing** panel, also
   in **Tools & settings**, shows Kitguide's saved sharing status. If that status
