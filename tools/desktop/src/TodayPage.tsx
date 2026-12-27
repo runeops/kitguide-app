@@ -13,6 +13,7 @@ import { failedReads, type CoachContext, type Packages, type Read } from './coac
 import { appendShared, loadSharedLog, type SharedEntry, type SharedView } from './sharedLog.ts';
 import SharedLog from './SharedLog.tsx';
 import CoachSignin from './CoachSignin.tsx';
+import CoachTodayChat from './CoachTodayChat.tsx';
 
 type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
   context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (entry: SharedEntry) => Promise<unknown>; signin?: ReactNode };
@@ -26,6 +27,7 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // One PreparedTurn per render: the box shows its copy_text, Copy writes it, and only a successful copy is recorded, as the
 // entry of the turn the click captured (from its manifest, never read back out of the text); a failed record keeps Copied and adds a notice.
 // The turn is the diagnosed one: its local findings (pack.pre_diagnosis, never in copy_text) show read-only, as plain text, below Copy.
+// The Coach chat card for the same turn follows them; in-app send is closed there (CoachTodayChat).
 // Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
 // one chain, so records keep click order. reread is the open page's log read, run after each record settles.
 const order = { click: 0, copies: Promise.resolve() as Promise<unknown>, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
@@ -67,7 +69,8 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
         {unrecorded ? <p className="notice" role="status">Copied, but Kitguide couldn't record it in What Kitguide shared.</p> : null}
         {turn && turn.pack.pre_diagnosis.length > 0 ? <section aria-labelledby="today-findings"><h2 id="today-findings">Local findings</h2><ul>
           {turn.pack.pre_diagnosis.map(item => <li key={item.id}>{`${item.severity === 'warn' ? 'Warning' : 'Note'}: ${item.summary} ${item.fact_ids.map(id => `[${id}]`).join(' ')}`}</li>)}
-        </ul></section> : null}</>}
+        </ul></section> : null}
+        {turn ? <CoachTodayChat turn={turn} copy={copy} record={record} /> : null}</>}
     {signin}
     {log ? <SharedLog read={log} /> : null}
   </section>;

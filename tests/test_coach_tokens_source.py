@@ -7,6 +7,7 @@ read = lambda path: (CRATE / path).read_text(encoding="utf-8")  # noqa: E731
 MODULE = read("src/coach_tokens.rs")
 CODE = "\n".join(line.split("//")[0] for line in MODULE.splitlines())  # comments dropped
 SIGNIN_CRATES = {"sha2": "0.10", "base64": "0.23", "getrandom": "0.3", "ring": "0.17", "rustls": {"version": "0.23", "default-features": False, "features": ["ring", "std"]}, "reqwest": {"version": "0.13", "default-features": False, "features": ["rustls-no-provider", "blocking"]}}  # slice 4
+RENDERER_SEND = {"api.ts", "coachChatSend.ts", "coachChatSend.test.ts"}
 HANDLERS = "request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move"
 
 
@@ -57,8 +58,10 @@ class TokenStoreSource(unittest.TestCase):
         chat, commands = (re.sub(r"(?<!:)//.*", "", text) for text in (raw, read("src/coach_commands.rs")))  # comments dropped; the "//" in https:// stays
         self.assertEqual((main.count("#[cfg(windows)]\nmod coach_chat;\nmod coach_commands;\n"), re.findall(r"coach_chat\w*", main), main.count("#[tauri::command]")), (1, ["coach_chat", "coach_chat_send", "coach_chat_send", "coach_chat_models"], 10))
         self.assertEqual((re.findall(r"coach_chat\w*", commands), commands.count("Chat::openai().ask(&Leased(lease, &provider),"), commands.count("Chat::")), (["coach_chat", "coach_chat"], 1, 1))  # one call, through the lease
-        for path in (CRATE.parent / "src").rglob("*.ts*"):
-            self.assertNotIn("coach_chat", path.read_text(encoding="utf-8"), path)
+        for path in (CRATE.parent / "src").rglob("*.ts*"):  # the renderer names only the action, only in api.ts's union and its transport (and that transport's test)
+            self.assertEqual(set(re.findall(r"coach_chat\w*", path.read_text(encoding="utf-8"))), {"coach_chat_send"} if path.name in RENDERER_SEND else set(), path)
+        api = (CRATE.parent / "src/api.ts").read_text(encoding="utf-8")
+        self.assertEqual((api.count("coach_chat_send"), re.findall(r"(?m)^export type Action = .*'coach_shared_log_view' \| 'coach_chat_send' \| 'coach_signin_status' .*'coach_signin_manage_usage';$", api) != []), (1, True))  # the sign-in guard's union tail stays last
         for banned in ("print!", "dbg!", "log::", "debug!", "info!", "warn!", "trace!", "panic!", "todo!", "unreachable!", ".unwrap()", ".expect(", "std::fs", "File", "tauri",
                        "Clone", "Display", "previous_response_id", "tools", "temperature", "top_p", "max_output_tokens", "metadata", "retry", "sleep", "secs(30)"):
             self.assertNotIn(banned, chat, banned)

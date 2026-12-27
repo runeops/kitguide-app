@@ -17,6 +17,7 @@ import TodayPage, { TodayView } from './TodayPage';
 import { prepareTodayTurn, sharedEntryFromTurn } from './coachPack';
 import { diagnoseCoachPack } from './coachPreDiagnosis';
 import CoachSignin from './CoachSignin.tsx';
+import CoachTodayChat from './CoachTodayChat.tsx';
 import { coachPrompt } from './coachPrompt';
 import type { SkillsCharacter, SkillsView } from './skills';
 import { LEFT_OUT, type CoachContext } from './coachContext';
@@ -46,12 +47,14 @@ const DOWN: Context = { ...CTX, cooldowns: { view: null, error: 'gone' }, sharin
 const shown = ({ error = '', ...props }: Props) => { hooks.at = 0; return TodayView({ error, onRetry: retry, now: NOW, copy, ...props }); };
 const markup = ({ error = '', ...props }: Props) => { hooks.at = 0; return renderToStaticMarkup(<TodayView error={error} onRetry={retry} now={NOW} copy={copy} {...props} />).replace(/&#x27;/g, "'"); };
 type Found = ReactElement<{ children?: ReactNode; onClick?: () => void; onChange?: (event: object) => void; value?: unknown }>;
-const find = (node: ReactNode, type: string): Found[] => Array.isArray(node) ? node.flatMap(n => find(n, type))
+const find = (node: ReactNode, type: unknown): Found[] => Array.isArray(node) ? node.flatMap(n => find(n, type))
   : isValidElement<{ children?: ReactNode }>(node) ? [...(node.type === type ? [node as Found] : []), ...find(node.props.children, type)] : [];
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 const HEAD = '<section class="today roster"><div class="eyebrow">Coach</div><h1>Today</h1><p class="subtitle">Copy a coach prompt for one character '
   + 'and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>';
 const NO_DETAILS = 'No details were given.';
+const CARD = '<div><h2>Coach</h2><p><button type="button" class="primary" disabled="">Ask coach</button></p><p class="notice" role="status">In-app chat isn\'t available right now. '
+  + 'Use Copy prompt to ask ChatGPT yourself with the same pack.</p><p><button type="button" class="primary">Copy prompt</button><button type="button">Show local findings</button></p></div>'; // the Coach chat card, send closed
 const bare = (html: string) => html.replace(/<div class="shared-log">[^]*<\/section>$/, '</section>'); // the page without What Kitguide shared
 const [COPIED, FAILED] = ['Copied. Paste it into ChatGPT or another chatbot.', "Couldn't copy the prompt. Select the text above and copy it."];
 const EMPTY = (heading: string, sentence: string) => `${HEAD}<div class="empty compact" role="status"><div class="empty-symbol" aria-hidden="true">K</div>`
@@ -63,14 +66,14 @@ beforeEach(() => { request.mockReset(); retry.mockReset(); copy.mockReset(); hoo
 describe('TodayView', () => {
   it('lists the characters in file order, the first chosen, with its exact prompt read-only and the copy button', () => {
     expect(markup({ view: FULL })).toBe(`${HEAD}<label class="field">Character<select><option value="0" selected="">Testa Shaman</option><option value="1">Testo Druid</option>`
-      + `<option value="2">Testi Ghost</option></select></label><textarea readOnly="" aria-label="Coach prompt">${coachPrompt(FULL, shaman, NOW)}</textarea><button class="primary">Copy coach prompt</button></section>`);
+      + `<option value="2">Testi Ghost</option></select></label><textarea readOnly="" aria-label="Coach prompt">${coachPrompt(FULL, shaman, NOW)}</textarea><button class="primary">Copy coach prompt</button>${CARD}</section>`);
   });
   it('changing the character changes the prompt (by index, so a repeated name keeps its own facts) and clears the copy result', async () => {
     const twins = view([druid, { ...shaman, display_name: 'Testo Druid' }, druid]); // the last has the same prompt as the first
     find(shown({ view: twins }), 'button')[0].props.onClick!(); await flush();
     expect([markup({ view: twins }).includes(COPIED), markup({ view: view([ghost]) }).includes(COPIED)]).toEqual([true, false]); // a reload that changes the prompt hides it
     find(shown({ view: twins }), 'select')[0].props.onChange!({ target: { value: '2' } });
-    expect([markup({ view: twins }).match(/Copied|role="status"/), markup({ view: twins }).includes('<option value="2" selected="">')]).toEqual([null, true]);
+    expect([markup({ view: twins }).replace(CARD, '').match(/Copied|role="status"/), markup({ view: twins }).includes('<option value="2" selected="">')]).toEqual([null, true]);
     find(shown({ view: twins }), 'select')[0].props.onChange!({ target: { value: '1' } });
     expect([find(shown({ view: twins }), 'textarea')[0].props.value, copy.mock.calls.length]).toEqual([coachPrompt(twins, twins.characters[1], NOW), 1]);
   });
@@ -83,7 +86,7 @@ describe('TodayView', () => {
       const page = shown({ view: FULL, copy: result && spy });
       expect(() => find(page, 'button')[0].props.onClick!()).not.toThrow(); await flush();
       if (result) expect(spy.mock.calls).toEqual([[find(page, 'textarea')[0].props.value]]);
-      expect(markup({ view: FULL, copy: result && spy })).toContain(`</button><p role="status">${line}</p></section>`);
+      expect(markup({ view: FULL, copy: result && spy })).toContain(`</button><p role="status">${line}</p>${CARD}</section>`);
     }
     vi.stubGlobal('navigator', { clipboard: { writeText: copy.mockResolvedValue(undefined) } });
     hooks.state = []; find(shown({ view: FULL, copy: undefined }), 'button')[0].props.onClick!(); await flush();
@@ -119,7 +122,7 @@ describe('TodayView', () => {
   it('W1/C9: Include guild data is on by default and kept only in the page; off leaves Guild out; Copy copies exactly the shown text', async () => {
     const box = () => find(shown({ view: FULL, context: CTX }), 'textarea')[0].props.value as string;
     expect(markup({ view: FULL, context: CTX })).toContain('</select></label><label class="checkbox"><input type="checkbox" checked=""/>Include guild data</label><textarea');
-    expect([box(), box().includes('\nGuild:\n'), markup({ view: FULL, context: CTX }).includes('notice')]).toEqual([coachPrompt(FULL, shaman, NOW, { ...CTX, guild: true }), true, false]);
+    expect([box(), box().includes('\nGuild:\n'), markup({ view: FULL, context: CTX }).replace(CARD, '').includes('notice')]).toEqual([coachPrompt(FULL, shaman, NOW, { ...CTX, guild: true }), true, false]);
     find(shown({ view: FULL, context: CTX }), 'input')[0].props.onChange!({});
     expect([box(), box().includes('Guild:'), markup({ view: FULL, context: CTX }).includes('<input type="checkbox"/>Include guild data')])
       .toEqual([coachPrompt(FULL, shaman, NOW, { ...CTX, guild: false }), false, true]);
@@ -172,7 +175,7 @@ describe('TodayView', () => {
       [{ view: FULL, context: CTX }, [`Note: Your cooldowns file ${gone}`, `Note: Your raid readiness file ${gone}`]],
       [{ view: stale }, ['Warning: The profession skills file is more than 24 hours old (rule of thumb), so skill levels may be out of date. [S1]']]];
     for (const [props, items] of cases) {
-      expect(markup(props)).toMatch(new RegExp(`Copy coach prompt</button>${FINDINGS(...items).replace(/[()[\]]/g, '\\$&')}</section>$`));
+      expect(markup(props)).toMatch(new RegExp(`Copy coach prompt</button>${FINDINGS(...items).replace(/[()[\]]/g, '\\$&')}${CARD}</section>$`));
       const block = find(shown(props), 'section')[1]; // [0] is the page itself
       expect([find(block, 'li').map(li => li.props.children), find(block, 'button')]).toEqual([items, []]); // one plain string each, no button
     }
@@ -194,6 +197,17 @@ describe('TodayView', () => {
       expect([find(page, 'textarea')[0].props.value, copy.mock.calls, record.mock.calls]).toEqual([plain.copy_text, [[plain.copy_text]], [[sharedEntryFromTurn(plain)]]]);
     }
     expect(request).not.toHaveBeenCalled();
+  });
+  it('C1: the Coach chat card shows only with a turn, after Local findings and before the sign-in block, with the shown turn and the page\'s copy and record; nothing is sent', () => {
+    const log = { view: { entries: [], skipped: 0, older: false }, error: null }, html = markup({ view: view([ghost]), context: DOWN, log, signin: <p>Block</p> });
+    const at = ['Copy coach prompt</button>', 'Local findings', CARD, '<p>Block</p>', '<div class="shared-log">'].map(part => html.indexOf(part));
+    expect(at.every((n, i) => n > -1 && (i === 0 || n > at[i - 1]))).toBe(true);
+    for (const [v, error] of [[null, ''], [null, 'x'], [view([]), ''], [view([], { found: false }), ''], [FULL, 'x']] as const)
+      expect([markup({ view: v, error, context: DOWN, log, signin: <p>Block</p> }).includes('<h2>Coach</h2>'), find(shown({ view: v, error }), CoachTodayChat)]).toEqual([false, []]);
+    const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>), page = shown({ view: FULL, context: CTX, record });
+    const chat = find(page, CoachTodayChat) as unknown as ReactElement<{ turn: { copy_text: string }; copy: unknown; record: unknown }>[];
+    expect([chat.length, chat[0].props.turn.copy_text === find(page, 'textarea')[0].props.value, chat[0].props.copy, chat[0].props.record]).toEqual([1, true, copy, record]);
+    expect([request.mock.calls, copy.mock.calls, record.mock.calls]).toEqual([[], [], []]);
   });
 });
 describe('TodayPage', () => {
@@ -246,7 +260,7 @@ describe('What Kitguide shared', () => {
   const REC: SharedRecord = { v: 1, at: '2026-12-07T18:00:00Z', route: 'copy_prompt', character: 'Testa\n Shaman', groups: ['skills', 'cooldowns', 'guild'], guild_included: true,
     sources: [{ group: 'skills', line: 'Source: <b>a</b>\u0007\r\nb.' }], trimmed: true, bytes: 812 }, OK = { entries: [], skipped: 0, older: false };
   const INTRO = '<div class="shared-log"><h2>What Kitguide shared</h2><small>Each coach prompt you copy is recorded here, on this PC only.</small>';
-  const block = (view: SharedView | null, error: string | null = null) => markup({ view: FULL, log: { view, error } }).split('</button>').pop()!.slice(0, -'</section>'.length);
+  const block = (view: SharedView | null, error: string | null = null) => { const html = markup({ view: FULL, log: { view, error } }); return html.slice(html.indexOf('<div class="shared-log">'), -'</section>'.length); };
   const SKIPPED = (n: number) => n === 1 ? '<p>1 unreadable line in the log was skipped.</p>' : `<p>${n} unreadable lines in the log were skipped.</p>`;
   const ITEM = `<li><div>${new Date(REC.at).toLocaleString()} · Copied coach prompt · Testa Shaman</div><div>Included: Profession skills, Cooldowns, Guild · Some context was left out (16 KB limit) · 812 bytes</div>`
     + '<small>Source: &lt;b&gt;a&lt;/b&gt; b.</small></li>';

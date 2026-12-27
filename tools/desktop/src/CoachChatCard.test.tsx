@@ -145,5 +145,8 @@ it('dark and pure: no IPC, clipboard, network, timer, storage, clock, effect or 
   expect(source.match(/from '[^']*'/g)).toEqual(["from 'react'", "from './coachTurnController'", "from './coachCitations'"]);
   const others = (readdirSync(new URL('./', import.meta.url)) as string[]).filter(f => /\.tsx?$/.test(f) && !f.startsWith('CoachChatCard'));
   expect(others).toEqual(expect.arrayContaining(['TodayPage.tsx', 'App.tsx']));
-  expect(others.filter(f => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8').includes('CoachChatCard'))).toEqual([]);
+  // Only the Today mount (and its test) names the card, and only by its one import; Today itself mounts CoachTodayChat.
+  const naming = others.filter(f => readFileSync(new URL(`./${f}`, import.meta.url), 'utf8').includes('CoachChatCard'));
+  const mount = readFileSync(new URL('./CoachTodayChat.tsx', import.meta.url), 'utf8').replace("import CoachChatCard from './CoachChatCard.tsx';", '');
+  expect([naming.sort(), mount.match(/CoachChatCard/g)]).toEqual([['CoachTodayChat.test.tsx', 'CoachTodayChat.tsx'], ['CoachChatCard']]); // the one element
 });

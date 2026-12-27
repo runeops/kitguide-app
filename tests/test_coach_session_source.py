@@ -39,8 +39,9 @@ class SessionLeaseSource(unittest.TestCase):
                 self.assertEqual(re.findall(r"coach_session::[^;]+", code), {"coach_chat.rs": ["coach_session::Lease"], "test_coach_chat.rs": ["coach_session::{turn, Era, Gate}"]}[path.name])
             elif path.name != "main.rs":
                 self.assertNotIn("coach_session", code, path.name)
-        for path in (SRC.parent.parent / "src").rglob("*.ts*"):
-            self.assertNotRegex(path.read_text(encoding="utf-8"), r"coach_session|coach_wire|coach_chat_send", path.name)
+        for path in (SRC.parent.parent / "src").rglob("*.ts*"):  # the action name only in api.ts's union and its transport (and that transport's test)
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(("coach_chat_send" in text, re.search(r"coach_session|coach_wire", text)), (path.name in ("api.ts", "coachChatSend.ts", "coachChatSend.test.ts"), None), path.name)
     def test_the_lock_moves_the_generation_first_and_guards_every_read_and_refresh(self):
         code = strip(SESSION)
         self.assertEqual((code.count("self.0.lock()"), code.count("Mutex::new(0)")), (1, 1))  # one way in, and it recovers from poison
