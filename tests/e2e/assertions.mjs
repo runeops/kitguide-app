@@ -50,6 +50,15 @@ export function checkPage(text, page) {
     { check: 'no NaN, undefined, [object Object] or null', failures: BANNED.filter(t => word(t).test(all)).map(t => `page shows ${t}`) }];
 }
 
+// One form control's value (innerText leaves out a textarea's or input's): `contains` whole lines in order, `absent` and the
+// banned words like a page. Only the selector and the rule are quoted, never the value.
+export function checkValue(value, entry) {
+  const text = normalise(value), name = `value of ${JSON.stringify(entry.selector)}`;
+  return [...inOrder(text.split('\n'), entry.contains ?? [], s => s, ''),
+    ...(entry.absent ?? []).filter(s => text.toLowerCase().includes(s.toLowerCase())).map(s => `forbidden ${JSON.stringify(s)}`),
+    ...BANNED.filter(t => word(t).test(text)).map(t => `shows ${t}`)].map(f => `${name}: ${f}`);
+}
+
 if (process.argv.includes('--self-test')) {
   const page = 'Testa Shaman\r\nBags:  29/68 free\nRun\tLevel\nBRS\t57\t\nWhen\tMon, Dec 7, 3:00\u202fPM CT\nTesto Druid\nBags not saved.';
   const ok = { block: ['Testa Shaman', 'Testo Druid'], contains: ['Bags: 29/68 free'], rows: [['BRS', '57'], ['When', 'Mon, Dec 7, 3:00 PM CT']] };
@@ -69,7 +78,16 @@ if (process.argv.includes('--self-test')) {
   const polestar = 'Testa Shaman\nPolestar to-do, unverified\nmolten-core:core-a\nSaved 2026-11-23 03:09 CT\nInstance runs\n3/4 done';
   const forbidden = ['Done', 'DONE', 'Remaining', 'remaining', '\u2713', '\u2714', '\u2705', '3/4', '3 of 4'].map(bad => checkExpect(polestar.replace('core-a', `core-a ${bad}`), pole));
   const wording = checkExpect(polestar, pole).length > 0 || forbidden.some(f => f.length === 0 || f.some(line => line.includes('core-a')));  // fails, quoting only the rule
+  const prompt = 'Rules first.\r\n\r\nCharacter:  Testo Druid\nGold: Unknown\nSource: your profession skills file, 3 h old.\n\nWhat next?';
+  const box = { selector: "textarea[aria-label='Coach prompt']", contains: ['Character: Testo Druid', 'Source: your profession skills file, 3 h old.'], absent: ['testa shaman'] };
+  const values = [[prompt, box, []], [prompt, { selector: box.selector }, []], [prompt + '\nnullable undefinedness', box, []],
+    [prompt, { ...box, contains: ['Character: Testo'] }, ['missing "Character: Testo"']], ['', box, box.contains.map(s => `missing ${JSON.stringify(s)}`)],
+    [prompt, { ...box, contains: [...box.contains].reverse() }, ['out of order "Character: Testo Druid"']], [prompt + '\nTesta Shaman', box, ['forbidden "testa shaman"']],
+    [prompt.replace('Unknown', 'NaN'), box, ['shows NaN']], [prompt + '\nundefined', box, ['shows undefined']], [prompt + '\n[object Object] null', box, ['shows [object Object]', 'shows null']]];
+  const valueWrong = values.map(([text, entry, want], i) => [i, JSON.stringify(checkValue(text, entry)) !== JSON.stringify(want.map(f => `value of "${box.selector}": ${f}`))]).filter(([, bad]) => bad);
+  const valueLeaks = values.flatMap(([text, entry]) => checkValue(text, entry)).some(line => /Gold|Unknown|Rules|What next/.test(line));  // text only the value holds
   for (const [i] of wrong) console.error(`self-test: expect case ${i} did not behave as it should`);
-  if (leaks || pageWrong.length || waitMissing || wording) console.error('self-test: a page or forbidden-wording check did not behave as it should');
-  process.exit(wrong.length || leaks || pageWrong.length || waitMissing || wording ? 1 : 0);
+  for (const [i] of valueWrong) console.error(`self-test: value case ${i} did not behave as it should`);
+  if (leaks || pageWrong.length || waitMissing || wording || valueLeaks) console.error('self-test: a page, value or forbidden-wording check did not behave as it should');
+  process.exit(wrong.length || leaks || pageWrong.length || waitMissing || wording || valueWrong.length || valueLeaks ? 1 : 0);
 }

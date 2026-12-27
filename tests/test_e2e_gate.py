@@ -30,6 +30,7 @@ READERS = dict(raid_readiness_view=raid_readiness_view, skills_view=skills_view,
 FORMATS = dict([("raid-readiness", raid_readiness_view), ("profession-skills", skills_view), ("profession-cooldowns", cooldowns_view)])
 KEYS, REAL_KEYS = {"id", "description", "provenance", "clock", "browser_timezone", "inbox", "pages"}, {"anonymized_by", "source_snapshot_date", "names"}
 PAGE_KEYS, EXPECT_KEYS = {"id", "nav", "wait_for", "expect"}, {"block", "contains", "rows", "from", "trace", "absent", "absent_regex"}
+VALUE_KEYS = frozenset(("selector", "contains", "absent"))  # an expect_values entry: one form control's value (innerText leaves it out)
 PLACEHOLDER = re.compile(r"^(Goldfix|Test[a-z]*)( [A-Za-z]+)?$")
 RULES = [  # (rule, pattern, texts it must catch, texts it must allow). A text that would trip the scan is joined from pieces, never literal.
     ("a user folder path", r"(?i)(?:\busers[\\/]+|/home/)[\w.-]", ["C:\\Us" + "ers\\example", "c:/us" + "ers/example", "Us" + "ers\\example", "Us" + "ers/example",
@@ -61,7 +62,10 @@ def problems(doc, folder):
     pages = doc.get("pages") or [{}]
     check(len({page.get("id") for page in pages}) == len(pages), "page ids")
     for page in pages:
-        check(PAGE_KEYS <= set(page) <= PAGE_KEYS | {"forbid_selectors", "fixtureless"} and strs(page.get("forbid_selectors", [])), "page keys")
+        check(PAGE_KEYS <= set(page) <= PAGE_KEYS | {"forbid_selectors", "fixtureless", "expect_values"} and strs(page.get("forbid_selectors", [])), "page keys")
+        values = page.get("expect_values", [])
+        check(isinstance(values, list) and all(isinstance(e, dict) and set(e) <= VALUE_KEYS and isinstance(e.get("selector"), str) and e["selector"].strip()
+                                               and strs(e.get("contains", [])) and strs(e.get("absent", [])) for e in values), "expect_values")
         check(isinstance(page.get("expect"), list) and page["expect"] and page.get("fixtureless", True) is True, "expect is empty or fixtureless is not true")
         for entry in page.get("expect", []):
             block = entry.get("block")
@@ -202,6 +206,10 @@ class E2EFixtureTests(unittest.TestCase):
                dict(good, pages=[dict(good["pages"][0], wait_for=bags, expect=[dict(good["pages"][0]["expect"][0], contains=[bags], rows=[])])]),  # only in wait_for
                dict(good, pages=[dict(p, fixtureless=True) for p in good["pages"]]), dict(empty, pages=[dict(empty["pages"][0], fixtureless=False)]),
                dict(empty, pages=[{k: v for k, v in p.items() if k != "fixtureless"} for p in empty["pages"]])]  # fixtureless needs an empty inbox, and an empty inbox needs it
+        sel = "textarea[aria-label='Coach prompt']"  # each malformed expect_values: not a list, not a dict, no or a blank or non-string selector, bad lists, an unknown key
+        bad += [dict(good, pages=[dict(good["pages"][0], expect_values=v)]) for v in ({"selector": sel}, [sel], [{}], [{"selector": " "}], [{"selector": 7}],
+                [{"selector": sel, "contains": "x"}], [{"selector": sel, "absent": [1]}], [{"selector": sel, "rows": []}])]
+        self.assertEqual(problems(dict(good, pages=[dict(good["pages"][0], expect_values=[{"selector": sel, "contains": ["x"], "absent": []}])]), "baseline"), [])
         self.assertEqual(problems(empty, "empty"), [])
         for index, doc in enumerate(bad):
             with self.subTest(case=index):
@@ -388,9 +396,15 @@ class E2ESourceGuardTests(unittest.TestCase):
             self.assertNotIn("waitForTimeout", text, path.name)
             self.assertNotIn("playwright install", text, path.name)
         run = (ROOT / "tests" / "e2e" / "run.mjs").read_text(encoding="utf-8")
-        for needle in ("import { checkPage } from './assertions.mjs'", "'unstubbed command: '", "setFixedTime(", "'Pacific/Kiritimati'",
+        for needle in ("import { checkPage, checkValue } from './assertions.mjs'", "for (const entry of spec.expect_values ?? [])", "count !== 1", "inputValue(", "'unstubbed command: '", "setFixedTime(", "'Pacific/Kiritimati'",
                        "page.addInitScript(tauriStub)", "fullPage: true", "report.json", "15_000", "30_000"):
             self.assertIn(needle, run)
+
+    def test_the_coach_prompt_box_value_is_checked_by_the_gate(self):
+        page = engine.load_scenario(FIXTURES / "coach-copy-prompt" / "scenario.json")["pages"][0]  # the lines TodayPage renders at the fixed clock
+        self.assertEqual(page["expect_values"], [{"selector": "textarea[aria-label='Coach prompt']", "contains": [
+            "Character: Testo Druid", "Gold: Unknown", "Source: your profession skills file, 3 h old."], "absent": ["Testa Shaman", "Testu Mage", "Testi Ghost"]}])
+        self.assertEqual([p.parent.name for p in SCENARIOS if any("expect_values" in pg for pg in engine.load_scenario(p)["pages"])], ["coach-copy-prompt"])
 
     def test_package_json_adds_one_script_and_one_exact_dependency(self):
         package = json.loads((ROOT / "tools" / "desktop" / "package.json").read_text(encoding="utf-8"))

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkPage } from './assertions.mjs';
+import { checkPage, checkValue } from './assertions.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCENARIOS = path.join(ROOT, 'tests', 'fixtures', 'e2e');
@@ -92,6 +92,11 @@ async function poll(page, spec) {
     const results = checkPage(await page.evaluate(() => document.body.innerText), spec);
     for (const selector of spec.forbid_selectors ?? [])
       results.push({ check: `no ${selector} element`, failures: (await page.locator(selector).count()) ? [`page has a ${selector} element`] : [] });
+    for (const entry of spec.expect_values ?? []) { // exactly one control; none or several (or one gone before its read) is a failure the next round retries
+      const loc = page.locator(entry.selector), count = await loc.count(), check = `value of ${JSON.stringify(entry.selector)}`;
+      results.push({ check, failures: count !== 1 ? [`${check}: ${count ? `${count} elements match` : 'no element matches'}`]
+        : await loc.inputValue({ timeout: 1000 }).then(value => checkValue(value, entry), () => [`${check}: not readable as a form value`]) });
+    }
     if (results.every(r => !r.failures.length) || Date.now() > deadline) return results;
     await new Promise(resolve => setTimeout(resolve, 200));
   }
