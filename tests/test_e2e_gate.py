@@ -413,7 +413,17 @@ class E2ESourceGuardTests(unittest.TestCase):
             "Guild:", "Guild sharing: Not shared", "Your addon list: 3 addons on this PC",
             "Source: your guild sharing status, age Unknown, and your collection on this PC, age Unknown."],
             "absent": ["Testa Shaman", "Testi Ghost", "couldn't be read", "isn't loaded", ".json"]}])
-        self.assertEqual([p.parent.name for p in SCENARIOS if any("expect_values" in pg for pg in engine.load_scenario(p)["pages"])], ["coach-context", "coach-copy-prompt"])
+        page = engine.load_scenario(FIXTURES / "coach-shared-log" / "scenario.json")["pages"][0]  # no library, so no game: the collection is not loaded, never empty
+        self.assertEqual(page["expect_values"], [{"selector": "textarea[aria-label='Coach prompt']", "contains": [
+            "Character: Testo Druid", "Professions: Tailoring 150", "Source: your profession skills file, 3 h old.",
+            "Cooldowns: Unknown (your cooldowns file has nothing saved for this character).", "Source: your profession cooldowns file, 1 h old.",
+            "Raid readiness: Unknown (your raid readiness file has nothing saved for this character).", "Source: your raid readiness file, 3 h old.",
+            "Your addons: Unknown (your collection isn't loaded).", "Source: your collection on this PC (not loaded), age Unknown.",
+            "Guild:", "Guild sharing: Not shared", "Your addon list: Unknown (your collection isn't loaded)",
+            "Source: your guild sharing status, age Unknown, and your collection on this PC (not loaded), age Unknown."],
+            "absent": ["Testa Shaman", "Testi Ghost", "couldn't be read", "none in your collection", "addons on this PC", ".json"]}])
+        self.assertEqual([p.parent.name for p in SCENARIOS if any("expect_values" in pg for pg in engine.load_scenario(p)["pages"])],
+                         ["coach-context", "coach-copy-prompt", "coach-shared-log"])
 
     def test_package_json_adds_one_script_and_one_exact_dependency(self):
         package = json.loads((ROOT / "tools" / "desktop" / "package.json").read_text(encoding="utf-8"))
