@@ -178,8 +178,13 @@ it('the default transport is coachChatSend: after the record, the shell gets exa
     .toEqual([true, { instructions: A.chat_request.instructions, first_input: A.chat_request.first_input }, 'Done.']);
 });
 
-it('a copy click after a send whose record fails keeps the newer copy\'s quiet; the send still falls back', async () => {
+it('a Copy prompt click while an Ask coach log waits never hides that log\'s failure: nothing is sent and not_logged shows', async () => {
   let fail = (_e: Error) => undefined as void; record.mockImplementationOnce(() => new Promise((_ok, no) => { fail = no; }));
-  card(A, live).onSend(); await flush(); card(A, live).onCopyPrompt(); fail(new Error('disk')); await settle();
-  expect([transport.mock.calls, html(A, live).includes(NOT_LOGGED), card(A, live).result?.status]).toEqual([[], false, 'copy_prompt']);
+  card(A, live).onSend(); await flush(); card(A, live).onCopyPrompt(); await flush(); fail(new Error('disk')); await settle();
+  expect([transport.mock.calls, copy.mock.calls, html(A, live).includes(`<p class="notice" role="status">${NOT_LOGGED}</p>`), card(A, live).result?.status, card(A, live).busy])
+    .toEqual([[], [[A.copy_text]], true, 'copy_prompt', false]);
+  copy.mockRejectedValueOnce(new Error('denied')); card(A, live).onCopyPrompt(); await settle(); // a later copy failure shows beside it, never instead
+  expect([FAILED, NOT_LOGGED].map(note => html(A, live).includes(`<p class="notice" role="status">${note}</p>`))).toEqual([true, true]);
+  card(A, live).onSend(); await settle(); // the next ask clears it once its own log succeeds
+  expect([html(A, live).includes(NOT_LOGGED), transport.mock.calls.length, card(A, live).result?.status]).toEqual([false, 1, 'answered']);
 });

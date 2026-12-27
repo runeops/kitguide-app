@@ -19,7 +19,7 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
   context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (entry: SharedEntry) => Promise<unknown>; signedIn?: boolean; signin?: ReactNode };
 
 // Today: one character's coach prompt, read-only, from the profession skills file. The shown text is the preview and the
-// Copy click is the only thing that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
+// Copy click (and, signed in, the card's Ask coach) is all that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
 // The chosen character is an index in file order (the first by default); the copy result keeps the text it copied, so it
 // only shows while that same prompt is on screen. With a context, "Include guild data" (on by default, kept only while the
 // page is open) adds or leaves out the Guild section. The banner lists failedReads, the classifier the prompt sections use,
@@ -51,7 +51,8 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
     const wrote = new Promise(resolve => resolve(write(text))); wrote.then(() => setCopied({ text, ok: true }), () => setCopied({ text, ok: false }));
     inCopyOrder(wrote, () => made && record?.(sharedEntryFromTurn(made)).catch(() => { if (click === order.click) setUnrecorded(true); })); };
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
-    <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
+    <p className="subtitle">{signedIn ? 'Ask your coach in the app with your ChatGPT sign-in, or copy the prompt to paste into another chatbot. Nothing is sent until you ask.'
+      : 'Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.'}</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
       <details><summary>Details</summary>{problem}</details><button onClick={onRetry}>Try again</button></div>
       : view === null ? <p role="status">Reading your profession skills file.</p>

@@ -241,6 +241,12 @@ describe('TodayPage', () => {
     const canSend = (signedIn?: boolean) => { hooks.state = []; return (find(shown({ view: FULL, record, ...(signedIn === undefined ? {} : { signedIn }) }), CoachTodayChat)[0].props as { canSend?: boolean }).canSend; };
     expect([canSend(), canSend(false), canSend(true), request.mock.calls, record.mock.calls]).toEqual([false, false, true, [], []]);
   });
+  it('S5: the subtitle tells a signed-in player Ask coach sends in the app; signed out it stays the copy-only line', () => {
+    const subtitle = (signedIn?: boolean) => { hooks.state = []; return markup({ view: null, ...(signedIn === undefined ? {} : { signedIn }) }).match(/<p class="subtitle">[^<]*<\/p>/)?.[0]; };
+    expect([subtitle(), subtitle(false), subtitle(true)]).toEqual([HEAD.slice(HEAD.indexOf('<p ')), HEAD.slice(HEAD.indexOf('<p ')), '<p class="subtitle">Ask your coach in the app '
+      + 'with your ChatGPT sign-in, or copy the prompt to paste into another chatbot. Nothing is sent until you ask.</p>']);
+    expect(subtitle(true)).not.toContain('sends nothing itself');
+  });
   it('C8/T8/C20/C21: reads the four views on open, focus and Try again only, never the tick or a copy; an empty rejection still fails; a late result is ignored', async () => {
     const listeners: Record<string, () => void> = {}, packages = [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }];
     vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
@@ -421,8 +427,8 @@ describe('sources, nav and style', () => {
     // C10: Today and the context builder carry the field name "addons", so the game folder AddOns is matched with its case there.
     // K2: Today may import the log modules, and sharedLog may call request only with the two log actions.
     const logCalls = sharedSource.replace(/request<[^>]*>\('coach_shared_log_(append|view)'/g, '');
-    // S3: Today may name the sign-in block only in its import, the optional prop and its one placement; each exactly once.
-    const page = ["import CoachSignin from './CoachSignin.tsx';", 'signin?: ReactNode', ', signin }', '{signin}', 'signin={<CoachSignin onStatus={setSignedIn} />}']
+    // S3: Today may name the sign-in block only in its import, the optional prop and its one placement, plus the signed-in subtitle; each exactly once.
+    const page = ["import CoachSignin from './CoachSignin.tsx';", 'signin?: ReactNode', ', signin }', '{signin}', 'signin={<CoachSignin onStatus={setSignedIn} />}', 'with your ChatGPT sign-in,']
       .reduce((rest, part) => rest.split(part).length === 2 ? rest.replace(part, '') : `${rest} sign-in part not found once`, pageSource);
     for (const source of [page, contextSource, logCalls, sharedViewSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);
