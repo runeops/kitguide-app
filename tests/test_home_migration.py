@@ -234,10 +234,13 @@ class ClosedTableTests(unittest.TestCase):
             if want != "migrated":
                 self.assertEqual(snap(scope), before)
     def test_V_an_empty_blank_relative_or_wrong_typed_path_is_failed_and_touches_nothing(self):  # rows V1-V8
+        cwd = os.getcwd(); os.chdir(self.root); self.addCleanup(os.chdir, cwd)  # a relative path that got through shows in snap()
         for row, old, new in (("V1", "", self.new), ("V2", "  ", self.new), ("V3", f"{self.old}\0x", self.new), ("V4", "old-id", self.new),
-                              ("V5", None, self.new), ("V5-int", 7, self.new), ("V5-bytes", os.fsencode(self.old), self.new),
+                              ("V5", None, self.new), ("V5-int", 7, self.new), ("V5-bytes", os.fsencode(self.old), self.new), ("V5-list", ["x"], self.new),
                               ("V6", self.old, ""), ("V6-none", self.old, None), ("V6-blank", self.old, "  "), ("V6-nul", self.old, f"{self.new}\0x"),
                               ("V6-relative", self.old, "new-id"), ("V6-int", self.old, 7),
+                              ("V6-bytes", self.old, os.fsencode(self.new)), ("V6-list", self.old, ["x"]),  # every V1-V5 form on new too
+                              ("V6-blank3", self.old, "   "), ("V6-rel-nested", self.old, "rel/new"), ("V6-123", self.old, 123), ("V6-b", self.old, b"x"),
                               ("V7-root", self.root.anchor, self.new), ("V7-root-new", self.old, self.root.anchor), ("V8-verbatim", "\\\\?\\" + str(self.old), self.new), ("V8-new", self.old, "\\\\?\\" + str(self.new))):
             self.check(row, old, new, "failed")
         self.assertFalse(self.new.exists())
