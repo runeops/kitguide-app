@@ -18,10 +18,10 @@ FIXTURE = {"desktop.json": b"{}", "libraries/a.json": b"[1]", "libraries/b.json"
            STARTED: b"stale", DONE: b"stale"}
 
 def snap(root):
-    """(sha256 of every file, mtime_ns of every file and folder) by relative path: any write or new entry shows."""
+    """(sha256 of every file, mtime_ns of every file and folder, root itself as ".") by relative path: any write or new entry shows."""
     found = sorted(Path(root).rglob("*"))
     return ({p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in found if p.is_file()},
-            {p.relative_to(root).as_posix(): p.stat().st_mtime_ns for p in found})
+            {p.relative_to(root).as_posix(): p.stat().st_mtime_ns for p in [Path(root), *found]})
 
 tree = lambda root: snap(root)[0]
 
@@ -230,9 +230,21 @@ class ClosedTableTests(unittest.TestCase):
             before = snap(scope)
             self.assertEqual(hm.plan(old, new), None if want == "migrated" else Outcome(want))
             self.assertEqual(snap(scope), before)
-            self.assertEqual(migrate_home(old, new).status, want)
-            if want != "migrated":
-                self.assertEqual(snap(scope), before)
+            got = migrate_home(old, new)
+            if want == "migrated":
+                self.assertEqual(got.status, want)
+            else:  # the whole Outcome, so a stray files count shows too
+                self.assertEqual((got, snap(scope)), (Outcome(want), before))
+    def test_snap_sees_the_root_folder_itself_but_tree_does_not(self):
+        before = snap(self.root); os.utime(self.root, ns=(10**18, 10**18))  # 100 ns steps, as NTFS keeps
+        self.assertEqual((before[1]["."] != 10**18, snap(self.root)[1]["."], snap(self.root)[0], "." in tree(self.root)), (True, 10**18, before[0], False))
+    def test_check_pins_the_whole_outcome_not_only_the_status(self):
+        probe = ClosedTableTests("test_O_no_old_folder_or_only_skipped_names_is_nothing_to_migrate_and_a_non_folder_is_failed")
+        probe.setUp(); self.addCleanup(probe.doCleanups)  # not run by a runner, so a failed subTest raises here
+        (probe.root / "plain").write_bytes(b"own")
+        with patch(f"{__name__}.migrate_home", lambda old, new: Outcome("conflict", 1)), self.assertRaises(AssertionError):
+            probe.check("files", probe.old, probe.root / "plain", "conflict")
+        probe.check("files-0", probe.old, probe.root / "plain", "conflict")
     def test_V_an_empty_blank_relative_or_wrong_typed_path_is_failed_and_touches_nothing(self):  # rows V1-V8
         cwd = os.getcwd(); os.chdir(self.root); self.addCleanup(os.chdir, cwd)  # a relative path that got through shows in snap()
         for row, old, new in (("V1", "", self.new), ("V2", "  ", self.new), ("V3", f"{self.old}\0x", self.new), ("V4", "old-id", self.new),
