@@ -342,6 +342,16 @@ describe('What Kitguide shared', () => {
     click(); await flush(); click(); await flush(); const waiting = record.mock.calls.length; fail(); await flush(); // W4/W5: the first record fails after the second click
     expect([waiting, record.mock.calls.length, markup(props()).includes("couldn't record"), markup(props()).includes(COPIED)]).toEqual([3, 4, false, true]);
   });
+  it('W6/C2: a card Copy prompt after a page Copy whose copy is still pending records after it, in click order', async () => {
+    const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>), props = () => ({ view: FULL, record }), answers: (() => void)[] = [];
+    copy.mockImplementation(() => new Promise<void>(resolve => answers.push(resolve))); find(shown(props()), 'button')[0].props.onClick!();
+    find(shown(props()), 'select')[0].props.onChange!({ target: { value: '1' } }); const page = shown(props()); // hooks.at now follows TodayView's slots
+    const chat = find(page, CoachTodayChat)[0] as unknown as ReactElement<Parameters<typeof CoachTodayChat>[0]>;
+    (CoachTodayChat(chat.props) as ReactElement<{ children: ReactElement<{ onCopyPrompt: () => void }>[] }>).props.children[0].props.onCopyPrompt(); // the card, first in the fragment
+    answers[1](); await flush(); const early = [...record.mock.calls]; answers[0](); await flush();
+    expect([copy.mock.calls.length, early, record.mock.calls]).toEqual([2, [], [[entryOf(FULL, shaman)], [sharedEntryFromTurn(chat.props.turn)]]]);
+    expect(chat.props.turn.pack.character).toBe('Testo Druid');
+  });
   it('P1: builds one diagnosed PreparedTurn per render (the plain turn, then with findings), shows and copies its copy_text byte for byte as coachPrompt, and records its entry (no context, guild on and off, failed reads, trimmed)', async () => {
     const huge = view([{ ...shaman, professions: Array.from({ length: 900 }, (_, i) => ({ name: `Testcraft ${i}`, skill: 1, max: 300 })) }]), spy = vi.mocked(prepareTodayTurn);
     const record = vi.fn((_entry: SharedEntry) => Promise.resolve() as Promise<unknown>);

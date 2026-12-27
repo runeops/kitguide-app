@@ -8,7 +8,7 @@ const hooks = vi.hoisted(() => ({ state: [] as unknown[], at: 0, effects: [] as 
 vi.mock('react', async real => ({ ...(await real<object>()), useEffect: (fn: () => () => void) => { hooks.effects.push(fn); },
   useState: (init: unknown) => { const i = hooks.at++; if (!(i in hooks.state)) hooks.state[i] = init;
     return [hooks.state[i], (next: unknown) => { hooks.state[i] = typeof next === 'function' ? (next as (old: unknown) => unknown)(hooks.state[i]) : next; }]; } }));
-import CoachTodayChat from './CoachTodayChat.tsx';
+import CoachTodayChat, { inCopyOrder } from './CoachTodayChat.tsx';
 import CoachChatCard, { type CoachChatCardProps } from './CoachChatCard.tsx';
 import source from './CoachTodayChat.tsx?raw';
 import { prepareDiagnosedTodayTurn } from './coachPreDiagnosis';
@@ -79,6 +79,22 @@ it('a turn change resets the card, also back to the first turn; a late result fo
   card(A); const stop = hooks.effects[hooks.effects.length - 1](); stop(); card(A).onLocalFindings(); await flush();
   expect(card(A).result).toBeNull();
   expect(request).not.toHaveBeenCalled();
+});
+
+it('a finding that copy_text leaves out (the skills file just past 24 hours on a focus reread) resets the card; a later re-render of that turn keeps it', async () => {
+  const day = Date.parse('2026-12-08T15:00:00Z'), [fresh, stale, again] = [0, 1000, 2000].map(ms => prepareDiagnosedTodayTurn(VIEW, druid, day + ms));
+  const stales = (turn: PreparedTurn) => turn.pack.pre_diagnosis.some(item => item.id === 'skills-stale');
+  expect([fresh.pack.pack_id === stale.pack.pack_id, stales(fresh), stales(stale), stale.pack.built_at === again.pack.built_at]).toEqual([true, false, true, false]);
+  card(fresh).onLocalFindings(); await flush();
+  expect([card(fresh).result?.status, card(stale).result, card(stale).state.turn]).toEqual(['local_findings', null, stale]);
+  card(stale).onLocalFindings(); await flush();
+  expect(card(again).result?.findings.map(item => item.id)).toEqual(stale.pack.pre_diagnosis.map(item => item.id));
+});
+
+it('a card copy that settles first still records after an earlier click whose copy is pending, on the page\'s one chain', async () => {
+  let settle = () => undefined as void; inCopyOrder(new Promise<void>(resolve => { settle = resolve; }), () => record(sharedEntryFromTurn(B))); // the page's earlier click
+  card(A).onCopyPrompt(); await flush(); const early = [...record.mock.calls]; settle(); await flush();
+  expect([early, record.mock.calls]).toEqual([[], [[sharedEntryFromTurn(B)], [sharedEntryFromTurn(A)]]]);
 });
 
 it('source: no transport, IPC, network, timer, storage or raw HTML; the card is mounted with canSend false', () => {

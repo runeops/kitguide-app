@@ -13,7 +13,7 @@ import { failedReads, type CoachContext, type Packages, type Read } from './coac
 import { appendShared, loadSharedLog, type SharedEntry, type SharedView } from './sharedLog.ts';
 import SharedLog from './SharedLog.tsx';
 import CoachSignin from './CoachSignin.tsx';
-import CoachTodayChat from './CoachTodayChat.tsx';
+import CoachTodayChat, { inCopyOrder } from './CoachTodayChat.tsx';
 
 type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
   context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (entry: SharedEntry) => Promise<unknown>; signin?: ReactNode };
@@ -29,8 +29,8 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // The turn is the diagnosed one: its local findings (pack.pre_diagnosis, never in copy_text) show read-only, as plain text, below Copy.
 // The Coach chat card for the same turn follows them; in-app send is closed there (CoachTodayChat).
 // Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
-// one chain, so records keep click order. reread is the open page's log read, run after each record settles.
-const order = { click: 0, copies: Promise.resolve() as Promise<unknown>, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
+// one copy chain (inCopyOrder, which the card's Copy prompt joins too), so records keep click order. reread is the open page's log read, run after each record settles.
+const order = { click: 0, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
 export function TodayView({ view, error, onRetry, now = Date.now(), copy, context, log, record, signin }: TodayProps) {
   const [chosen, setChosen] = useState(0);
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
@@ -48,7 +48,7 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
   // Each click takes its record slot before its copy settles, so records keep click order; only the latest click's failure shows.
   const onCopy = () => { const click = ++order.click, text = prompt, made = turn; setUnrecorded(false);
     const wrote = new Promise(resolve => resolve(write(text))); wrote.then(() => setCopied({ text, ok: true }), () => setCopied({ text, ok: false }));
-    order.copies = order.copies.then(() => wrote).then(() => made && record?.(sharedEntryFromTurn(made)).catch(() => { if (click === order.click) setUnrecorded(true); }), () => undefined); };
+    inCopyOrder(wrote, () => made && record?.(sharedEntryFromTurn(made)).catch(() => { if (click === order.click) setUnrecorded(true); })); };
   return <section className="today roster"><div className="eyebrow">Coach</div><h1>Today</h1>
     <p className="subtitle">Copy a coach prompt for one character and paste it into ChatGPT or another chatbot. Kitguide sends nothing itself.</p>
     {problem ? <div className="notice error" role="alert"><p>Couldn't read your profession skills file. The coach prompt isn't shown. Try again.</p>
