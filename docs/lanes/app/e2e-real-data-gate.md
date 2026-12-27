@@ -41,7 +41,7 @@ Slice APP-e2e-real-data-gate-v1. Every App slice passes this gate before it land
   `{"file": "inbox/<name>"}` for the scenario's own file. A path is relative with `/` only; each part is letters,
   digits, `.`, `_` or `-`, begins and ends with a letter or digit, and is no Windows device name. `source_path` in
   `tests/e2e/engine.py` is the one function that checks this, before any file is read.
-- `pages`: `{"id", "nav", "wait_for", "expect", "forbid_selectors"?, "fixtureless"?}`. `nav` is the nav button
+- `pages`: `{"id", "nav", "wait_for", "expect", "forbid_selectors"?, "fixtureless"?, "expect_values"?}`. `nav` is the nav button
   label; `wait_for` must appear on the page; `forbid_selectors` must match no element. `expect` is never empty, and
   one of its `contains` lines or rows (not the `wait_for` text) must hold a value one of its traces names. Only a
   scenario with an empty inbox may mark a page `"fixtureless": true` instead (its exact empty-state sentences).
@@ -64,6 +64,15 @@ whole line, never part of one, and each list must appear in the listed (saved) o
 by lower-cased substring, a pattern with the `i` flag. A failure quotes the rule, never the page text. The baseline
 puts them on the Polestar block: `%`, the check marks U+2713, U+2714 and U+2705, done, remaining, progress, and N/M
 counts (`\d+\s*/\s*\d+`, `\d+\s+of\s+\d+`).
+
+`expect_values` checks form controls, whose value the page text leaves out. Each entry has keys `selector` (a
+non-blank string), `contains` and `absent` (lists of strings, both optional), and no other key. The selector must
+match exactly one element (`count === 1`); none or several is a failure, retried in the same poll loop. The value is
+read with `inputValue()` (a failure if it is not a form control) and normalised like the page text. `contains` lines
+must each equal a whole line, in the listed order; `absent` is case-insensitive by lower-cased substring (no
+`absent_regex`); and the value must not show `NaN`, `undefined`, `[object Object]` or `null` as a word. A failure
+reads `value of "<selector>": ...` and quotes only the selector and the expected string or rule, never the value.
+`coach-copy-prompt` uses it on the Coach prompt textarea.
 
 Every inbox file must be accepted on its own: copied alone into an empty folder under its inbox name, the real reader
 of its JSON `format` (a key of `FORMATS` in the test) returns found true and no error. `validate()` checks every entry and refuses an
