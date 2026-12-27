@@ -97,6 +97,14 @@ it('a card copy that settles first still records after an earlier click whose co
   expect([early, record.mock.calls]).toEqual([[], [[sharedEntryFromTurn(B)], [sharedEntryFromTurn(A)]]]);
 });
 
+it('only the latest click\'s failure shows: an earlier copy or record that fails after a later click has started shows nothing', async () => {
+  const answers: [() => void, (e: Error) => void][] = []; copy.mockImplementation(() => new Promise<void>((ok, no) => { answers.push([ok, no]); }));
+  card(A).onCopyPrompt(); card(A).onCopyPrompt(); answers[1][0](); await flush(); answers[0][1](new Error('late')); await flush(); await flush();
+  let fail = (_e: Error) => undefined as void; record.mockImplementationOnce(() => new Promise((_ok, no) => { fail = no; })); copy.mockReset().mockResolvedValue(undefined);
+  card(A).onCopyPrompt(); await flush(); card(A).onCopyPrompt(); fail(new Error('disk')); await flush(); await flush();
+  expect([html(A).includes(FAILED), html(A).includes(UNRECORDED), record.mock.calls.length]).toEqual([false, false, 3]);
+});
+
 it('source: no transport, IPC, network, timer, storage or raw HTML; the card is mounted with canSend false', () => {
   expect(source).not.toMatch(/coachChatSend|\.\/api|request\(|invoke|fetch|XMLHttpRequest|WebSocket|setTimeout|setInterval|localStorage|sessionStorage|innerHTML|useRef/);
   expect([source.match(/canSend=\{[^}]*\}/g), source.match(/<CoachChatCard\b/g)?.length]).toEqual([['canSend={false}'], 1]);

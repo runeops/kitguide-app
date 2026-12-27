@@ -209,6 +209,19 @@ describe('TodayView', () => {
     expect([chat.length, chat[0].props.turn.copy_text === find(page, 'textarea')[0].props.value, chat[0].props.copy, chat[0].props.record]).toEqual([1, true, copy, record]);
     expect([request.mock.calls, copy.mock.calls, record.mock.calls]).toEqual([[], [], []]);
   });
+  it('C3: a reread with the same facts and a switch between identical rows reset the card and its turn; a notice or log re-render keeps it', async () => {
+    const twins = view([druid, druid]), log = { view: { entries: [], skipped: 0, older: false }, error: null }, same = { view: twins, context: CTX };
+    type Card = { onLocalFindings: () => void; result: { status: string } | null; state: { turn: { pack: object } } };
+    const card = (props: Props) => { const chat = (find(shown(props), CoachTodayChat)[0] as unknown as ReactElement<Parameters<typeof CoachTodayChat>[0]>).props;
+      return [chat.turn, (CoachTodayChat(chat) as ReactElement<{ children: ReactElement<Card>[] }>).props.children[0].props] as const; };
+    const found = async (props: Props) => { card(props)[1].onLocalFindings(); await flush(); return card(props)[1].result?.status; };
+    expect(await found(same)).toBe('local_findings'); find(shown(same), 'button')[0].props.onClick!(); await flush(); // the page's Copy: a notice
+    expect([markup(same).includes(COPIED), card({ ...same, log })[1].result?.status]).toEqual([true, 'local_findings']); // and a log update
+    for (const reread of [{ view: { ...twins }, context: CTX }, { view: twins, context: { ...CTX, cooldowns: { ...CTX.cooldowns } } }, same]) { // focus rereads
+      const [turn, after] = card(reread); expect([after.result, after.state.turn === turn]).toEqual([null, true]); expect(await found(reread)).toBe('local_findings'); }
+    const before = card(same)[1].state.turn; find(shown(same), 'select')[0].props.onChange!({ target: { value: '1' } }); const [turn, after] = card(same);
+    expect([JSON.stringify(turn.pack) === JSON.stringify(before.pack), after.result, after.state.turn === turn, request.mock.calls]).toEqual([true, null, true, []]);
+  });
 });
 describe('TodayPage', () => {
   it('S2: keeps TodayView as its root and passes the sign-in block, which sends nothing until it mounts itself', () => {

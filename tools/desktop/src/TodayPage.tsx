@@ -27,7 +27,8 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // One PreparedTurn per render: the box shows its copy_text, Copy writes it, and only a successful copy is recorded, as the
 // entry of the turn the click captured (from its manifest, never read back out of the text); a failed record keeps Copied and adds a notice.
 // The turn is the diagnosed one: its local findings (pack.pre_diagnosis, never in copy_text) show read-only, as plain text, below Copy.
-// The Coach chat card for the same turn follows them; in-app send is closed there (CoachTodayChat).
+// The Coach chat card for the same turn follows them; in-app send is closed there (CoachTodayChat). Its resetKey is this
+// render's reads and choices, so a new read or another character resets it and a notice or log re-render does not.
 // Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
 // one copy chain (inCopyOrder, which the card's Copy prompt joins too), so records keep click order. reread is the open page's log read, run after each record settles.
 const order = { click: 0, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
@@ -70,7 +71,8 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
         {turn && turn.pack.pre_diagnosis.length > 0 ? <section aria-labelledby="today-findings"><h2 id="today-findings">Local findings</h2><ul>
           {turn.pack.pre_diagnosis.map(item => <li key={item.id}>{`${item.severity === 'warn' ? 'Warning' : 'Note'}: ${item.summary} ${item.fact_ids.map(id => `[${id}]`).join(' ')}`}</li>)}
         </ul></section> : null}
-        {turn ? <CoachTodayChat turn={turn} copy={copy} record={record} /> : null}</>}
+        {turn ? <CoachTodayChat turn={turn} copy={copy} record={record}
+          resetKey={[view, at, guild, context?.cooldowns, context?.raid, context?.addons, context?.sharing]} /> : null}</>}
     {signin}
     {log ? <SharedLog read={log} /> : null}
   </section>;
