@@ -1,7 +1,7 @@
 """Coach is advice only (Ring 1 Coach v1, design item 9): its chat modules render text, never reach the network or the shell on their
 own, and never touch addon install, update, remove, Gate or launch code. Stdlib only: reads source files, runs nothing."""
 from pathlib import Path
-import re, unittest
+import re, tempfile, unittest
 DESKTOP = Path(__file__).resolve().parents[1] / "tools/desktop"
 WEB, SHELL = DESKTOP / "src", DESKTOP / "src-tauri/src"
 CHAT = ("CoachChatCard.tsx", "CoachTodayChat.tsx", "coachTurnController.ts", "coachCitations.ts", "coachPack.ts",
@@ -33,6 +33,10 @@ def target(spec):  # a relative specifier as a src-relative module name without 
     path = path.with_suffix("") if path.suffix in (".ts", ".tsx") else path
     return path.relative_to(WEB.resolve()).as_posix() if path.is_relative_to(WEB.resolve()) else path.as_posix()
 
+def discover(root=WEB):  # root-relative POSIX paths, never p.name, so a nested file with a listed basename cannot hide
+    return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file() and p.name.lower().startswith("coach")
+            and p.suffix in (".ts", ".tsx") and ".test." not in p.name}
+
 def importers(module):
     return {name for name in CHAT if module in {target(s) for s in specifiers(code(WEB / name))}}
 
@@ -40,10 +44,22 @@ class CoachAdviceOnlySource(unittest.TestCase):
     def test_every_coach_chat_module_exists_and_none_is_unguarded(self):
         for name in CHAT:
             self.assertTrue((WEB / name).is_file(), name)
-        found = {p.name for p in WEB.rglob("*") if p.is_file() and p.name.lower().startswith("coach")
-                 and p.suffix in (".ts", ".tsx") and ".test." not in p.name}
+        found = discover(WEB)
         self.assertEqual(found - SIGNIN, set(CHAT))  # a new Coach module must be added to CHAT (and so to every ban below)
         self.assertEqual(len(CHAT), len(set(CHAT)))
+
+    def test_discovery_keeps_subdirectories_so_listed_basenames_cannot_hide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sub/coachDir").mkdir(parents=True)  # a coach-named directory is not a module
+            for rel in (*CHAT, *SIGNIN, "sub/coachPack.ts", "sub/CoachSignin.tsx", "sub/coachPack.test.ts", "sub/notes.ts"):
+                (root / rel).write_text("export {};\n", encoding="utf-8")
+            found = discover(root)
+            self.assertIn("sub/coachPack.ts", found)  # POSIX '/' on every OS, not reduced to the listed 'coachPack.ts'
+            self.assertIn("sub/CoachSignin.tsx", found - SIGNIN)  # SIGNIN excludes only the top-level sign-in modules
+            self.assertNotIn("sub/coachPack.test.ts", found)
+            self.assertEqual(found - SIGNIN - set(CHAT), {"sub/coachPack.ts", "sub/CoachSignin.tsx"})
+            self.assertNotEqual(found - SIGNIN, set(CHAT))  # so the live guard above would fail on these files
 
     def test_no_module_renders_raw_html_or_evaluates_code(self):
         for name in CHAT:
