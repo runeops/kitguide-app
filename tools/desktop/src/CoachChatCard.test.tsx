@@ -14,7 +14,7 @@ import type { CoachCardState, CoachTurnResult, CoachTurnStatus } from './coachTu
 import type { VerifiedCoachReply } from './coachCitations';
 import type { CoachFinding, PreparedTurn } from './coachPack';
 
-// Synthetic fixtures only: the card never reads inside the turn, so a frozen stand-in is enough.
+// Synthetic fixtures only. TURN is an empty frozen stand-in, so the card finds no manifest facts to expand there.
 const TURN = Object.freeze({}) as unknown as PreparedTurn;
 const card = (over: Partial<CoachCardState> = {}): CoachCardState => Object.freeze({ turn: TURN, follow_ups_used: 0, initial_sent: false, sent_pack_ids: Object.freeze([]), ...over });
 const SENT = card({ initial_sent: true, follow_ups_used: 1, sent_pack_ids: Object.freeze(['pack-1']) });
@@ -26,6 +26,13 @@ const result = (status: CoachTurnStatus, over: Partial<CoachTurnResult> = {}): C
 const cites = (badge: VerifiedCoachReply['badge'], valid: string[], unknown: string[]): VerifiedCoachReply => Object.freeze({ citedFactIds: [...valid, ...unknown],
   validFactIds: valid, unknownFactIds: unknown, totalCitations: valid.length + unknown.length, unknownCount: unknown.length,
   hasCitations: valid.length + unknown.length > 0, allCitationsValid: unknown.length === 0 && valid.length > 0, badge });
+const turnWith = (facts: unknown, sources: unknown) => Object.freeze({ pack: Object.freeze({ manifest: Object.freeze({ facts, sources }) }) }) as unknown as PreparedTurn;
+// Manifest order differs from cited order; junk entries, a duplicate fact and a duplicate source group are ignored (first wins).
+const RICH = turnWith(Object.freeze([null, 7, { id: 5 }, { id: 'S1', group: 'skills', origin: 'own_addon', observed_at: '2026-12-01T10:00:00.000Z' },
+  { id: 'C2', group: 'cooldowns', origin: 'own_addon', observed_at: null }, { id: 'R3', group: 'raid_readiness', origin: 'app_local', observed_at: '' },
+  { id: 'S1', group: 'guild', origin: 'guild_core', observed_at: 'later' }]), Object.freeze([{ group: 'skills', line: 'Source: Steward export' },
+  { group: 'cooldowns', line: 'Source: Cooldown tracker' }, { group: 'skills', line: 'Source: second skills line' }, null]));
+const verifiedView = (turn: PreparedTurn | null, citations: VerifiedCoachReply) => html(props(card({ turn, initial_sent: true }), result('answered', { answer: 'Fine.', citations })));
 
 const CALLBACKS = ['onSend', 'onConfirmRepeat', 'onFollowUp', 'onCopyPrompt', 'onLocalFindings'] as const;
 type Props = CoachChatCardProps & Record<(typeof CALLBACKS)[number], ReturnType<typeof vi.fn>>;
@@ -105,6 +112,36 @@ it('the citation summary follows the badge: verified IDs, a warning naming unkno
   expect(view(null)).not.toMatch(/Citations checked|cited|cites/);
 });
 
+it('verified citations with manifest facts add an Inspect cited facts list: id, group, source line and observed_at (or Unknown), in cited order once each', () => {
+  expect(verifiedView(RICH, cites('verified', ['C2', 'S1', 'R3', 'S1', 'A9'], []))).toContain('<p><span class="badge">Citations checked</span> Facts cited: C2, S1, R3, S1, A9</p>'
+    + '<details><summary>Inspect cited facts</summary><ul><li><strong>C2</strong> cooldowns - Source: Cooldown tracker <small>Observed: Unknown</small></li>'
+    + '<li><strong>S1</strong> skills - Source: Steward export <small>Observed: 2026-12-01T10:00:00.000Z</small></li>'
+    + '<li><strong>R3</strong> raid_readiness <small>Observed: Unknown</small></li></ul></details>'); // no source for its group; A9 is not in the manifest
+});
+
+it('verified citations omit the details when there is no turn, no manifest, no fact list or no cited fact in it', () => {
+  const summary = '<p><span class="badge">Citations checked</span> Facts cited: S1</p>';
+  for (const turn of [null, TURN, turnWith('S1', []), turnWith(Object.freeze([{ id: 'G4', group: 'guild', origin: 'guild_core', observed_at: null }]), Object.freeze([]))]) {
+    const page = verifiedView(turn, cites('verified', ['S1'], []));
+    expect([page.includes(summary), page.includes('<details'), page.includes('Inspect')]).toEqual([true, false, false]);
+  }
+});
+
+it('unknown, unverified and no_citations replies render exactly as without manifest facts, with no details', () => {
+  for (const citations of [cites('unverified', ['S1'], ['G9']), cites('verified', ['S1'], ['G9']), cites('unverified', [], []), cites('no_citations', [], [])]) {
+    const page = verifiedView(RICH, citations);
+    expect([page === verifiedView(TURN, citations), page.includes('<details')]).toEqual([true, false]);
+  }
+});
+
+it('a source line or observed_at holding HTML is rendered as escaped text, never as HTML', () => {
+  const turn = turnWith(Object.freeze([{ id: 'S1', group: 'skills', origin: 'own_addon', observed_at: '<b>2026</b> & "soon"' }]),
+    Object.freeze([{ group: 'skills', line: 'Source: <script>alert(1)</script>' }]));
+  const page = verifiedView(turn, cites('verified', ['S1'], []));
+  expect(page).toContain('<li><strong>S1</strong> skills - Source: &lt;script&gt;alert(1)&lt;/script&gt; <small>Observed: &lt;b&gt;2026&lt;/b&gt; &amp; &quot;soon&quot;</small></li>');
+  expect(/<script|<b>/.test(page)).toBe(false);
+});
+
 it('copy_prompt shows its message as status (alert for a failure) and highlights Copy prompt; Copy prompt shows whenever a turn exists', () => {
   const p = props(SENT, result('copy_prompt'));
   expect([labels(p), html(p).includes('<p class="notice" role="status">Message for copy_prompt.</p>')]).toEqual([['Ask follow-up', 'Copy prompt (primary)', 'Show local findings'], true]);
@@ -134,13 +171,14 @@ it('busy (prop or status) disables send, follow-up and confirm, shows a status w
 
 it('every button is type="button" and every class is an existing one', () => {
   const views = [props(card(), null, { canSend: false }), props(SENT, result('copy_prompt', { reason: 'auth', findings: FINDINGS })), props(SENT, result('repeat_warning'), { busy: true }),
-    props(SENT, result('answered', { answer: 'Ok.', citations: cites('unverified', [], ['fact.ghost']) })), props(SENT, result('answered', { answer: 'Ok.', citations: cites('verified', ['fact.level'], []) }))];
+    props(SENT, result('answered', { answer: 'Ok.', citations: cites('unverified', [], ['fact.ghost']) })), props(SENT, result('answered', { answer: 'Ok.', citations: cites('verified', ['fact.level'], []) })),
+    props(card({ turn: RICH, initial_sent: true }), result('answered', { answer: 'Ok.', citations: cites('verified', ['S1', 'C2'], []) }))];
   const all = views.map(html).join('');
   expect(new Set(all.match(/class="[^"]*"/g))).toEqual(new Set(['primary', 'notice', 'notice error', 'badge'].map(name => `class="${name}"`)));
   expect([all.match(/<button(?! type="button")/g), views.flatMap(buttons).every(el => el.props.type === 'button')]).toEqual([null, true]);
 });
 
-it('dark and pure: no IPC, clipboard, network, timer, storage, clock, effect or raw HTML; nothing else imports or mounts the card', () => {
+it('pure: no IPC, clipboard, network, timer, storage, clock, effect or raw HTML; only the Today mount imports and mounts the card', () => {
   expect(source).not.toMatch(/dangerouslySetInnerHTML|innerHTML|request\(|\.\/api|clipboard|fetch|XMLHttpRequest|setTimeout|setInterval|localStorage|sessionStorage|\bDate\b|useEffect|useRef|useLayoutEffect|@tauri-apps|invoke|console\./);
   expect(source.match(/from '[^']*'/g)).toEqual(["from 'react'", "from './coachTurnController'", "from './coachCitations'"]);
   const others = (readdirSync(new URL('./', import.meta.url)) as string[]).filter(f => /\.tsx?$/.test(f) && !f.startsWith('CoachChatCard'));
