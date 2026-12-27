@@ -28,21 +28,23 @@ beforeEach(() => { invoke.mockReset(); hooks.effects = []; hooks.setState = vi.f
 
 describe('normalizeUpdatePayload: the one validation point', () => {
   it.each([
-    [{ version: '0.7.0', notes: 'Faster checks.', pub_date: '2026-12-27 10:00:00.0 +00:00:00' }, payload('0.7.0', 'Faster checks.', '2026-12-27 10:00:00.0 +00:00:00')],
-    [{ version: ' 1.2.3-beta.1 ', notes: '  \n ', pub_date: '' }, payload('1.2.3-beta.1')],
-    [{ version: '1.2.3', notes: 'a\u0007b\r\nc\u202e\u0085', pub_date: 7, extra: '<script>' }, payload('1.2.3', 'ab\nc')],
-    [{ version: '1.2.3', notes: ['x'], pub_date: '2026-01-01\n00:00' }, payload('1.2.3')],
-    [{ version: '999999.0.0', notes: 7, pub_date: 'd'.repeat(64) }, payload('999999.0.0', null, 'd'.repeat(64))],
-    [{ version: '1.0.0', pub_date: 'd'.repeat(65) }, payload('1.0.0')],
-    [Object.assign(Object.create(null), { version: '1.0.0' }), payload('1.0.0')],
+    [{ version: '0.7.0', notes: 'Faster checks.', pub_date: '2026-12-27T10:00:00Z' }, payload('0.7.0', 'Faster checks.', '2026-12-27T10:00:00Z')],
+    [{ version: ' 1.2.3-beta.1 ' }, payload('1.2.3-beta.1')], [{ version: '1.2.3', notes: null, pub_date: null, extra: '<script>' }, payload('1.2.3')],
+    [{ version: '1.2.3', notes: ' a\r\nb ', pub_date: ' 2028-02-29T23:59:59.123456789+05:30 ' }, payload('1.2.3', 'a\nb', '2028-02-29T23:59:59.123456789+05:30')],
+    [{ version: '999999.0.0', notes: 'y'.repeat(400), pub_date: '2026-12-27T00:00:00-08:00' }, payload('999999.0.0', 'y'.repeat(400), '2026-12-27T00:00:00-08:00')],
+    [{ version: '1.0.0', notes: '\u{1F600}'.repeat(400) }, payload('1.0.0', '\u{1F600}'.repeat(400))], [Object.assign(Object.create(null), { version: '1.0.0' }), payload('1.0.0')],
   ])('keeps only validated fields: %j', (raw, expected) => {
     const out = normalizeUpdatePayload(raw); expect(out).toStrictEqual(expected); expect(out).not.toBe(raw); expect(Object.keys(out ?? {})).toEqual(['version', 'notes', 'pub_date']);
   });
-  it('bounds oversized notes to 400 characters ending with an ellipsis, never splitting a character', () => {
-    expect(normalizeUpdatePayload({ version: '1.0.0', notes: 'x'.repeat(10_000) })?.notes).toBe(`${'x'.repeat(399)}…`);
-    expect(Array.from(normalizeUpdatePayload({ version: '1.0.0', notes: '\u{1F600}'.repeat(500) })?.notes ?? '')).toEqual([...Array(399).fill('\u{1F600}'), '…']);
-    expect(normalizeUpdatePayload({ version: '1.0.0', notes: 'y'.repeat(400) })?.notes).toBe('y'.repeat(400));
-  });
+  it.each([...['', '   ', '\n', 'x'.repeat(401), '\u{1F600}'.repeat(401), ` ${'x'.repeat(400)}`, 'x'.repeat(100_000), 7, true, ['x'], [, ,], {}, new String('x'),
+    'a\u0007b', 'a\tb', 'a\rb', 'a\u0000', 'a\u202eb', 'a\u0085b', '\ud800x'].map(notes => ({ notes })),
+  ...['', ' ', 'd'.repeat(65), '2'.repeat(100_000), 0, 1766829600, true, ['2026-12-27T10:00:00Z'], {}, new Date(), '2026-12-27 10:00:00.0 +00:00:00', '2026-12-27',
+    '2026-12-27T10:00:00', '2026-12-27t10:00:00z', '2026-13-01T00:00:00Z', '2026-02-30T00:00:00Z', '2027-02-29T00:00:00Z', '2026-12-27T24:00:00Z', '2026-12-27T10:60:00Z',
+    '2026-12-27T10:00:60Z', '2026-12-27T10:00:00+24:00', '2026-12-27T10:00:00+0530', '0099-12-27T10:00:00Z', '+2026-12-27T10:00:00Z', 'x2026-12-27T10:00:00Z',
+    '2026-12-27T10:00:00Zjunk', '2026-12-27\nT10:00:00Z', '2026-12-27T10:00:00\u0000Z', `2026-12-27T10:00:00.${'1'.repeat(10)}Z`].map(pub_date => ({ pub_date }))])(
+    'a present but malformed, blank or oversized notes or pub_date fails the whole reply closed: %j', field => {
+      expect(normalizeUpdatePayload({ version: '1.0.0', notes: 'n', pub_date: '2026-12-27T10:00:00Z', ...field })).toBeNull();
+    });
   it.each([null, undefined, 7, '1.2.3', true, [], ['1.2.3'], [, ,], Object.assign(['x'], { version: '1.2.3' }), new Date(), Object.create({ version: '1.2.3' }), {},
     ...['', '   ', '\t', 1.2, {}, null, 'v1.2.3', '1.2', '1.2.3.4', '1.2.3x', 'x1.2.3', '../1.2.3', '1.2.3-', '1.2.3-a b', '1.2.3+build', '1.2\u0000.3', '\uff11.2.3',
       '1234567.0.0', '9'.repeat(10_000), `1.2.3-${'a'.repeat(33)}`].map(version => ({ version, notes: 'n' }))])('fails closed to null: %j', raw => expect(normalizeUpdatePayload(raw)).toBeNull());

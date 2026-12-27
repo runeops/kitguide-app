@@ -11,7 +11,8 @@ for the Tauri updater. It documents steps; it creates no release, tag or branch.
 - #3 is wired: `tools/app_release/manifest_builder.py` builds the manifest, and the App checks once in the
   background at startup (not while a stopped data move shows). A newer release shows a notice the player can
   dismiss for the session; nothing downloads or installs until they click Install update, then the App restarts.
-  A failed check stays silent.
+  A failed check stays silent. Keep the manifest notes to 400 characters or fewer: the notice refuses longer notes
+  and then shows nothing (the builder allows more).
 - That flow is unproven live: N2 and N3 still wait for the app ID flip and the first signed release.
 - No release exists yet. The first signed release comes after the app ID flip (the App's identifier change). Don't
   sign or publish a release before then.

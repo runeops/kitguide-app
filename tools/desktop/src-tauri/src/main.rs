@@ -364,11 +364,20 @@ fn build_update_info(version: &str, notes: Option<&str>, pub_date: Option<&str>)
     Some(UpdateInfo { version: version.to_owned(), notes: text(notes), pub_date: text(pub_date) })
 }
 
+/// pub_date as RFC 3339 in UTC, the form the manifest writes and the notice accepts (time's Display form is not RFC 3339).
+fn utc_stamp(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> Option<String> {
+    (1000..=9999).contains(&year).then(|| format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"))
+}
+
 /// The notice's one startup check. It only asks: the plugin's default rule offers a release only when it is newer.
 #[tauri::command]
 async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
     let found = app.updater().map_err(|e| format!("Update check failed: {e}"))?.check().await.map_err(|e| format!("Update check failed: {e}"))?;
-    let info = found.as_ref().and_then(|update| build_update_info(&update.version, update.body.as_deref(), update.date.map(|date| date.to_string()).as_deref()));
+    let info = found.as_ref().and_then(|update| {
+        let date = match update.date { None => None, Some(date) => Some(date.checked_to_utc() // a date it can't write is no update
+            .and_then(|u| utc_stamp(u.year(), u.month().into(), u.day(), u.hour(), u.minute(), u.second()))?) };
+        build_update_info(&update.version, update.body.as_deref(), date.as_deref())
+    });
     let state = app.state::<UpdateState>();
     *state.pending.lock().await = if info.is_some() { found } else { None };
     Ok(info)
@@ -471,6 +480,10 @@ mod tests {
         let huge = "9".repeat(65);
         for version in ["", "   ", "\t\n", huge.as_str()] { assert_eq!(build_update_info(version, Some("x"), None), None); }
         assert_eq!(serde_json::to_value(build_update_info("1.0.0", None, Some("2026-12-27"))).unwrap(), json!({"version": "1.0.0", "notes": null, "pub_date": "2026-12-27"}));
+    }
+    #[test] fn pub_date_is_written_as_rfc3339_utc_and_an_unwritable_year_is_none() {
+        assert_eq!(utc_stamp(2026, 2, 3, 4, 5, 6).as_deref(), Some("2026-02-03T04:05:06Z"));
+        for year in [-1, 0, 999, 10000] { assert_eq!(utc_stamp(year, 1, 1, 0, 0, 0), None); }
     }
     #[test] fn one_install_at_a_time_and_the_slot_frees_on_drop_even_after_a_panic() {
         let flag = AtomicBool::new(false);
