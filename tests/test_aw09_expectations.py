@@ -46,7 +46,7 @@ class ScanRootTests(RunTest):  # finding 1, row (b)
     def test_swapped_nested_or_relocated_roots_fail(self):
         swapped = {**ROOTS, "app_local": ROOTS["local_addonwell"], "local_addonwell": ROOTS["app_local"]}
         nested = {**ROOTS, "roaming_addonwell": ROOTS["app_roaming"] + "\\Kitguide"}
-        for roots in (swapped, nested, {**ROOTS, "app_roaming": FRIEND + "\\AppData\\Local\\io.addonwell.desktop"},
+        for roots in (swapped, nested, {**ROOTS, "app_roaming": FRIEND + "\\AppData\\Local\\io.kitguide.desktop"},
                       {**ROOTS, "local_addonwell": "C:\\Users\\builder\\AppData\\Local\\Kitguide"},
                       {**ROOTS, "app_roaming": FRIEND + "\\AppData\\Roaming\\IO~1"}):
             with self.subTest(roots=roots):
@@ -70,7 +70,7 @@ class ScanRootTests(RunTest):  # finding 1, row (b)
         self.assertIn("evidence_contradicts_receipt", codes(verdict))
         self.assertIn("roots", details(verdict, "evidence_contradicts_receipt"))
         moved = {"roaming_data_path": "E:\\Redirected\\friend\\Roaming"}  # a redirected roaming folder is fine when scanned
-        roots = {**ROOTS, "app_roaming": "E:\\Redirected\\friend\\Roaming\\io.addonwell.desktop",
+        roots = {**ROOTS, "app_roaming": "E:\\Redirected\\friend\\Roaming\\io.kitguide.desktop",
                  "roaming_addonwell": "E:\\Redirected\\friend\\Roaming\\Kitguide"}
         self.assertEqual(self.scan_verdict(scan_artifact(roots=roots, **moved), lambda r: r["recipient"].update(moved))["gate"], "passed")
         self.assertContradicts(self.scan_verdict(scan_artifact(**moved), lambda r: r["recipient"].update(moved)), "roots")
@@ -79,7 +79,7 @@ class ScanRootTests(RunTest):  # finding 1, row (b)
         local = RECIPIENT["local_data_path"]
         for nested in ({"roaming_data_path": local + "\\Other"},
                        {"local_data_path": RECIPIENT["roaming_data_path"] + "\\Other",
-                        "home_path": RECIPIENT["roaming_data_path"] + "\\Other\\io.addonwell.desktop"}):
+                        "home_path": RECIPIENT["roaming_data_path"] + "\\Other\\io.kitguide.desktop"}):
             with self.subTest(nested=nested):
                 identity = {**RECIPIENT, **nested}
                 roots = {label: wa.ntpath.join(identity[key], name) for label, (key, name) in wa.ROOT_FOLDERS.items()}

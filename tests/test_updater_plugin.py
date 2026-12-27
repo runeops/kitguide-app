@@ -80,7 +80,7 @@ class ConfigAndCapabilityStayTight(unittest.TestCase):
         raw = text("tauri.conf.json")
         for forbidden in ("createUpdaterArtifacts", "dangerous", "allowDowngrades", "allow-downgrades"):
             self.assertNotIn(forbidden, raw)
-        self.assertEqual(config["identifier"], "io.addonwell.desktop")
+        self.assertEqual(config["identifier"], "io.kitguide.desktop")
 
     def test_the_webview_csp_is_unchanged(self):  # the plugin fetches from Rust; the webview gains no host
         csp = json.loads(text("tauri.conf.json"))["app"]["security"]["csp"]
