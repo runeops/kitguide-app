@@ -10,7 +10,8 @@ const PRIVACY = 'Kitguide opens ChatGPT in your browser to sign in. It keeps onl
 // shell, any answer it can't trust) shows nothing, so Today is unchanged. One action at a time: the buttons are disabled and a
 // click while one is in flight sends nothing. A result after unmount or after a newer run is dropped; each mount sets alive
 // again, so a StrictMode remount keeps its own read. A DELETE or SAVE error re-reads status inside the same action.
-export default function CoachSignin() {
+// onStatus (optional) hears whether the shown status is signed_in each time it changes; Today opens in-app send on it.
+export default function CoachSignin({ onStatus }: { onStatus?: (signedIn: boolean) => void } = {}) {
   const [view, setView] = useState<Signin>(null);
   const [busy, setBusy] = useState<SigninAction | ''>('');
   const guard = useRef({ alive: false, run: 0, busy: false });
@@ -19,6 +20,7 @@ export default function CoachSignin() {
     void send(action).then(async outcome => { const note = recheck(outcome), status = note ? await send('coach_signin_status') : null;
       if (!g.alive || mine !== g.run) return; g.busy = false; setBusy(''); setView(old => status ? reread(note, status) : next(action, old, outcome)); }); };
   useEffect(() => { const g = guard.current; g.alive = true; g.busy = false; run('coach_signin_status'); return () => { g.alive = false; }; }, []);
+  useEffect(() => { onStatus?.(view?.shown === 'signed_in'); }, [view, onStatus]);
   if (view === null) return null;
   const { shown, note, alert } = view;
   const button = (label: string, action: SigninAction, className?: string) => <button className={className} disabled={busy !== ''} onClick={() => run(action)}>{label}</button>;

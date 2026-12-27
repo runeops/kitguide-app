@@ -39,7 +39,7 @@ const FULL = view([shaman, druid, ghost]); // file order, not sorted
 const retry = vi.fn(), copy = vi.fn();
 type Context = Omit<CoachContext, 'guild'>;
 type Props = { view: SkillsView | null; error?: string; copy?: (text: string) => Promise<unknown>; context?: Context; log?: { view: SharedView | null; error: string | null };
-  record?: (entry: SharedEntry) => Promise<unknown>; signin?: ReactNode };
+  record?: (entry: SharedEntry) => Promise<unknown>; signedIn?: boolean; signin?: ReactNode };
 const entryOf = (v: SkillsView, who: SkillsCharacter, context?: CoachContext) => sharedEntryFromTurn(prepareTodayTurn(v, who, NOW, context)); // what a copy of that prompt records
 const SHARING: GuildSharing = { state: 'off', reason: null, source: null, observed_at: null, received_at: null, expires_at: null };
 const CTX: Context = { cooldowns: { view: null, error: null }, raid: { view: null, error: null }, addons: [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }], sharing: { view: SHARING, error: null } };
@@ -225,8 +225,21 @@ describe('TodayView', () => {
 });
 describe('TodayPage', () => {
   it('S2: keeps TodayView as its root and passes the sign-in block, which sends nothing until it mounts itself', () => {
-    const page = TodayPage({ packages: null }) as ReactElement<{ signin?: ReactElement }>;
-    expect([page.type, page.props.signin?.type, page.props.signin?.props, request.mock.calls]).toEqual([TodayView, CoachSignin, {}, []]);
+    const page = TodayPage({ packages: null }) as ReactElement<{ signin?: ReactElement<{ onStatus?: unknown }> }>;
+    expect([page.type, page.props.signin?.type, Object.keys(page.props.signin?.props ?? {}), typeof page.props.signin?.props.onStatus, request.mock.calls])
+      .toEqual([TodayView, CoachSignin, ['onStatus'], 'function', []]);
+  });
+  it('S4: CoachSignin reports signed in only for signed_in; TodayPage carries it into TodayView and the card\'s canSend (false until then); nothing is sent or recorded', () => {
+    const onStatus = vi.fn();
+    for (const shown of [null, 'signed_out', 'sign_in_again', 'unknown', 'signed_in'] as const) {
+      hooks.state = [shown && { shown, note: '', alert: false }]; hooks.at = 0; hooks.effects = []; CoachSignin({ onStatus }); hooks.effects[1](); } // [0] is the mount read
+    expect([onStatus.mock.calls, request.mock.calls]).toEqual([[[false], [false], [false], [false], [true]], []]);
+    hooks.state = []; hooks.ref = null; type Page = ReactElement<{ signedIn: boolean; signin: ReactElement<{ onStatus: (on: boolean) => void }> }>;
+    const page = () => { hooks.at = 0; return TodayPage({ packages: null }) as Page; }, record = vi.fn();
+    const was = page().props.signedIn; page().props.signin.props.onStatus(true); const now = page().props.signedIn; page().props.signin.props.onStatus(false);
+    expect([was, now, page().props.signedIn]).toEqual([false, true, false]);
+    const canSend = (signedIn?: boolean) => { hooks.state = []; return (find(shown({ view: FULL, record, ...(signedIn === undefined ? {} : { signedIn }) }), CoachTodayChat)[0].props as { canSend?: boolean }).canSend; };
+    expect([canSend(), canSend(false), canSend(true), request.mock.calls, record.mock.calls]).toEqual([false, false, true, [], []]);
   });
   it('C8/T8/C20/C21: reads the four views on open, focus and Try again only, never the tick or a copy; an empty rejection still fails; a late result is ignored', async () => {
     const listeners: Record<string, () => void> = {}, packages = [{ id: 'a', name: 'GoldfixMaps', version: '2.1.0' }];
@@ -409,7 +422,7 @@ describe('sources, nav and style', () => {
     // K2: Today may import the log modules, and sharedLog may call request only with the two log actions.
     const logCalls = sharedSource.replace(/request<[^>]*>\('coach_shared_log_(append|view)'/g, '');
     // S3: Today may name the sign-in block only in its import, the optional prop and its one placement; each exactly once.
-    const page = ["import CoachSignin from './CoachSignin.tsx';", 'signin?: ReactNode', ', signin }', '{signin}', 'signin={<CoachSignin />}']
+    const page = ["import CoachSignin from './CoachSignin.tsx';", 'signin?: ReactNode', ', signin }', '{signin}', 'signin={<CoachSignin onStatus={setSignedIn} />}']
       .reduce((rest, part) => rest.split(part).length === 2 ? rest.replace(part, '') : `${rest} sign-in part not found once`, pageSource);
     for (const source of [page, contextSource, logCalls, sharedViewSource]) expect([source.match(new RegExp(`${banned.source.replace('AddOns|', '')}|_tick|tickSharing|refreshSharing|useGuildSharing|sign.?in|token|#[0-9a-f]{3,8}\\b|\\b(rgba?|hsla?)\\(`, 'i')), source.match(/AddOns|Interface\\/)]).toEqual([null, null]);
     expect(pageSource.match(/clipboard|writeText/g)).toEqual(['clipboard', 'writeText']);

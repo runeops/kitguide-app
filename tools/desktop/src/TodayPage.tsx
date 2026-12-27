@@ -16,7 +16,7 @@ import CoachSignin from './CoachSignin.tsx';
 import CoachTodayChat, { inCopyOrder } from './CoachTodayChat.tsx';
 
 type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void; now?: number; copy?: (text: string) => Promise<unknown>;
-  context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (entry: SharedEntry) => Promise<unknown>; signin?: ReactNode };
+  context?: Omit<CoachContext, 'guild'>; log?: Read<SharedView>; record?: (entry: SharedEntry) => Promise<unknown>; signedIn?: boolean; signin?: ReactNode };
 
 // Today: one character's coach prompt, read-only, from the profession skills file. The shown text is the preview and the
 // Copy click is the only thing that leaves the page: nothing is copied, sent or saved on open, focus, a change or a retry.
@@ -27,12 +27,12 @@ type TodayProps = { view: SkillsView | null; error: string; onRetry: () => void;
 // One PreparedTurn per render: the box shows its copy_text, Copy writes it, and only a successful copy is recorded, as the
 // entry of the turn the click captured (from its manifest, never read back out of the text); a failed record keeps Copied and adds a notice.
 // The turn is the diagnosed one: its local findings (pack.pre_diagnosis, never in copy_text) show read-only, as plain text, below Copy.
-// The Coach chat card for the same turn follows them; in-app send is closed there (CoachTodayChat). Its resetKey is this
+// The Coach chat card for the same turn follows them; its in-app send opens only while signedIn (the ChatGPT block reports it). Its resetKey is this
 // render's reads and choices, so a new read or another character resets it and a notice or log re-render does not.
 // Module scope, not state: leaving Today and coming back remounts the page, yet clicks on both sides share one counter and
 // one copy chain (inCopyOrder, which the card's Copy prompt joins too), so records keep click order. reread is the open page's log read, run after each record settles.
 const order = { click: 0, records: Promise.resolve() as Promise<unknown>, reread: () => {} };
-export function TodayView({ view, error, onRetry, now = Date.now(), copy, context, log, record, signin }: TodayProps) {
+export function TodayView({ view, error, onRetry, now = Date.now(), copy, context, log, record, signedIn = false, signin }: TodayProps) {
   const [chosen, setChosen] = useState(0);
   const [copied, setCopied] = useState<{ text: string; ok: boolean } | null>(null);
   const [guild, setGuild] = useState(true);
@@ -71,7 +71,7 @@ export function TodayView({ view, error, onRetry, now = Date.now(), copy, contex
         {turn && turn.pack.pre_diagnosis.length > 0 ? <section aria-labelledby="today-findings"><h2 id="today-findings">Local findings</h2><ul>
           {turn.pack.pre_diagnosis.map(item => <li key={item.id}>{`${item.severity === 'warn' ? 'Warning' : 'Note'}: ${item.summary} ${item.fact_ids.map(id => `[${id}]`).join(' ')}`}</li>)}
         </ul></section> : null}
-        {turn ? <CoachTodayChat turn={turn} copy={copy} record={record}
+        {turn ? <CoachTodayChat turn={turn} copy={copy} record={record} canSend={signedIn}
           resetKey={[view, at, guild, context?.cooldowns, context?.raid, context?.addons, context?.sharing]} /> : null}</>}
     {signin}
     {log ? <SharedLog read={log} /> : null}
@@ -92,6 +92,7 @@ export default function TodayPage({ packages }: { packages: Packages | null }) {
   const [reads, setReads] = useState<Reads>({ skills: NONE, cooldowns: NONE, raid: NONE, sharing: NONE });
   const [log, setLog] = useState<Read<SharedView>>(NONE);
   const [queue] = useState({ read: 0 });
+  const [signedIn, setSignedIn] = useState(false);
   const alive = useRef(true);
   const readLog = useCallback(() => { const n = ++queue.read, latest = () => alive.current && n === queue.read; // a late older read never wins
     void loadSharedLog().then(view => { if (latest()) setLog({ view, error: null }); }, reason => { if (latest()) setLog({ view: null, error: why(reason) }); }); }, [queue]);
@@ -106,6 +107,6 @@ export default function TodayPage({ packages }: { packages: Packages | null }) {
     window.addEventListener('focus', load);
     return () => { alive.current = false; window.removeEventListener('focus', load); };
   }, [load]);
-  return <TodayView view={reads.skills.view} error={reads.skills.error ?? ''} onRetry={load} log={log} record={record} signin={<CoachSignin />}
+  return <TodayView view={reads.skills.view} error={reads.skills.error ?? ''} onRetry={load} log={log} record={record} signedIn={signedIn} signin={<CoachSignin onStatus={setSignedIn} />}
     context={{ cooldowns: reads.cooldowns, raid: reads.raid, addons: packages, sharing: reads.sharing }} />;
 }
