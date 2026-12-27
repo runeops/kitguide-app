@@ -64,7 +64,13 @@ export function createUpdateNoticeController(call: (command: Command) => Promise
   };
 }
 
-/** Checks once, in the background, after mount; never while suppressed (a stopped app ID move). */
+/** The one suppression rule: no check until the engine's first snapshot has answered (connected), and none while an
+ * app ID move is stopped. Before that answer a stopped move is not known yet, so "not stopped" is never assumed. */
+export function updateCheckSuppressed(connected: boolean, homeStopped: unknown): boolean {
+  return connected !== true || Boolean(homeStopped);
+}
+
+/** Checks once, in the background, after mount; never while suppressed (see updateCheckSuppressed). */
 export function useUpdateNotice(suppressed: boolean) {
   const [state, setState] = useState<UpdateNoticeState>({ status: 'idle' });
   const controller = useRef<UpdateNoticeController | null>(null);

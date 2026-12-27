@@ -10,7 +10,7 @@ import GuildPage from './GuildPage';
 import FeatureEditor from './FeatureEditor';
 import GuildSharingStatus, { useGuildSharing } from './GuildSharingStatus';
 import { HomeMigrationBanner, HomeMigrationNotice } from './HomeMigrationNotice';
-import { UpdateNotice } from './updateNotice';
+import { UpdateNotice, updateCheckSuppressed } from './updateNotice';
 import InboxBanner, { discardStaleDraft, dismissInbox, watchInbox } from './InboxBanner';
 import type { ReviewResult, StaleDraft } from './InboxBanner';
 import { observeJobPoll } from './jobPolling';
@@ -496,7 +496,7 @@ export default function App() {
       <HomeMigrationBanner migration={homeStopped} onRetry={() => void retryHomeMove().then(() => window.location.reload(), reason => setError(String(reason)))} />
       <HomeMigrationNotice migration={data?.migration} />
       <ErrorNotice error={error} onDismiss={() => setError('')}/>
-      <UpdateNotice suppressed={Boolean(homeStopped)} />
+      <UpdateNotice suppressed={updateCheckSuppressed(connected, homeStopped)} />
       {message && <div className="notice success" role="status">{message}</div>}
       <InboxBanner inbox={inbox} error={homeStopped ? '' : inboxError} busy={busy} notes={inboxErrors} onClearNotes={() => setInboxErrors([])} staleDraft={staleDraft} onDiscard={() => staleDraft && void reviewInbox(staleDraft.id)} onReview={() => void reviewInbox()} onDismiss={() => void run(() => dismissInbox(inbox), value => { setInbox(value); setInboxError(''); setInboxErrors([]); setStaleDraft(null); })} />
       {data?.installation_state === 'unavailable' && <div className="notice error" role="alert"><strong>WoW installation unavailable.</strong> Showing saved collection and publisher results only. No game folders were checked. {data.startup_error} <button onClick={() => void run(chooseGame)}>Choose installation</button></div>}

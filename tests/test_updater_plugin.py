@@ -88,6 +88,15 @@ class PluginIsRegisteredWithTheDefaultRule(unittest.TestCase):
         self.assertEqual(rust_code("src/main.rs").count("// Default builder"), 0)
         self.assertIn("// Default builder", text("src/main.rs"))
 
+    def test_the_e2e_harness_stubs_every_command_the_notice_calls(self):  # an unstubbed one logs a console error on every page
+        stub = (ROOT / "tests/e2e/run.mjs").read_text(encoding="utf-8").split("function tauriStub()")[1].split("\n}\n")[0]
+        notice = (ROOT / "tools/desktop/src/updateNotice.tsx").read_text(encoding="utf-8")
+        replies = {"check_for_update": "return null;", "install_update": "throw new Error('e2e: no install');"}  # silent, never installs
+        self.assertEqual(sorted(re.findall(r"'(\w+)'", re.search(r"type Command = ([^;]+);", notice).group(1))), sorted(replies))
+        for name, reply in replies.items():
+            self.assertEqual((stub.count(f"'{name}'"), stub.count(f"if (cmd === '{name}') {reply}")), (1, 1), name)
+            self.assertLess(stub.index(f"if (cmd === '{name}')"), stub.index("console.error('unstubbed command: '"), name)
+
 
 class ConfigAndCapabilityStayTight(unittest.TestCase):
     def test_the_capability_adds_only_updater_default(self):

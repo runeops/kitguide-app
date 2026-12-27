@@ -79,6 +79,8 @@ function tauriStub() {
   window.__TAURI_INTERNALS__ = { transformCallback: () => ++callback, unregisterCallback() {}, invoke: async (cmd, args) => {
     if (cmd === 'request') { const reply = await window.__e2eRequest(args.action, args.payload); if ('stopped' in reply) throw reply.stopped; return reply.data; }
     if (cmd === 'retry_home_move') return null; // the shell's guarded command; the harness keeps its engine and does not reload
+    if (cmd === 'check_for_update') return null; // up to date: the startup check stays silent and no update notice shows
+    if (cmd === 'install_update') throw new Error('e2e: no install');
     if (cmd.startsWith('plugin:event|')) return 0;
     console.error('unstubbed command: ' + cmd);
     throw new Error('unstubbed command: ' + cmd);
