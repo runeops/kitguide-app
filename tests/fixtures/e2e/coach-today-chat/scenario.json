@@ -1,0 +1,29 @@
+{
+  "id": "coach-today-chat",
+  "description": "The Today page at noon CT on Mon, Dec 7, copied from coach-signin: the baseline skills and cooldowns files and the vendored raid readiness example, opened with no game selected. Only for this folder, tests/e2e/engine.py answers coach_signin_status like the Windows shell for a signed-in player, so Today shows the signed-in subtitle, the Coach chat card with Ask coach enabled, the Using ChatGPT plan badge with Manage usage and Disconnect, and What Kitguide shared still empty: opening Today sends and logs nothing (D-033, D-036). The gate cannot click, so asking, the log-before-send and citations are proven by vitest.",
+  "provenance": "synthetic", "clock": "2026-12-07T18:00:00Z", "browser_timezone": "Pacific/Kiritimati",
+  "inbox": [
+    {"from": "contract/waypoint-v1/examples/raid-readiness.json", "as": "raid-readiness-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-skills-2026-12-07.json", "as": "profession-skills-2026-12-07.json"},
+    {"from": "tests/fixtures/e2e/baseline/inbox/profession-cooldowns-2026-12-07.json", "as": "profession-cooldowns-2026-12-07.json"}
+  ],
+  "pages": [{
+    "id": "today", "nav": "Today", "wait_for": "Using ChatGPT plan",
+    "forbid_selectors": ["progress", "meter", "[role=progressbar]", "[role=alert]"],
+    "expect": [
+      {"block": ["Ask your coach in the app", "Local findings"],
+       "contains": ["Ask your coach in the app with your ChatGPT sign-in, or copy the prompt to paste into another chatbot. Nothing is sent until you ask.", "Character", "Testo Druid", "Include guild data", "Copy coach prompt"],
+       "absent": ["Copy a coach prompt for one character", "Kitguide sends nothing itself", "Copied.", "Couldn't copy", "couldn't record"],
+       "trace": ["profession-skills-2026-12-07.json#/characters/0/display_name=\"Testo Druid\""]},
+      {"block": ["Local findings", "ChatGPT sign-in"],
+       "contains": ["Local findings", "Coach", "Ask coach", "Copy promptShow local findings"],
+       "absent": ["In-app chat isn't available right now", "Citations checked", "Some cited facts", "still waiting", "Follow-up question", "Send again anyway", "nothing was sent"]},
+      {"block": ["ChatGPT sign-in", "What Kitguide shared"],
+       "contains": ["ChatGPT sign-in", "Using ChatGPT plan Manage usage", "Disconnect"],
+       "absent": ["Sign in with ChatGPT", "Check again", "Finish signing in", "Kitguide opens ChatGPT in your browser", "Couldn't", "Try again"]},
+      {"block": ["What Kitguide shared", null],
+       "contains": ["What Kitguide shared", "Each coach prompt you copy is recorded here, on this PC only.", "Nothing shared yet. After you copy a coach prompt, it is listed here."],
+       "absent": ["In-app chat", "Copied coach prompt", "Reading what Kitguide shared", "Couldn't read what Kitguide shared", "No readable entries"]}
+    ]
+  }]
+}

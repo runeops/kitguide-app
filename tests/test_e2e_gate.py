@@ -323,6 +323,23 @@ class E2EEngineParityTests(unittest.TestCase):
                 Desktop(str(Path(tmp) / "direct"), lambda value: None).request("no_such_action", {})
             self.assertEqual(answers["no_such_action"], {"id": 4, "ok": False, "error": str(shipped.exception)})
 
+    def test_only_the_coach_today_chat_folder_is_signed_in_and_every_other_action_still_reaches_the_engine(self):
+        today = FIXTURES / "coach-today-chat" / "scenario.json"
+        self.assertIn(today, SCENARIOS)
+        self.assertEqual(validate(today), [])
+        source = ENGINE.read_text(encoding="utf-8")
+        self.assertEqual(source.count('{"state": "signed_in"}'), 1)
+        self.assertIn('parent.name == "coach-today-chat":', source.split('{"state": "signed_in"}')[0].splitlines()[-3])  # its guard, two lines above
+        asks, said = "".join(json.dumps({"id": i, "action": a, "payload": {}}) + "\n" for i, a in enumerate(("coach_signin_status", "coach_signin_start"), 1)), {}
+        for folder in ("coach-today-chat", "coach-signin", "coach-shared-log"):
+            with self.subTest(folder), tempfile.TemporaryDirectory() as tmp:  # progress events carry no id
+                out = subprocess.run([sys.executable, "-B", str(ENGINE), "--scenario", str(FIXTURES / folder / "scenario.json"), "--profile", str(Path(tmp) / "p")],
+                                     input=asks, capture_output=True, text=True, encoding="utf-8", cwd=ROOT, timeout=60).stdout
+                said[folder] = [m for m in map(json.loads, out.splitlines()) if "id" in m]
+        self.assertEqual(said["coach-today-chat"], [{"id": 1, "ok": True, "data": {"state": "signed_in"}}, said["coach-shared-log"][1]])
+        self.assertEqual(said["coach-signin"], [{"id": 1, "ok": True, "data": {"state": "signed_out"}}, said["coach-shared-log"][1]])  # its twin is not shadowed
+        self.assertEqual([m["ok"] for m in said["coach-shared-log"]], [False, False])  # any other folder: the engine's own refusal
+
     def test_the_two_home_scenarios_move_a_synthetic_old_folder_inside_the_profile_only(self):
         import desktop_bridge
         for folder, want in (("home-moved", {"ok": True, "migration": {"status": "migrated", "files": 1}}),
