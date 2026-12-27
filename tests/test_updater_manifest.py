@@ -1,0 +1,220 @@
+"""Updater manifest (unified rollout #3): latest.json is built only from checked fields and a verified signature.
+Every key here is a THROWAWAY (os.urandom, made at test time); nothing reads a private key or the network."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tests"))
+from app_release import manifest_builder as mb, updater_config as uc, updater_signature as us  # noqa: E402
+from test_updater_spike import edit_trusted, make_key, make_sig  # noqa: E402
+
+SCRIPT = ROOT / "tools" / "app_release" / "manifest_builder.py"
+RELEASES = "https://github.com/runeops/kitguide-app/releases/"
+URL = RELEASES + "download/v0.7.0/Kitguide-0.7.0-Windows-Preview-setup.exe"
+Str = type("Str", (str,), {})  # a str subclass is refused: only plain strings reach the manifest
+
+
+class Build(unittest.TestCase):
+    def setUp(self):
+        self.seed, self.key_id, self.pub = make_key()
+        self.data = b"Kitguide-Windows-preview " + os.urandom(64)
+        self.sig = make_sig(self.seed, self.key_id, self.data)
+        self.kw = dict(version="0.7.0", pub_date="2026-12-27T15:12:36Z", notes="Fixes.\nCaf\u00e9 \U0001f389",
+                       url=URL, artifact=self.data, signature=self.sig, public_key=self.pub)
+
+    def build(self, **changes):
+        return mb.build_manifest(**{**self.kw, **changes})
+
+    def refused(self, field, **changes):
+        with self.assertRaises(mb.ManifestError) as caught:
+            self.build(**changes)
+        self.assertTrue(str(caught.exception).startswith(field), (changes, str(caught.exception)))
+        return str(caught.exception)
+
+    def test_manifest_is_rebuilt_from_checked_fields(self):
+        manifest = self.build()
+        self.assertEqual(manifest, {"version": "0.7.0", "notes": self.kw["notes"], "pub_date": "2026-12-27T15:12:36Z",
+                                    "platforms": {"windows-x86_64": {"signature": self.sig, "url": URL}}})
+        self.assertIsNot(self.build(), manifest)
+        platform = manifest.pop("platforms")["windows-x86_64"]
+        self.assertEqual({type(v) for v in (*manifest.values(), *platform.values())}, {str})
+        self.assertTrue(issubclass(mb.ManifestError, ValueError))
+
+    def test_each_bad_field_is_refused_by_name(self):
+        bad = {
+            "version": ["", " ", "\n", None, 7, b"0.7.0", Str("0.7.0"), "0.7", "0.7.0.1", "v0.7.0", "01.7.0",
+                        "0.07.0", "0.7.00", "1234567890.0.0", "99999999999999999999.0.0", "0.7.0\n", " 0.7.0",
+                        "0.7.0-beta", "\uff10.7.0", "0.7.0/..", "0.7.-0", "+0.7.0"],
+            "pub_date": ["", " ", None, 1800000000, "2026-12-27", "2026-12-27T15:12:36", "2026-12-27T15:12:36+00:00",
+                         "2026-12-27 15:12:36Z", "2026-02-30T00:00:00Z", "2026-13-01T00:00:00Z", "2026-12-27T24:00:00Z",
+                         "2026-12-27T23:59:60Z", "0000-01-01T00:00:00Z", "2026-1-2T3:4:5Z", "2026-12-27T15:12:36.000Z",
+                         "2026-12-27t15:12:36z", "2026-12-27T15:12:36Z\n", "\uff12026-12-27T15:12:36Z"],
+            "notes": ["", " ", "\n\n", " \t ", None, b"x", Str("x"), "x" * 16385, "a\tb", "a\rb", "a\x00b", "a\x7fb",
+                      "a\x1bb", "\ud800"],
+            "url": ["", " ", None, URL.encode(), URL.replace("https", "http", 1), URL.replace("https", "HTTPS", 1),
+                    *(URL.replace("github.com", h) for h in ("github.com.example.test", "github.com\x40example.test",
+                                                              "u\x40github.com", "github.com:443", "example.test")),
+                    URL.replace("com/", "com:/"), "https://example.test/github.com/runeops/kitguide-app/releases/x.exe",
+                    URL.replace("runeops", "other"), URL.replace("i", "\u0456", 1), "file:///C:/a.exe", RELEASES,
+                    *(URL + tail for tail in ("?x=1", "?", "#x", "#", "/")), RELEASES + "x" * 2048 + ".exe",
+                    *(RELEASES + tail for tail in ("../../x/a.exe", "%2e%2e/a.exe", "a%20b.exe", "..\\a.exe", "./a.exe",
+                                                   "d//a.exe", "a..exe", "a b.exe", "a\t.exe", "a.exe ", "a.zip",
+                                                   ".exe", "a.exe.bak", "a.txt", "d/", "a.EXE.", "\u00e9.exe"))],
+            "artifact": [b"", None, "text", 7],
+            "signature": ["", " ", None, self.sig.encode(), "\u00e9" + self.sig, self.sig + "\n", self.sig[:-8]],
+        }
+        for field, values in bad.items():
+            for value in values:
+                self.refused(field, **{field: value})
+        self.refused("version", version="", url="", signature="")  # the first bad field is the one named
+
+    def test_boundary_values_pass(self):
+        good = {"version": ["0.0.0", "999999999.999999999.999999999", "10.20.30"],
+                "pub_date": ["2028-02-29T23:59:59Z", "1970-01-01T00:00:00Z", "9999-12-31T23:59:59Z"],
+                "notes": ["x", "x" * 16384, " padded \n", "\u00e9\u4e2d\U0001f389"],
+                "url": [RELEASES + tail for tail in ("a.exe", "d/v1/K-1.0.0_x64-setup.nsis.zip", "K.msi", "a~b+c.exe")]}
+        for field, values in good.items():
+            for value in values:
+                manifest = self.build(**{field: value})
+                self.assertEqual(manifest.get(field, manifest["platforms"]["windows-x86_64"]["url"]), value)
+        legacy = make_sig(self.seed, self.key_id, self.data, alg=b"Ed", newline="\r\n")
+        self.assertEqual(self.build(signature=legacy, artifact=bytearray(self.data))["version"], "0.7.0")
+
+    def test_signature_failures_fail_closed(self):
+        cases = [("doesn't match", dict(artifact=bytes([self.data[0] ^ 1]) + self.data[1:])),
+                 ("different key", dict(public_key=make_key()[2])),
+                 ("trusted comment", dict(signature=edit_trusted(self.sig, "artifact", "other"))),
+                 ("algorithm", dict(signature=make_sig(self.seed, self.key_id, self.data, b"XY"))),
+                 ("isn't a Tauri updater signature", dict(signature="not base64!")),
+                 ("public key", dict(public_key="")), ("public key", dict(public_key=None))]
+        for words, changes in cases:
+            self.assertIn(words, self.refused("signature", **changes))
+        self.assertIn("8192", self.refused("signature", signature="A" * 8193))  # capped before verify runs
+        self.assertEqual(self.build()["version"], "0.7.0")  # a failed build leaves nothing behind
+        del self.kw["public_key"]  # the default is the App's pinned key, which refuses a throwaway signature
+        with mock.patch.object(mb.us, "verify", wraps=us.verify) as verify:
+            self.assertIn("4F956AA2048203C9", self.refused("signature"))
+        self.assertEqual(verify.call_args.args[2], uc.PINNED_PUBKEY)
+
+    def test_serialized_json_is_deterministic(self):
+        text = mb.serialize_manifest(self.build())
+        def no_duplicates(pairs):  # noqa: E306
+            self.assertEqual(len(pairs), len(dict(pairs)))
+            return dict(pairs)
+        self.assertEqual(json.loads(text, object_pairs_hook=no_duplicates), self.build())
+        self.assertTrue(text.isascii() and text.endswith("}\n") and "\\u00e9" in text)
+        self.assertEqual(text, json.dumps(self.build(), indent=2, sort_keys=True, ensure_ascii=True) + "\n")
+        self.assertEqual(text, mb.serialize_manifest(self.build()))
+
+
+class Write(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.tmp = Path(holder.name)
+        self.out = self.tmp / "latest.json"
+
+    def test_write_is_atomic_and_repeatable(self):
+        for _ in range(2):
+            mb.write_manifest(self.out, '{"a": 1}\n')
+            self.assertEqual((self.out.read_bytes(), os.listdir(self.tmp)), (b'{"a": 1}\n', ["latest.json"]))
+        with mock.patch.object(mb.os, "fsync", wraps=os.fsync) as fsync, \
+                mock.patch.object(mb.os, "replace", wraps=os.replace) as replace:
+            mb.write_manifest(str(self.out), "{}\n")
+        self.assertEqual((fsync.call_count, replace.call_count, self.out.read_bytes()), (1, 1, b"{}\n"))
+
+    def test_write_refuses_and_keeps_old_file(self):
+        self.out.write_bytes(b"old\n")
+        (self.tmp / "dir").mkdir()
+        for target, payload in ((self.tmp / "dir", "{}\n"), (self.tmp / "missing" / "x.json", "{}\n"), (self.out, {})):
+            with self.assertRaises(mb.ManifestError):
+                mb.write_manifest(target, payload)
+        for broken in ("fsync", "replace"):
+            with mock.patch.object(mb.os, broken, side_effect=OSError("disk full")), self.assertRaises(OSError):
+                mb.write_manifest(self.out, "{}\n")
+            self.assertEqual(sorted(os.listdir(self.tmp)), ["dir", "latest.json"])
+        self.assertEqual(self.out.read_bytes(), b"old\n")
+        link = self.tmp / "link.json"
+        try:
+            link.symlink_to(self.out)
+        except (OSError, NotImplementedError):
+            self.skipTest("this account can't create symlinks")
+        with self.assertRaises(mb.ManifestError):
+            mb.write_manifest(link, "{}\n")
+        self.assertEqual((link.is_symlink(), self.out.read_bytes()), (True, b"old\n"))
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        self.tmp = Path(holder.name)
+        seed, key_id, self.pub = make_key()
+        self.files = {name: self.tmp / name for name in ("a.exe", "a.exe.sig", "k.pub", "notes.md")}
+        self.files["a.exe"].write_bytes(b"installer bytes")
+        self.files["a.exe.sig"].write_text(make_sig(seed, key_id, b"installer bytes") + "\r\n", encoding="ascii")
+        self.files["k.pub"].write_text(self.pub + "\n", encoding="ascii")
+        self.files["notes.md"].write_bytes("\ufeffLine 1\r\nLine 2\r\n".encode("utf-8"))
+        self.args = ["--version", "0.7.0", "--pub-date", "2026-12-27T15:12:36Z", "--url", URL,
+                     "--artifact", str(self.files["a.exe"]), "--signature-file", str(self.files["a.exe.sig"])]
+        self.keyed = [*self.args, "--public-key-file", str(self.files["k.pub"])]
+
+    def main(self, *argv):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(err):
+            try:
+                code = mb.main(list(argv))
+            except SystemExit as exit:
+                code = exit.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_cli_both_forms(self):
+        out = self.tmp / "latest.json"
+        tail = [*self.keyed, "--notes-file", str(self.files["notes.md"]), "--output", str(out)]
+        for command in ([str(SCRIPT)], ["-m", "tools.app_release.manifest_builder"]):
+            done = subprocess.run([sys.executable, "-B", *command, *tail], cwd=ROOT, capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr), (0, ""), command)
+            self.assertEqual(json.loads(out.read_text(encoding="ascii"))["notes"], "Line 1\nLine 2")
+        code, stdout, _ = self.main(*self.keyed, "--notes", "Fixes.")
+        self.assertEqual((code, json.loads(stdout)["platforms"]["windows-x86_64"]["url"]), (0, URL))
+
+    def test_cli_failures_exit_codes(self):
+        (self.tmp / "dir").mkdir()
+        notes = ["--notes", "Fixes."]
+        cases = [(1, [*self.args, *notes]), (1, [*self.keyed, "--notes", " "]), (1, [*self.keyed, "--notes", "x\ty"]),
+                 (1, ["--version", "v0.7.0", *self.keyed[2:], *notes]), (2, self.keyed), (2, notes),
+                 (2, [*self.keyed, *notes, "--notes-file", str(self.files["notes.md"])]),
+                 *((2, [*self.keyed, "--notes-file", str(self.tmp / name)]) for name in ("missing.md", "dir")),
+                 *((2, [*self.keyed, *notes, "--output", str(self.tmp / name)]) for name in ("dir", "missing/x.json"))]
+        for code, argv in cases:
+            got, out, err = self.main(*argv)
+            self.assertEqual((got, out, err.count("\n")), (code, "", 1), argv)
+            self.assertNotIn(self.pub, err)
+        link = self.tmp / "link.sig"
+        with contextlib.suppress(OSError, NotImplementedError):  # Windows without the symlink privilege: not made
+            link.symlink_to(self.files["a.exe.sig"])
+            self.assertEqual(self.main(*[str(link) if a.endswith(".sig") else a for a in self.keyed], *notes)[0], 2)
+        self.files["a.exe"].write_bytes(b"installer byteS")
+        self.assertEqual(self.main(*self.keyed, *notes)[0], 1)
+        self.files["a.exe"].unlink()
+        self.files["a.exe"].mkdir()
+        self.assertEqual(self.main(*self.keyed, *notes)[0], 2)
+
+    def test_source_reads_no_secret_and_calls_no_network(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        pattern = r"os\.environ|getenv|TAURI_SIGNING|expanduser|home\(\)|\bimport (subprocess|socket|urllib|http)\b"
+        self.assertIsNone(re.search(pattern, source))
+
+
+if __name__ == "__main__":
+    unittest.main()
