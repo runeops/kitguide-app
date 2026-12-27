@@ -1,12 +1,6 @@
-"""Build the Tauri updater manifest (latest.json) offline (unified rollout #3).
-
-`build_manifest` checks every field and the installer's signature against the pinned updater PUBLIC key, then builds
-a fresh manifest from the checked values only: one windows-x86_64 platform whose download address is this repo's
-GitHub Releases. It never reads a private key, a password or a setting, and it never downloads or uploads anything.
-
-Usage: python tools/app_release/manifest_builder.py --help. Prints the manifest (or writes it atomically to --output)
-and exits 0; exits 1 when a field or the signature is refused, 2 on a usage error or an unreadable or unwritable file.
-"""
+"""Build the Tauri updater latest.json offline (unified rollout #3): every field and the installer's signature (vs the
+pinned updater PUBLIC key) is checked, then a fresh windows-x86_64 manifest is built from the checked values only. No
+private key, password, setting or network. CLI: --help; exits 0, 1 if refused, 2 on usage or file/stream errors."""
 from __future__ import annotations
 
 import argparse
@@ -24,8 +18,7 @@ if _TOOLS not in sys.path:  # run as a script or with -m; tests and other tools 
     sys.path.insert(0, _TOOLS)
 from app_release import updater_config as uc, updater_signature as us  # noqa: E402
 
-PLATFORM = "windows-x86_64"
-MAX_NOTES, MAX_URL, MAX_SIGNATURE = 16384, 2048, 8192
+PLATFORM, MAX_NOTES, MAX_URL, MAX_SIGNATURE = "windows-x86_64", 16384, 2048, 8192
 SUFFIXES, RELEASES = (".exe", ".msi", ".nsis.zip"), f"https://{uc.ALLOWED_HOST}{uc.ALLOWED_PATH}"
 _VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
 _DATE, _DATE_FORMAT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"), "%Y-%m-%dT%H:%M:%SZ"
@@ -83,8 +76,7 @@ def serialize_manifest(manifest) -> str:
 def write_manifest(path, payload) -> None:
     """Replace `path` with `payload` atomically (sibling temp, fsync, os.replace); on failure `path` is untouched."""
     path = Path(path)
-    if type(payload) is not str:
-        raise ManifestError("payload must be the serialized manifest text")
+    _refuse_unless(type(payload) is str, "payload must be the serialized manifest text")
     if path.is_symlink() or (path.exists() and not path.is_file()) or not path.parent.is_dir():
         raise ManifestError(f"output {path} must be a plain file (new or existing) in an existing folder, not a link")
     fd, temp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
@@ -107,14 +99,28 @@ def _read(label, name, limit=-1):
         raise OSError(f"{label} {name} is not a plain file")
     with open(path, "rb") as handle:
         raw = handle.read(limit + 1 if limit >= 0 else -1)
-    if 0 <= limit < len(raw):
-        raise ManifestError(f"{label} {name} is larger than {limit} bytes")
+    _refuse_unless(limit < 0 or len(raw) <= limit, f"{label} {name} is larger than {limit} bytes")
     return raw
+
+
+def _emit(code, text, stream="stderr"):
+    """Write text and flush, never raising; returns `code`, or 2 (said on stderr) if stdout is missing/closed/broken."""
+    try:
+        getattr(sys, stream).write(text)
+        getattr(sys, stream).flush()
+    except (OSError, ValueError, AttributeError) as error:  # ValueError: closed, or the text can't be encoded
+        setattr(sys, stream, None)  # so the flush at exit skips the broken stream rather than exiting 120
+        return _emit(2, f"Couldn't print to standard output: {error!r}.\n") if stream == "stdout" else code
+    return code
 
 
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(2, f"Usage error: {message}. Run with --help for the options.\n")
+
+    def _print_message(self, message, file=None):  # --help and usage errors use the same never-raise writer
+        if message and _emit(0, message, "stdout" if file is sys.stdout else "stderr"):
+            self.exit(2)
 
 
 def main(argv=None) -> int:
@@ -137,22 +143,17 @@ def main(argv=None) -> int:
                                   artifact=_read("the artifact", args.artifact), signature=signature.strip(),
                                   public_key=key)
     except OSError as error:
-        print(f"Couldn't read an input file: {error}. Nothing was written.", file=sys.stderr)
-        return 2
+        return _emit(2, f"Couldn't read an input file: {error}. Nothing was written.\n")
     except ValueError as error:  # ManifestError, or a notes file that isn't UTF-8
-        print(f"Refused: {error}. Nothing was written.", file=sys.stderr)
-        return 1
+        return _emit(1, f"Refused: {error}. Nothing was written.\n")
     payload = serialize_manifest(manifest)
     if args.output is None:
-        sys.stdout.write(payload)
-        return 0
+        return _emit(0, payload, "stdout")
     try:
         write_manifest(args.output, payload)
     except (OSError, ManifestError) as error:
-        print(f"Couldn't write the manifest: {error}. Nothing was changed.", file=sys.stderr)
-        return 2
-    print(f"Wrote the {PLATFORM} manifest for version {manifest['version']} to {args.output}.")
-    return 0
+        return _emit(2, f"Couldn't write the manifest: {error}. Nothing was changed.\n")
+    return _emit(0, f"Wrote the {PLATFORM} manifest for version {manifest['version']} to {args.output}.\n", "stdout")
 
 
 if __name__ == "__main__":

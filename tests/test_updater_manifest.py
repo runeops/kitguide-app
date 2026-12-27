@@ -45,10 +45,9 @@ class Build(unittest.TestCase):
         manifest = self.build()
         self.assertEqual(manifest, {"version": "0.7.0", "notes": self.kw["notes"], "pub_date": "2026-12-27T15:12:36Z",
                                     "platforms": {"windows-x86_64": {"signature": self.sig, "url": URL}}})
-        self.assertIsNot(self.build(), manifest)
+        self.assertTrue(self.build() is not manifest and issubclass(mb.ManifestError, ValueError))
         platform = manifest.pop("platforms")["windows-x86_64"]
         self.assertEqual({type(v) for v in (*manifest.values(), *platform.values())}, {str})
-        self.assertTrue(issubclass(mb.ManifestError, ValueError))
 
     def test_each_bad_field_is_refused_by_name(self):
         bad = {
@@ -73,9 +72,8 @@ class Build(unittest.TestCase):
             "artifact": [b"", None, "text", 7],
             "signature": ["", " ", None, self.sig.encode(), "\u00e9" + self.sig, self.sig + "\n", self.sig[:-8]],
         }
-        for field, values in bad.items():
-            for value in values:
-                self.refused(field, **{field: value})
+        for field, value in ((field, value) for field, values in bad.items() for value in values):
+            self.refused(field, **{field: value})
         self.refused("version", version="", url="", signature="")  # the first bad field is the one named
 
     def test_boundary_values_pass(self):
@@ -83,10 +81,9 @@ class Build(unittest.TestCase):
                 "pub_date": ["2028-02-29T23:59:59Z", "1970-01-01T00:00:00Z", "9999-12-31T23:59:59Z"],
                 "notes": ["x", "x" * 16384, " padded \n", "\u00e9\u4e2d\U0001f389"],
                 "url": [RELEASES + tail for tail in ("a.exe", "d/v1/K-1.0.0_x64-setup.nsis.zip", "K.msi", "a~b+c.exe")]}
-        for field, values in good.items():
-            for value in values:
-                manifest = self.build(**{field: value})
-                self.assertEqual(manifest.get(field, manifest["platforms"]["windows-x86_64"]["url"]), value)
+        for field, value in ((field, value) for field, values in good.items() for value in values):
+            manifest = self.build(**{field: value})
+            self.assertEqual(manifest.get(field, manifest["platforms"]["windows-x86_64"]["url"]), value)
         legacy = make_sig(self.seed, self.key_id, self.data, alg=b"Ed", newline="\r\n")
         self.assertEqual(self.build(signature=legacy, artifact=bytearray(self.data))["version"], "0.7.0")
 
@@ -108,9 +105,7 @@ class Build(unittest.TestCase):
 
     def test_serialized_json_is_deterministic(self):
         text = mb.serialize_manifest(self.build())
-        def no_duplicates(pairs):  # noqa: E306
-            self.assertEqual(len(pairs), len(dict(pairs)))
-            return dict(pairs)
+        no_duplicates = lambda pairs: self.assertEqual(len(pairs), len(dict(pairs))) or dict(pairs)  # noqa: E731
         self.assertEqual(json.loads(text, object_pairs_hook=no_duplicates), self.build())
         self.assertTrue(text.isascii() and text.endswith("}\n") and "\\u00e9" in text)
         self.assertEqual(text, json.dumps(self.build(), indent=2, sort_keys=True, ensure_ascii=True) + "\n")
@@ -119,9 +114,7 @@ class Build(unittest.TestCase):
 
 class Write(unittest.TestCase):
     def setUp(self):
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        self.tmp = Path(holder.name)
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.out = self.tmp / "latest.json"
 
     def test_write_is_atomic_and_repeatable(self):
@@ -137,8 +130,7 @@ class Write(unittest.TestCase):
         self.out.write_bytes(b"old\n")
         (self.tmp / "dir").mkdir()
         for target, payload in ((self.tmp / "dir", "{}\n"), (self.tmp / "missing" / "x.json", "{}\n"), (self.out, {})):
-            with self.assertRaises(mb.ManifestError):
-                mb.write_manifest(target, payload)
+            self.assertRaises(mb.ManifestError, mb.write_manifest, target, payload)
         for broken in ("fsync", "replace"):
             with mock.patch.object(mb.os, broken, side_effect=OSError("disk full")), self.assertRaises(OSError):
                 mb.write_manifest(self.out, "{}\n")
@@ -149,16 +141,13 @@ class Write(unittest.TestCase):
             link.symlink_to(self.out)
         except (OSError, NotImplementedError):
             self.skipTest("this account can't create symlinks")
-        with self.assertRaises(mb.ManifestError):
-            mb.write_manifest(link, "{}\n")
+        self.assertRaises(mb.ManifestError, mb.write_manifest, link, "{}\n")
         self.assertEqual((link.is_symlink(), self.out.read_bytes()), (True, b"old\n"))
 
 
 class Cli(unittest.TestCase):
     def setUp(self):
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        self.tmp = Path(holder.name)
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         seed, key_id, self.pub = make_key()
         self.files = {name: self.tmp / name for name in ("a.exe", "a.exe.sig", "k.pub", "notes.md")}
         self.files["a.exe"].write_bytes(b"installer bytes")
@@ -169,18 +158,17 @@ class Cli(unittest.TestCase):
                      "--artifact", str(self.files["a.exe"]), "--signature-file", str(self.files["a.exe.sig"])]
         self.keyed = [*self.args, "--public-key-file", str(self.files["k.pub"])]
 
-    def main(self, *argv):
-        err = io.StringIO()
-        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(err):
+    def main(self, *argv, streams=None):
+        out, err = streams or (io.StringIO(), io.StringIO())
+        with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err):
             try:
                 code = mb.main(list(argv))
             except SystemExit as exit:
                 code = exit.code
-        return code, out.getvalue(), err.getvalue()
+        return (code, out.getvalue(), err.getvalue()) if streams is None else code
 
     def test_cli_both_forms(self):
-        out = self.tmp / "latest.json"
-        tail = [*self.keyed, "--notes-file", str(self.files["notes.md"]), "--output", str(out)]
+        tail = [*self.keyed, "--notes-file", str(self.files["notes.md"]), "--output", str(out := self.tmp / "l.json")]
         for command in ([str(SCRIPT)], ["-m", "tools.app_release.manifest_builder"]):
             done = subprocess.run([sys.executable, "-B", *command, *tail], cwd=ROOT, capture_output=True, text=True)
             self.assertEqual((done.returncode, done.stderr), (0, ""), command)
@@ -195,25 +183,37 @@ class Cli(unittest.TestCase):
                  (1, ["--version", "v0.7.0", *self.keyed[2:], *notes]), (2, self.keyed), (2, notes),
                  (2, [*self.keyed, *notes, "--notes-file", str(self.files["notes.md"])]),
                  *((2, [*self.keyed, "--notes-file", str(self.tmp / name)]) for name in ("missing.md", "dir")),
-                 *((2, [*self.keyed, *notes, "--output", str(self.tmp / name)]) for name in ("dir", "missing/x.json"))]
+                 *((2, [*self.keyed, *notes, "--output", str(self.tmp / name)]) for name in ("dir", "missing/x.json")),
+                 *((code, [*self.keyed[:7], str(path), *self.keyed[8:], *notes])  # artifact: other bytes, a folder
+                   for code, path in ((1, self.files["a.exe.sig"]), (2, self.tmp / "dir")))]
         for code, argv in cases:
             got, out, err = self.main(*argv)
-            self.assertEqual((got, out, err.count("\n")), (code, "", 1), argv)
-            self.assertNotIn(self.pub, err)
+            self.assertEqual((got, out, err.count("\n"), self.pub in err), (code, "", 1, False), argv)
         link = self.tmp / "link.sig"
         with contextlib.suppress(OSError, NotImplementedError):  # Windows without the symlink privilege: not made
             link.symlink_to(self.files["a.exe.sig"])
             self.assertEqual(self.main(*[str(link) if a.endswith(".sig") else a for a in self.keyed], *notes)[0], 2)
-        self.files["a.exe"].write_bytes(b"installer byteS")
-        self.assertEqual(self.main(*self.keyed, *notes)[0], 1)
-        self.files["a.exe"].unlink()
-        self.files["a.exe"].mkdir()
-        self.assertEqual(self.main(*self.keyed, *notes)[0], 2)
+
+    def test_cli_unprintable_output_exits_2(self):  # stdout missing, closed, broken, full or unable to encode
+        out, closed, ascii_out = self.tmp / "\u00e9.json", io.StringIO(), io.TextIOWrapper(io.BytesIO(), "ascii")
+        closed.close()
+        broken = [None, closed, mock.Mock(**{"write.side_effect": BrokenPipeError(32, "Broken pipe")}),
+                  mock.Mock(**{"flush.side_effect": OSError(28, "No space left on device")})]
+        prints, writes = [*self.keyed, "--notes", "Fixes."], [*self.keyed, "--notes", "Fixes.", "--output", str(out)]
+        for stream, argv in [*((s, a) for s in broken for a in (prints, writes, ["--help"])), (ascii_out, writes)]:
+            self.assertEqual(self.main(*argv, streams=(stream, err := io.StringIO())), 2, (stream, argv))
+            self.assertRegex(err.getvalue(), r"\ACouldn't print to standard output: \w+Error\(.*\)\.\n\Z")
+            self.assertEqual(self.main(*argv, streams=(stream, stream)), 2)  # stderr broken too: still no traceback
+        self.assertEqual(json.loads(out.read_text(encoding="ascii"))["version"], "0.7.0")  # written, then not said
+        r, w = os.pipe()  # a real closed pipe: the flush at exit must not turn exit 2 into 120 plus a traceback
+        os.close(r)
+        done = subprocess.run([sys.executable, "-B", str(SCRIPT), *prints], stdout=w, stderr=subprocess.PIPE, text=True)
+        os.close(w)
+        self.assertEqual((done.returncode, done.stderr.count("\n")), (2, 1), done.stderr)
 
     def test_source_reads_no_secret_and_calls_no_network(self):
-        source = SCRIPT.read_text(encoding="utf-8")
         pattern = r"os\.environ|getenv|TAURI_SIGNING|expanduser|home\(\)|\bimport (subprocess|socket|urllib|http)\b"
-        self.assertIsNone(re.search(pattern, source))
+        self.assertIsNone(re.search(pattern, SCRIPT.read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":
