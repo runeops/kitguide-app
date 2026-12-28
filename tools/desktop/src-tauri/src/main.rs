@@ -356,7 +356,7 @@ fn claim_install(flag: &AtomicBool) -> Option<InstallGuard<'_>> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct UpdateInfo { version: String, notes: Option<String>, pub_date: Option<String> }
 
-/// What the notice gets: a new value from trimmed fields. A blank or oversized version is no update.
+/// What the notice gets: a new value from trimmed fields. A blank or oversized version is no update; blank notes are null (see reply_of for dates).
 fn build_update_info(version: &str, notes: Option<&str>, pub_date: Option<&str>) -> Option<UpdateInfo> {
     let version = version.trim();
     if version.is_empty() || version.len() > 64 { return None; }
@@ -369,10 +369,17 @@ fn utc_stamp(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) ->
     (1000..=9999).contains(&year).then(|| format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"))
 }
 
+/// The plugin parses the manifest before we see it, so a blank or non-semver version, a blank or non-RFC 3339 pub_date or a
+/// missing field is refused there: that is no update (null). A network or server error stays an error. Both leave the notice idle.
+fn reply_of<T>(found: tauri_plugin_updater::Result<Option<T>>) -> Result<Option<T>, String> {
+    use tauri_plugin_updater::Error::{Semver, Serialization};
+    match found { Err(Serialization(_) | Semver(_)) => Ok(None), other => other.map_err(|e| format!("Update check failed: {e}")) }
+}
+
 /// The notice's one startup check. It only asks: the plugin's default rule offers a release only when it is newer.
 #[tauri::command]
 async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
-    let found = app.updater().map_err(|e| format!("Update check failed: {e}"))?.check().await.map_err(|e| format!("Update check failed: {e}"))?;
+    let found = reply_of(app.updater().map_err(|e| format!("Update check failed: {e}"))?.check().await)?;
     let info = found.as_ref().and_then(|update| {
         let date = match update.date { None => None, Some(date) => Some(date.checked_to_utc() // a date it can't write is no update
             .and_then(|u| utc_stamp(u.year(), u.month().into(), u.day(), u.hour(), u.minute(), u.second()))?) };
@@ -389,8 +396,8 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     let state = app.state::<UpdateState>();
     let _slot = claim_install(&state.installing).ok_or("An update install is already in progress.")?;
     let cached = state.pending.lock().await.take();
-    let update = match cached { Some(update) => update, None => app.updater().map_err(|e| format!("Update check failed: {e}"))?
-        .check().await.map_err(|e| format!("Update check failed: {e}"))?.ok_or("No update is currently available.")? };
+    let update = match cached { Some(update) => update, None => reply_of(app.updater().map_err(|e| format!("Update check failed: {e}"))?
+        .check().await)?.ok_or("No update is currently available.")? };
     update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("Update install failed: {e}"))?;
     app.restart()
 }
@@ -480,6 +487,19 @@ mod tests {
         let huge = "9".repeat(65);
         for version in ["", "   ", "\t\n", huge.as_str()] { assert_eq!(build_update_info(version, Some("x"), None), None); }
         assert_eq!(serde_json::to_value(build_update_info("1.0.0", None, Some("2026-12-27"))).unwrap(), json!({"version": "1.0.0", "notes": null, "pub_date": "2026-12-27"}));
+    }
+    #[test] fn the_plugins_parse_decides_first_a_manifest_it_refuses_is_no_update_and_blank_notes_or_no_date_is_null() {
+        let reply = |change: Value| { let mut m = json!({"version": "0.7.0", "platforms": {"windows-x86_64": {"url": "https://example.invalid/k.zip", "signature": "s"}}});
+            m.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+            reply_of(serde_json::from_value::<tauri_plugin_updater::RemoteRelease>(m).map(Some).map_err(Into::into))
+                .map(|r| r.and_then(|r| build_update_info(&r.version.to_string(), r.notes.as_deref(), r.pub_date.map(|_| "dated"))))
+        };
+        let info = |notes: Option<&str>, pub_date: Option<&str>| -> Result<Option<UpdateInfo>, String> { Ok(Some(UpdateInfo { version: "0.7.0".into(), notes: notes.map(Into::into), pub_date: pub_date.map(Into::into) })) };
+        for (change, expected) in [(json!({}), info(None, None)), (json!({"notes": " \n ", "pub_date": null}), info(None, None)), (json!({"notes": " Faster.\r\n "}), info(Some("Faster."), None)),
+            (json!({"pub_date": "2026-12-27T10:00:00Z"}), info(None, Some("dated"))), (json!({"version": format!("1.0.0-{}", "a".repeat(59))}), Ok(None))] { assert_eq!(reply(change), expected); }
+        for change in [json!({"version": ""}), json!({"version": "  "}), json!({"version": "v"}), json!({"version": "1.2"}), json!({"version": null}), json!({"version": 7}),
+            json!({"pub_date": ""}), json!({"pub_date": "  "}), json!({"pub_date": "2026-12-27"}), json!({"pub_date": "2026-13-01T00:00:00Z"}), json!({"platforms": null})] { assert_eq!(reply(change), Ok(None)); }
+        assert_eq!(reply_of::<()>(Err(tauri_plugin_updater::Error::ReleaseNotFound)), Err("Update check failed: Could not fetch a valid release JSON from the remote".into()));
     }
     #[test] fn pub_date_is_written_as_rfc3339_utc_and_an_unwritable_year_is_none() {
         assert_eq!(utc_stamp(2026, 2, 3, 4, 5, 6).as_deref(), Some("2026-02-03T04:05:06Z"));

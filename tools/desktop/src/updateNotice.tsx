@@ -87,7 +87,7 @@ export function useUpdateNotice(suppressed: boolean) {
 export function UpdateNoticeView({ suppressed = false, state, onInstall, onDismiss }: { suppressed?: boolean; state: UpdateNoticeState; onInstall: () => void; onDismiss: () => void }) {
   if (suppressed || state.status !== 'available') return null;
   const { update, installing, installError } = state;
-  return <div className="notice" role="status"><p>Kitguide {update.version} is available.</p>{update.notes && <p>{update.notes}</p>}{installError && <p>{installError}</p>}
+  return <div className="notice" role="status"><p>Kitguide {update.version} is available.</p>{update.notes && <p>{update.notes.split('\n').flatMap((line, index) => index === 0 ? [line] : [<br key={index} />, line])}</p>}{installError && <p>{installError}</p>}
     <button disabled={installing} onClick={onInstall}>{installing ? 'Installing update…' : 'Install update'}</button>
     <button className="text-button" disabled={installing} onClick={onDismiss}>Dismiss</button></div>;
 }

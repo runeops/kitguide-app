@@ -83,6 +83,11 @@ describe('the notice', () => {
     expect(html(view(available(payload('0.7.0'), false, INSTALL_ERROR)))).toBe(`<div class="notice" role="status"><p>Kitguide 0.7.0 is available.</p><p>${INSTALL_ERROR}</p><button>Install update</button><button class="text-button">Dismiss</button></div>`);
     for (const state of [IDLE, CHECKING, DISMISSED] as UpdateNoticeState[]) expect(html(view(state))).toBe('');
   });
+  it.each([['Fix A\nFix B', 'Fix A<br/>Fix B'], ['Fix A\r\nFix B', 'Fix A<br/>Fix B'], ['A\n\n\nB', 'A<br/><br/><br/>B'], [' A \n B \n', 'A <br/> B'], ['one line', 'one line'],
+    ['<b>x</b>\r\n& "y"', '&lt;b&gt;x&lt;/b&gt;<br/>&amp; &quot;y&quot;']])('shows the new lines of the notes as line breaks, as plain text: %j', (notes, shown) => {
+    const update = normalizeUpdatePayload({ version: '0.7.0', notes }) as ReturnType<typeof payload>;
+    expect(html(view(available(update)))).toBe(`<div class="notice" role="status"><p>Kitguide 0.7.0 is available.</p><p>${shown}</p><button>Install update</button><button class="text-button">Dismiss</button></div>`);
+  });
   it('each button acts once per click and never on render', () => {
     const [onInstall, onDismiss] = [vi.fn(), vi.fn()], [install, dismiss] = buttons(view(available(), false, onInstall, onDismiss));
     expect([onInstall.mock.calls.length, onDismiss.mock.calls.length]).toEqual([0, 0]);

@@ -57,8 +57,10 @@ class PluginIsRegisteredWithTheDefaultRule(unittest.TestCase):
     def test_main_registers_the_plugin_once_with_the_other_plugins(self):
         code = rust_code("src/main.rs")
         self.assertEqual(code.count(REGISTRATION), 1)
-        # #3 adds only the UpdaterExt import and the pending Update type beside the registration
-        self.assertEqual(code.count("tauri_plugin_updater"), 3)
+        # #3 adds only the UpdaterExt import, the pending Update type and reply_of (the plugin's Result and its parse errors)
+        self.assertEqual(code.split("mod tests {")[0].count("tauri_plugin_updater"), 5)
+        self.assertEqual(code.count("use tauri_plugin_updater::Error::{Semver, Serialization};"), 1)
+        self.assertEqual([fn_body(code, name).count("reply_of(app.updater()") for name in ("check_for_update", "install_update")], [1, 1])
         self.assertEqual(code.count("use tauri_plugin_updater::UpdaterExt;"), 1)
         main = fn_body(code, "main")
         self.assertLess(main.index("tauri_plugin_opener::init()"), main.index(REGISTRATION))
