@@ -390,7 +390,22 @@ async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, S
     Ok(info)
 }
 
-/// Only from the notice's Install update click, one at a time. On Windows the installer closes Kitguide itself.
+const BUSY_REFUSAL: &str = "An addon update is still running. Wait for it to finish, then try Install update again.";
+
+/// The close guard's rule: an addon update runs only while the engine bridge exists, its child has not exited and
+/// update_active is set. Takes (exited, update_active); no bridge, or an exited child, is not running.
+fn addon_update_running(bridge: Option<(bool, bool)>) -> bool { matches!(bridge, Some((false, true))) }
+
+/// Calls install only while holding the lock, after busy said no, so nothing that needs the lock (an engine request that
+/// could start an addon update) runs between the check and install. A poisoned lock refuses: fail closed.
+fn install_unless_busy<T, R>(lock: &Mutex<T>, busy: impl FnOnce(&mut T) -> bool, install: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
+    let mut slot = lock.lock().map_err(|_| BUSY_REFUSAL.to_owned())?;
+    if busy(&mut slot) { return Err(BUSY_REFUSAL.to_owned()); }
+    install()
+}
+
+/// Only from the notice's Install update click, one at a time. On Windows the installer closes Kitguide itself, skipping the
+/// close guard, so install never runs while an addon update does. A refusal drops the pending update and frees the slot.
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     let state = app.state::<UpdateState>();
@@ -398,7 +413,13 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     let cached = state.pending.lock().await.take();
     let update = match cached { Some(update) => update, None => reply_of(app.updater().map_err(|e| format!("Update check failed: {e}"))?
         .check().await)?.ok_or("No update is currently available.")? };
-    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("Update install failed: {e}"))?;
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| format!("Update install failed: {e}"))?;
+    let handle = app.clone(); // blocking: the bridge lock can wait on a long engine request, so off the async workers
+    tauri::async_runtime::spawn_blocking(move || { let engine = handle.state::<Engine>();
+        install_unless_busy(&engine.bridge, |slot| addon_update_running(slot.as_mut().map(|bridge|
+            (matches!(bridge.child.try_wait(), Ok(Some(_))), bridge.update_active))), // a try_wait error is no exit: fail closed
+            || update.install(bytes).map_err(|e| format!("Update install failed: {e}")))
+    }).await.map_err(|e| format!("Update install failed: {e}"))??;
     app.restart()
 }
 
@@ -513,6 +534,21 @@ mod tests {
         assert!(claim_install(&flag).is_some()); assert!(!flag.load(Ordering::SeqCst)); // a retry gets the slot again, then frees it
         assert!(std::panic::catch_unwind(|| { let _held = claim_install(&flag); if flag.load(Ordering::SeqCst) { panic!("install failed") } }).is_err());
         assert!(!flag.load(Ordering::SeqCst));
+    }
+    #[test] fn install_runs_only_while_no_addon_update_runs_and_only_under_the_held_lock() {
+        // (exited, update_active): no bridge, idle, running, exited while flagged, exited and idle
+        for (bridge, running) in [(None, false), (Some((false, false)), false), (Some((false, true)), true), (Some((true, true)), false), (Some((true, false)), false)] {
+            assert_eq!(addon_update_running(bridge), running, "{bridge:?}");
+            let (lock, mut installs) = (Mutex::new(bridge), 0);
+            let reply = install_unless_busy(&lock, |slot| addon_update_running(*slot), || { installs += 1; assert!(lock.try_lock().is_err(), "held"); Ok(7) });
+            assert_eq!((reply, installs), (if running { Err(BUSY_REFUSAL.to_owned()) } else { Ok(7) }, usize::from(!running)), "{bridge:?}");
+            assert!(lock.try_lock().is_ok(), "released after");
+        }
+        let lock = Mutex::new(None::<(bool, bool)>);
+        assert_eq!(install_unless_busy(&lock, |_| false, || Err::<(), _>("Update install failed: x".to_owned())), Err("Update install failed: x".to_owned()));
+        assert!(std::panic::catch_unwind(|| { let _held = lock.lock(); panic!("poison") }).is_err() && lock.is_poisoned());
+        assert_eq!(install_unless_busy(&lock, |_| false, || -> Result<(), String> { panic!("no install on a poisoned lock") }), Err(BUSY_REFUSAL.to_owned()));
+        assert_eq!(BUSY_REFUSAL, "An addon update is still running. Wait for it to finish, then try Install update again.");
     }
     #[test] fn feature_plan_exports_never_go_into_the_waypoint_inbox() {
         assert!(in_waypoint_inbox(&parts(&["Users", "x", "Downloads", "Waypoint", "feature-owner-map.json"])));

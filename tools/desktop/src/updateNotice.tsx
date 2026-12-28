@@ -10,6 +10,8 @@ type Command = 'check_for_update' | 'install_update';
 export type UpdateNoticeController = { readonly state: UpdateNoticeState; check(): Promise<void>; install(): Promise<void>; dismiss(): void; dispose(): void };
 
 export const INSTALL_ERROR = "Kitguide couldn't install the update. Check your connection, then try Install update again.";
+const BUSY_REFUSAL = 'An addon update is still running. Wait for it to finish, then try Install update again.'; // install_update's exact refusal
+export const BUSY_MESSAGE = BUSY_REFUSAL; // shown only on an exact match, as fixed text: the rejection itself is never rendered
 const NOTES_MAX = 400; // the builder's MAX_NOTES; JavaScript .length, so most emoji count as two
 const VERSION = /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-[0-9A-Za-z.-]{1,32})?$/;
 const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u; // all but \n; bidi; lone surrogates
@@ -62,8 +64,9 @@ export function createUpdateNoticeController(call: (command: Command) => Promise
       if (!active || state.status !== 'available' || state.installing) return; // one install at a time
       const { update } = state;
       set({ status: 'available', update, installing: true, installError: null });
-      try { await call('install_update'); } catch {
-        if (state.status === 'available' && state.installing) set({ status: 'available', update, installing: false, installError: INSTALL_ERROR });
+      try { await call('install_update'); } catch (error) {
+        const busy = (error instanceof Error ? error.message : error) === BUSY_REFUSAL; // whole value only, never a substring
+        if (state.status === 'available' && state.installing) set({ status: 'available', update, installing: false, installError: busy ? BUSY_MESSAGE : INSTALL_ERROR });
       }
     },
     dismiss() { if (!(state.status === 'available' && state.installing)) set({ status: 'dismissed' }); },

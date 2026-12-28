@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 const hooks = vi.hoisted(() => ({ effects: [] as (() => unknown)[], setState: (() => {}) as (state: unknown) => void }));
 vi.mock('react', async real => ({ ...(await real<object>()), useState: (init: unknown) => [init, hooks.setState], useRef: (current: unknown) => ({ current }),
   useEffect: (effect: () => unknown) => { hooks.effects.push(effect); } }));
-import { INSTALL_ERROR, UpdateNotice, UpdateNoticeView, createUpdateNoticeController, normalizeUpdatePayload, type UpdateNoticeState } from './updateNotice';
+import { BUSY_MESSAGE, INSTALL_ERROR, UpdateNotice, UpdateNoticeView, createUpdateNoticeController, normalizeUpdatePayload, type UpdateNoticeState } from './updateNotice';
 import source from './updateNotice.tsx?raw';
 import appSource from './App.tsx?raw';
 
@@ -123,6 +123,30 @@ describe('Install update: one at a time, retryable, stale replies ignored', () =
     await gone.c.check(); const install = gone.c.install(); gone.c.dispose(); attempt.reject('late'); await install; void gone.c.install();
     expect([gone.seen.length, gone.installs()]).toEqual([3, 1]);
     const unmounted = run({ check_for_update: () => Promise.resolve({ version: '0.7.0' }) }); unmounted.c.dispose(); await unmounted.c.check(); expect(unmounted.seen).toEqual([]);
+  });
+});
+
+describe('an addon update still running: the fixed busy text on an exact refusal only', () => {
+  const BUSY_REFUSAL = 'An addon update is still running. Wait for it to finish, then try Install update again.';
+  it.each([
+    ['the refusal string', BUSY_REFUSAL, BUSY_MESSAGE], ['an Error with exactly its message', new Error(BUSY_REFUSAL), BUSY_MESSAGE],
+    ['a reply that contains it', `Update install failed: ${BUSY_REFUSAL}`, INSTALL_ERROR], ['padded', ` ${BUSY_REFUSAL} `, INSTALL_ERROR],
+    ['without its period', BUSY_REFUSAL.slice(0, -1), INSTALL_ERROR], ['in another case', BUSY_REFUSAL.toLowerCase(), INSTALL_ERROR],
+    ['an Error that contains it', new Error(`${BUSY_REFUSAL} at C:\\x`), INSTALL_ERROR], ['a non-Error object', { message: BUSY_REFUSAL }, INSTALL_ERROR],
+    ['a String object', new String(BUSY_REFUSAL), INSTALL_ERROR], ['an array', [BUSY_REFUSAL], INSTALL_ERROR], ['empty', '', INSTALL_ERROR],
+    ['null', null, INSTALL_ERROR], ['undefined', undefined, INSTALL_ERROR],
+  ])('%s', async (_, rejection, shown) => {
+    const { c, installs } = run({ check_for_update: () => Promise.resolve({ version: '0.7.0' }), install_update: () => Promise.reject(rejection) });
+    await c.check(); await c.install();
+    expect(c.state).toEqual(available(payload('0.7.0'), false, shown));
+    expect(html(view(c.state))).toBe(`<div class="notice" role="status"><p>Kitguide 0.7.0 is available.</p><p>${shown}</p><button>Install update</button><button class="text-button">Dismiss</button></div>`);
+    const retry = c.install(); expect([installs(), c.state]).toEqual([2, available(payload('0.7.0'), true)]); await retry; // retryable: it asks the shell again
+  });
+  it('the busy text is the refusal words, and a late refusal after unmount changes nothing', async () => {
+    expect(BUSY_MESSAGE).toBe(BUSY_REFUSAL); expect(BUSY_MESSAGE).not.toBe(INSTALL_ERROR);
+    const attempt = deferred(), gone = run({ check_for_update: () => Promise.resolve({ version: '0.7.0' }), install_update: () => attempt.promise });
+    await gone.c.check(); const install = gone.c.install(); gone.c.dispose(); attempt.reject(BUSY_REFUSAL); await install;
+    expect([gone.seen.map(state => state.status === 'available' && state.installError), gone.c.state]).toEqual([[false, null, null], available(payload('0.7.0'), true)]);
   });
 });
 

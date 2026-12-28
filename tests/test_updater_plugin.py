@@ -49,7 +49,7 @@ class CrateIsLinked(unittest.TestCase):
 
 
 def fn_body(code, name):  # one top-level fn, from its name to its closing brace at column 0
-    start = code.index(f"fn {name}(")
+    start = re.search(rf"\bfn {name}[(<]", code).start()
     return code[start:code.index("\n}\n", start)]
 
 
@@ -79,15 +79,30 @@ class PluginIsRegisteredWithTheDefaultRule(unittest.TestCase):
         for name in ("check_for_update", "install_update"):
             self.assertEqual(code.count(f"#[tauri::command]\nasync fn {name}(app: tauri::AppHandle)"), 1)
         check, install, main = (fn_body(code, name) for name in ("check_for_update", "install_update", "main"))
-        self.assertEqual((code.count("download_and_install"), install.count("update.download_and_install(")), (1, 1))
+        self.assertEqual(code.count("download_and_install"), 0)  # Slice C: download, then install only under the bridge lock
+        self.assertEqual([code.count(s) for s in (".download(", ".install(")], [install.count(s) for s in (".download(", ".install(")])
+        self.assertEqual([install.count("update.download(|_, _| {}, || {}).await"), install.count("update.install(bytes)"), code.count(".install(")], [1, 1, 1])
         self.assertEqual((code.count(".updater()"), check.count(".updater()"), install.count(".updater()")), (2, 1, 1))
         self.assertEqual((code.count(".check()"), code.count("restart()"), install.count("app.restart()")), (2, 1, 1))
-        for forbidden in (".updater(", ".check(", "download_and_install", "restart"):  # no check or install at startup
+        for forbidden in (".updater(", ".check(", ".download(", ".install(", "restart"):  # no check or install at startup
             self.assertNotIn(forbidden, main)
-        self.assertNotIn("download_and_install", check)
-        self.assertLess(install.index('claim_install(&state.installing).ok_or("An update install is already in progress.")?'),
-                        install.index("download_and_install"))
+        self.assertNotIn(".download(", check)
+        order = ['claim_install(&state.installing).ok_or("An update install is already in progress.")?', "update.download(",
+                 "install_unless_busy(&engine.bridge,", "update.install(bytes)", "app.restart()"]
+        self.assertEqual([install.index(s) for s in order], sorted(install.index(s) for s in order))
         self.assertIn("impl Drop for InstallGuard<'_> { fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); } }", code)
+
+    def test_install_runs_only_under_the_held_bridge_lock_and_refuses_with_the_fixed_words(self):
+        code, notice = rust_code("src/main.rs"), (ROOT / "tools/desktop/src/updateNotice.tsx").read_text(encoding="utf-8")
+        words = "An addon update is still running. Wait for it to finish, then try Install update again."
+        self.assertEqual((code.count(f'const BUSY_REFUSAL: &str = "{words}";'), notice.count(f"const BUSY_REFUSAL = '{words}';")), (1, 1))
+        guard, install = fn_body(code, "install_unless_busy"), fn_body(code, "install_update")
+        held = install[install.index("install_unless_busy(&engine.bridge,"):install.index("update.install(bytes)")]
+        self.assertNotIn(".await", held)  # the std lock never spans an await
+        self.assertEqual((guard.count("lock.lock().map_err(|_| BUSY_REFUSAL.to_owned())?"), code.split("mod tests {")[0].count("try_lock")), (1, 1))  # only the close guard
+        self.assertLess(guard.index("if busy(&mut slot) { return Err(BUSY_REFUSAL.to_owned()); }"), guard.index("install()"))
+        self.assertIn("matches!(bridge.child.try_wait(), Ok(Some(_))), bridge.update_active", install)  # exchange's exited rule, the close guard's flag
+        self.assertEqual(fn_body(code, "addon_update_running").count("matches!(bridge, Some((false, true)))"), 1)
 
     def test_comment_lines_are_ignored(self):  # guards the helper: a commented-out copy never counts
         self.assertEqual(rust_code("src/main.rs").count("// Default builder"), 0)
