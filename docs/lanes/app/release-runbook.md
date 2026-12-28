@@ -82,7 +82,8 @@ the version bump lands on trunk as its own change before you build N+1.
 
 ## N3: Clean-account update check
 
-Run this after #2 and #3 ship, on a standard (non-admin) Windows account that has never had Kitguide.
+Run this after #2 and #3 ship, on a standard (non-admin) Windows account that has never had Kitguide. Its data home
+is `%LOCALAPPDATA%\io.kitguide.desktop`; a leftover `io.addonwell.desktop` folder there is inherited state (not clean).
 
 1. Download N's installer from the GitHub release and run it. Write down the SmartScreen text word for word
    (the window title, the publisher line and the buttons), and whether you had to choose "Run anyway".
