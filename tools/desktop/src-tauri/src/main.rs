@@ -14,6 +14,7 @@ use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, Child
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
+use tauri_plugin_updater::UpdaterExt;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -341,6 +342,59 @@ async fn read_waypoint_file(app: tauri::AppHandle) -> Result<Value, String> {
     }).await.map_err(|e| e.to_string())?
 }
 
+/// Step #3: the update the last check found (kept for install_update) and whether an install is running.
+struct UpdateState { pending: tauri::async_runtime::Mutex<Option<tauri_plugin_updater::Update>>, installing: AtomicBool }
+impl UpdateState { fn new() -> Self { Self { pending: tauri::async_runtime::Mutex::new(None), installing: AtomicBool::new(false) } } }
+
+/// Holds the one install slot; dropping it (on success, error or panic) frees the slot.
+struct InstallGuard<'a>(&'a AtomicBool);
+impl Drop for InstallGuard<'_> { fn drop(&mut self) { self.0.store(false, Ordering::SeqCst); } }
+fn claim_install(flag: &AtomicBool) -> Option<InstallGuard<'_>> {
+    flag.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).ok().map(|_| InstallGuard(flag))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+struct UpdateInfo { version: String, notes: Option<String>, pub_date: Option<String> }
+
+/// What the notice gets: a new value from trimmed fields. A blank or oversized version is no update.
+fn build_update_info(version: &str, notes: Option<&str>, pub_date: Option<&str>) -> Option<UpdateInfo> {
+    let version = version.trim();
+    if version.is_empty() || version.len() > 64 { return None; }
+    let text = |value: Option<&str>| value.map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned);
+    Some(UpdateInfo { version: version.to_owned(), notes: text(notes), pub_date: text(pub_date) })
+}
+
+/// pub_date as RFC 3339 in UTC, the form the manifest writes and the notice accepts (time's Display form is not RFC 3339).
+fn utc_stamp(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> Option<String> {
+    (1000..=9999).contains(&year).then(|| format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"))
+}
+
+/// The notice's one startup check. It only asks: the plugin's default rule offers a release only when it is newer.
+#[tauri::command]
+async fn check_for_update(app: tauri::AppHandle) -> Result<Option<UpdateInfo>, String> {
+    let found = app.updater().map_err(|e| format!("Update check failed: {e}"))?.check().await.map_err(|e| format!("Update check failed: {e}"))?;
+    let info = found.as_ref().and_then(|update| {
+        let date = match update.date { None => None, Some(date) => Some(date.checked_to_utc() // a date it can't write is no update
+            .and_then(|u| utc_stamp(u.year(), u.month().into(), u.day(), u.hour(), u.minute(), u.second()))?) };
+        build_update_info(&update.version, update.body.as_deref(), date.as_deref())
+    });
+    let state = app.state::<UpdateState>();
+    *state.pending.lock().await = if info.is_some() { found } else { None };
+    Ok(info)
+}
+
+/// Only from the notice's Install update click, one at a time. On Windows the installer closes Kitguide itself.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let state = app.state::<UpdateState>();
+    let _slot = claim_install(&state.installing).ok_or("An update install is already in progress.")?;
+    let cached = state.pending.lock().await.take();
+    let update = match cached { Some(update) => update, None => app.updater().map_err(|e| format!("Update check failed: {e}"))?
+        .check().await.map_err(|e| format!("Update check failed: {e}"))?.ok_or("No update is currently available.")? };
+    update.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("Update install failed: {e}"))?;
+    app.restart()
+}
+
 /// Try again drops an engine only when it refused to start; no engine, or a running one, is left alone.
 fn retry_drops(stopped: Option<bool>) -> bool { stopped == Some(true) }
 
@@ -365,7 +419,8 @@ fn main() {
         // Default builder: installs a release only when its version is newer, so replays and downgrades are refused.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Engine::new())
-        .invoke_handler(tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, retry_home_move])
+        .manage(UpdateState::new())
+        .invoke_handler(tauri::generate_handler![request, choose_game, import_zip, resume_update, open_publisher, save_collection, read_collection, save_feature_plan, read_waypoint_file, check_for_update, install_update, retry_home_move])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Engine>();
@@ -419,6 +474,25 @@ mod tests {
     #[test] fn rust_r3_r4_try_again_drops_only_an_engine_marked_stopped() {
         assert!(retry_drops(Some(true)));
         assert!(!retry_drops(Some(false)) && !retry_drops(None));
+    }
+    #[test] fn update_info_is_rebuilt_from_trimmed_fields_and_a_blank_version_is_no_update() {
+        assert_eq!(build_update_info(" 0.7.0 ", Some("  Faster.  "), Some(" ")), Some(UpdateInfo { version: "0.7.0".into(), notes: Some("Faster.".into()), pub_date: None }));
+        let huge = "9".repeat(65);
+        for version in ["", "   ", "\t\n", huge.as_str()] { assert_eq!(build_update_info(version, Some("x"), None), None); }
+        assert_eq!(serde_json::to_value(build_update_info("1.0.0", None, Some("2026-12-27"))).unwrap(), json!({"version": "1.0.0", "notes": null, "pub_date": "2026-12-27"}));
+    }
+    #[test] fn pub_date_is_written_as_rfc3339_utc_and_an_unwritable_year_is_none() {
+        assert_eq!(utc_stamp(2026, 2, 3, 4, 5, 6).as_deref(), Some("2026-02-03T04:05:06Z"));
+        for year in [-1, 0, 999, 10000] { assert_eq!(utc_stamp(year, 1, 1, 0, 0, 0), None); }
+    }
+    #[test] fn one_install_at_a_time_and_the_slot_frees_on_drop_even_after_a_panic() {
+        let flag = AtomicBool::new(false);
+        let held = claim_install(&flag).expect("a free slot");
+        assert!(claim_install(&flag).is_none() && flag.load(Ordering::SeqCst));
+        drop(held); assert!(!flag.load(Ordering::SeqCst));
+        assert!(claim_install(&flag).is_some()); assert!(!flag.load(Ordering::SeqCst)); // a retry gets the slot again, then frees it
+        assert!(std::panic::catch_unwind(|| { let _held = claim_install(&flag); if flag.load(Ordering::SeqCst) { panic!("install failed") } }).is_err());
+        assert!(!flag.load(Ordering::SeqCst));
     }
     #[test] fn feature_plan_exports_never_go_into_the_waypoint_inbox() {
         assert!(in_waypoint_inbox(&parts(&["Users", "x", "Downloads", "Waypoint", "feature-owner-map.json"])));

@@ -14,13 +14,13 @@ class SignInCommandsSource(unittest.TestCase):
         body = MAIN[MAIN.index("async fn request("):MAIN.index("async fn choose_game(")]
         self.assertLess(body.index("coach_commands::handle(&app, action.name())"), body.index("exchange_with_code(&app, action.name(), payload)"))
         self.assertIn("pub const ACTIONS: [&str; 4] = [" + ", ".join(f'"{n}"' for n in NAMES) + "];", CODE)
-        self.assertTrue("-> Option<Result<Value, &'static str>>" in CODE and "payload" not in CODE and MAIN.count("#[tauri::command]") == 10)  # fixed texts by type; no new command
+        self.assertTrue("-> Option<Result<Value, &'static str>>" in CODE and "payload" not in CODE and MAIN.count("#[tauri::command]") == 12)  # fixed texts by type; no new command
     def test_coach_chat_send_is_answered_in_request_before_the_sign_in_actions_and_the_engine(self):
         self.assertEqual((len(re.findall(r"\bCoachChatSend\b", MAIN)), MAIN.count('Self::CoachChatSend => "coach_chat_send"')), (4, 1))  # enum, name, route, and the test's rejected spelling
         body = MAIN[MAIN.index("async fn request("):MAIN.index("async fn choose_game(")]
         route = "else if matches!(action, Action::CoachChatSend) { Ok(coach_commands::chat(&app, &payload)) } else {"
         self.assertTrue(body.index(route) < body.index("coach_commands::handle(&app, action.name())") < body.index("exchange_with_code(&app, action.name(), payload)"))
-        self.assertTrue(MAIN.count("#[tauri::command]") == 10 and "coach_chat" not in CODE[CODE.index("pub const ACTIONS"):CODE.index("pub fn chat(")])  # not a sign-in action
+        self.assertTrue(MAIN.count("#[tauri::command]") == 12 and "coach_chat" not in CODE[CODE.index("pub const ACTIONS"):CODE.index("pub fn chat(")])  # not a sign-in action
     def test_windows_chat_reads_the_request_first_then_turns_through_the_lease_and_maps_four_outcomes(self):
         chat = CODE[CODE.index("#[cfg(windows)] pub fn chat("):CODE.index("struct Ids")]
         order = ["let ask = match ask_of(request) { Ok(ask) => ask, Err(reply) => return reply };", "(app.path().app_local_data_dir().ok(), CredentialManager::open().map(TokenStore::new).ok()) else { return refused(\"store\") };",
