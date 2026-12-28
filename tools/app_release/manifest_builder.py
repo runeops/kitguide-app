@@ -18,10 +18,14 @@ if _TOOLS not in sys.path:  # run as a script or with -m; tests and other tools 
     sys.path.insert(0, _TOOLS)
 from app_release import updater_config as uc, updater_signature as us  # noqa: E402
 
-PLATFORM, MAX_NOTES, MAX_URL, MAX_SIGNATURE = "windows-x86_64", 16384, 2048, 8192
+PLATFORM, MAX_NOTES, MAX_URL, MAX_SIGNATURE = "windows-x86_64", 400, 2048, 8192  # MAX_NOTES: UTF-16 units
 SUFFIXES, RELEASES = (".exe", ".msi", ".nsis.zip"), f"https://{uc.ALLOWED_HOST}{uc.ALLOWED_PATH}"
-_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}")
-_DATE, _DATE_FORMAT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"), "%Y-%m-%dT%H:%M:%SZ"
+_VERSION = re.compile(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}")  # the update notice's \d{1,6} per part
+_DATE, _DATE_FORMAT = re.compile(r"[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"), "%Y-%m-%dT%H:%M:%SZ"
+# What the update notice refuses in notes (its CONTROL class, plus U+061C and U+FEFF: JS trim() drops a BOM, strip()
+# doesn't) and lone surrogates: C0 controls but LF, DEL and C1, the Arabic letter mark, bidi marks, embeddings, isolates
+NOTES_FORBIDDEN = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff"
+                             r"\ud800-\udfff]")
 _ASSET = re.compile(r"[A-Za-z0-9._~+-]+(?:/[A-Za-z0-9._~+-]+)*")  # plain segments: no %, \, ?, #, @, :, space or //
 
 
@@ -50,12 +54,14 @@ def _asset_name(url):
 def build_manifest(*, version, pub_date, notes, url, artifact, signature, public_key=uc.PINNED_PUBKEY) -> dict:
     """The one place a manifest is made: every field is checked, then a new dict is built from the checked values."""
     _refuse_unless(type(version) is str and _VERSION.fullmatch(version),
-                   "version must be MAJOR.MINOR.PATCH in plain digits (no v, no leading zeros, 9 digits max)")
-    _refuse_unless(_is_utc_time(pub_date), "pub_date must be a real UTC time written YYYY-MM-DDTHH:MM:SSZ")
-    _refuse_unless(type(notes) is str and notes.strip() and len(notes) <= MAX_NOTES,
-                   f"notes must be non-blank text of at most {MAX_NOTES} characters")
-    _refuse_unless(not any(ch != "\n" and (ch < " " or ch == "\x7f" or "\ud800" <= ch <= "\udfff") for ch in notes),
-                   "notes must not hold control characters (other than newlines) or lone surrogates")
+                   "version must be MAJOR.MINOR.PATCH in plain digits (no v, no leading zeros, 6 digits max)")
+    _refuse_unless(_is_utc_time(pub_date),
+                   "pub_date must be a real UTC time written YYYY-MM-DDTHH:MM:SSZ with a year from 1000-9999")
+    _refuse_unless(type(notes) is str and notes.strip() and len(notes) <= MAX_NOTES  # UTF-16 units, as the notice
+                   and len(notes) + sum(ch > "\uffff" for ch in notes) <= MAX_NOTES,  # counts them, before any trim
+                   f"notes must be non-blank text of at most {MAX_NOTES} UTF-16 units (most emoji count as two)")
+    _refuse_unless(not NOTES_FORBIDDEN.search(notes), "notes must not hold control characters (other than newlines), "
+                   "C1 controls, bidi marks (U+061C, U+200E-200F, U+202A-202E, U+2066-2069), a BOM or lone surrogates")
     name = _asset_name(url)
     _refuse_unless(any(name.endswith(s) and len(name) > len(s) for s in SUFFIXES),
                    f"url must be a plain address under {RELEASES} of at most {MAX_URL} characters (no port, user, "

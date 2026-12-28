@@ -53,13 +53,16 @@ class Build(unittest.TestCase):
         bad = {
             "version": ["", " ", "\n", None, 7, b"0.7.0", Str("0.7.0"), "0.7", "0.7.0.1", "v0.7.0", "01.7.0",
                         "0.07.0", "0.7.00", "1234567890.0.0", "99999999999999999999.0.0", "0.7.0\n", " 0.7.0",
-                        "0.7.0-beta", "\uff10.7.0", "0.7.0/..", "0.7.-0", "+0.7.0"],
+                        "0.7.0-beta", "\uff10.7.0", "0.7.0/..", "0.7.-0", "+0.7.0", "1000000.0.0", "0.0.1000000",
+                        "999999999.999999999.999999999"],
             "pub_date": ["", " ", None, 1800000000, "2026-12-27", "2026-12-27T15:12:36", "2026-12-27T15:12:36+00:00",
                          "2026-12-27 15:12:36Z", "2026-02-30T00:00:00Z", "2026-13-01T00:00:00Z", "2026-12-27T24:00:00Z",
                          "2026-12-27T23:59:60Z", "0000-01-01T00:00:00Z", "2026-1-2T3:4:5Z", "2026-12-27T15:12:36.000Z",
-                         "2026-12-27t15:12:36z", "2026-12-27T15:12:36Z\n", "\uff12026-12-27T15:12:36Z"],
+                         "2026-12-27t15:12:36z", "2026-12-27T15:12:36Z\n", "\uff12026-12-27T15:12:36Z",
+                         "0999-12-31T23:59:59Z", "0001-01-01T00:00:00Z"],
             "notes": ["", " ", "\n\n", " \t ", None, b"x", Str("x"), "x" * 16385, "a\tb", "a\rb", "a\x00b", "a\x7fb",
-                      "a\x1bb", "\ud800"],
+                      "a\x1bb", "\ud800", "x" * 16384, "x" * 401, "\U0001f600" * 201, "x" * 399 + "\U0001f600",
+                      "\ufeff", "a\x85b", "a\u202eb"],
             "url": ["", " ", None, URL.encode(), URL.replace("https", "http", 1), URL.replace("https", "HTTPS", 1),
                     *(URL.replace("github.com", h) for h in ("github.com.example.test", "github.com\x40example.test",
                                                               "u\x40github.com", "github.com:443", "example.test")),
@@ -77,15 +80,42 @@ class Build(unittest.TestCase):
         self.refused("version", version="", url="", signature="")  # the first bad field is the one named
 
     def test_boundary_values_pass(self):
-        good = {"version": ["0.0.0", "999999999.999999999.999999999", "10.20.30"],
-                "pub_date": ["2028-02-29T23:59:59Z", "1970-01-01T00:00:00Z", "9999-12-31T23:59:59Z"],
-                "notes": ["x", "x" * 16384, " padded \n", "\u00e9\u4e2d\U0001f389"],
+        good = {"version": ["0.0.0", "999999.999999.999999", "10.20.30"],
+                "pub_date": ["2028-02-29T23:59:59Z", "1970-01-01T00:00:00Z", "9999-12-31T23:59:59Z",
+                             "1000-01-01T00:00:00Z"],
+                "notes": ["x", "x" * 400, "\U0001f600" * 200, "x" * 398 + "\U0001f600", " padded \n",
+                          "\u00e9\u4e2d\U0001f389", "a\u200db\u00a0c"],
                 "url": [RELEASES + tail for tail in ("a.exe", "d/v1/K-1.0.0_x64-setup.nsis.zip", "K.msi", "a~b+c.exe")]}
         for field, value in ((field, value) for field, values in good.items() for value in values):
             manifest = self.build(**{field: value})
             self.assertEqual(manifest.get(field, manifest["platforms"]["windows-x86_64"]["url"]), value)
         legacy = make_sig(self.seed, self.key_id, self.data, alg=b"Ed", newline="\r\n")
         self.assertEqual(self.build(signature=legacy, artifact=bytearray(self.data))["version"], "0.7.0")
+
+    def test_notes_forbidden_ranges_match_the_notice(self):  # C0 but LF, DEL + C1, ALM, bidi marks, BOM, surrogates
+        ranges = [(0x00, 0x09), (0x0B, 0x1F), (0x7F, 0x9F), (0x61C, 0x61C), (0x200E, 0x200F), (0x202A, 0x202E),
+                  (0x2066, 0x2069), (0xFEFF, 0xFEFF), (0xD800, 0xDFFF)]
+        forbidden = {c for lo, hi in ranges for c in range(lo, hi + 1)}
+        self.assertIsInstance(mb.NOTES_FORBIDDEN, re.Pattern)
+        self.assertEqual({c for c in range(0x110000) if mb.NOTES_FORBIDDEN.fullmatch(chr(c))}, forbidden)
+        with mock.patch.object(mb.us, "verify") as verify:  # refused before the signature check runs
+            for c in sorted(forbidden):
+                self.refused("notes", notes=f"a{chr(c)}b")
+        verify.assert_not_called()
+        neighbours = {c for lo, hi in ranges for c in (lo - 1, hi + 1) if c >= 0 and c not in forbidden}
+        self.assertEqual(neighbours, {0x0A, 0x20, 0x7E, 0xA0, 0x61B, 0x61D, 0x200D, 0x2010, 0x2029, 0x202F, 0x2065,
+                                      0x206A, 0xFEFE, 0xFF00, 0xD7FF, 0xE000})
+        for c in sorted(neighbours):
+            self.assertEqual(self.build(notes=f"a{chr(c)}b")["notes"], f"a{chr(c)}b")
+
+    def test_refusals_state_the_new_limits(self):
+        self.assertIn("6 digits", self.refused("version", version="1000000.0.0"))
+        self.assertIn("1000-9999", self.refused("pub_date", pub_date="0999-12-31T23:59:59Z"))
+        self.assertEqual(mb.MAX_NOTES, 400)
+        for words in ("400", "UTF-16", "most emoji count as two"):
+            self.assertIn(words, self.refused("notes", notes="x" * 401))
+        for words in ("control", "C1", "bidi", "BOM", "surrogate"):
+            self.assertIn(words, self.refused("notes", notes="\ufeff"))
 
     def test_signature_failures_fail_closed(self):
         cases = [("doesn't match", dict(artifact=bytes([self.data[0] ^ 1]) + self.data[1:])),
